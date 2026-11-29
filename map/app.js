@@ -94,8 +94,10 @@ let ghosts = [], pings = [], parts = [], tracers = [], splashes = [], flashes = 
 const cv = $('map'), ctx = cv.getContext('2d');
 let W = 0, H = 0, DPR = 1, now = performance.now();
 const cam = { lon: 100.45, lat: 13.4, s: 3000, fly: null };
-function resize() { DPR = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * DPR; cv.height = H * DPR; }
-addEventListener('resize', resize); resize();
+// ponytail: cap backing store at ~4.5M px so a 12.9" iPad at 2x doesn't burn fill-rate
+function resize() { W = innerWidth; H = innerHeight; DPR = Math.min(2, devicePixelRatio || 1, Math.sqrt(4.5e6 / (W * H))); cv.width = W * DPR; cv.height = H * DPR; }
+addEventListener('resize', resize); visualViewport?.addEventListener('resize', resize); resize();
+for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, e => e.preventDefault()); // iOS Safari: stop page zoom fighting our pinch
 const X = lon => (lon - cam.lon) * cam.s + W / 2, Y = lat => (cam.lat - lat) * cam.s + H / 2;
 const S_MIN = 10, S_MAX = 9000;
 function clampCam() { cam.s = clamp(cam.s, S_MIN, S_MAX); cam.lon = clamp(cam.lon, B.lon0, B.lon1); cam.lat = clamp(cam.lat, B.lat0, B.lat1); }
