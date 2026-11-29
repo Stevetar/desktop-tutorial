@@ -9,6 +9,7 @@
 - `land.js`: ชายฝั่งทั้งโลกจาก Natural Earth 1:50m (public domain) สร้างด้วย `node build-land.mjs <world-atlas>/land-50m.json > land.js` (`npm pack world-atlas@2.0.2`)
 - `app.js`: Canvas2D renderer, กล้อง, HUD, แอนิเมชัน
 - 💬 โฮสต์ในแผนที่: หน้า artifact ถาม Claude (โมเดลเดียวกับในแอป Claude ผ่าน modelTier `inherit`, ไม่รองรับก็ใช้ `default`) ผ่าน capability `sample` ส่ง กติกา + ความจำเรื่อง (`memory/main`) + สถานะโลก + แชทล่าสุด (`chat/*`) ทุกครั้ง
+  และให้เครื่องมือ `searchStory` / `readEpisode` / `readArchive` ค้นแชททั้งหมด บันทึกเหตุการณ์ และแชทเดิมที่นำเข้า (`archive/*` ส่วนละ ~6000 ตัวอักษร) เอง
 - `HOST_PROMPT.md`: (ถูก fetch โดยโฮสต์ในแผนที่ด้วย) คำสั่งให้โฮสต์ RP (Claude ในแชท) ปิดท้ายทุกตอนด้วย worldpatch ที่ถูกต้อง พร้อม id ทั้งหมด
 - กด 📜 แล้ววางบล็อก ```` ```worldpatch ```` หรือวาง log แชททั้งก้อนก็ได้ ระบบจะดึงทุกบล็อกให้เอง
 - op ที่เพิ่มจากสเปก: `addFleet`, `removeArrow`, `arrow.via` (จุดผ่าน), `meta.treaties` (ชิปสัญญา), `site.reach` (รัศมีอาณาเขต°), `site.buildings` + op `build`, `reveal`

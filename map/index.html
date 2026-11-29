@@ -80,7 +80,8 @@
   .msg.user { align-self: flex-end; background: rgba(217,178,74,.2); } .msg.assistant { align-self: flex-start; background: rgba(255,255,255,.06); }
   .msg small { display: block; color: var(--dim); font-size: 11px; margin-top: 4px; white-space: normal; } .msg.err { color: var(--red); }
   #chatIn { flex: 1; background: #0e1014; color: var(--fg); border: 1px solid #333; border-radius: 8px; font: 16px Sarabun, sans-serif; padding: 6px 8px; resize: none; }
-  #memBox { display: flex; flex-direction: column; gap: 6px; } #memBox small { color: var(--dim); font-size: 12px; }
+  #memBox { display: flex; flex-direction: column; gap: 6px; } #memBox small { color: var(--dim); font-size: 12px; } #archText { background: #0e1014; color: var(--fg); border: 1px solid #333; border-radius: 8px; font: 14px Sarabun, sans-serif; padding: 6px; }
+  #memBox { max-height: 60vh; overflow-y: auto; }
   #memText { height: 24vh; background: #0e1014; color: var(--fg); border: 1px solid #333; border-radius: 8px; font: 15px Sarabun, sans-serif; padding: 8px; }
   @media (max-height: 500px) { #chat { top: 8px; } }
   [hidden] { display: none !important; }
@@ -120,6 +121,10 @@
     <small>เรื่องย่อ ตัวละคร คำสัญญา ความลับ ที่โฮสต์ต้องจำเสมอ (ขอให้แชทเดิมสรุปแล้ววางที่นี่) โฮสต์จะอัปเดตเองเมื่อมีเรื่องสำคัญ</small>
     <textarea id="memText" spellcheck="false"></textarea>
     <div class="row"><button class="gold" id="bMemSave">บันทึกความจำ</button><button id="bMemClose">ปิด</button></div>
+    <small>นำเข้าแชทเดิมทั้งหมด (ไฟล์ .txt/.md หรือวาง) ให้โฮสต์ค้นรายละเอียดเก่าได้ <span id="archInfo"></span></small>
+    <input type="file" id="archFile" accept=".txt,.md,text/plain,text/markdown">
+    <textarea id="archText" rows="3" placeholder="หรือวางข้อความแชทเดิมที่นี่" spellcheck="false"></textarea>
+    <div class="row"><button id="bArch">นำเข้าแชทเดิม (แทนที่ของเดิม)</button></div>
   </div>
   <div id="chatLog" aria-live="polite"></div>
   <div class="row"><textarea id="chatIn" rows="2" placeholder="สั่งการในฐานะกัปตัน…"></textarea><button class="gold" id="bSend">ส่ง</button></div>
