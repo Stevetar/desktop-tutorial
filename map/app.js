@@ -257,7 +257,14 @@ function applyText(text) {
 $('bPatch').onclick = () => { $('patch').hidden = !$('patch').hidden; if (!$('patch').hidden) $('patchText').focus(); };
 $('bClose').onclick = () => { $('patch').hidden = true; };
 $('bApply').onclick = () => { const v = $('patchText').value; if (applyText(v)?.some(l => l.startsWith('✓'))) { $('patchText').value = ''; $('patch').hidden = true; } };
-$('bReset').onclick = () => { if (!confirm('ล้างประวัติ patch ทั้งหมดและกลับไปตอนที่ 98?')) return; patches = []; save(); resetTo(structuredClone(SEED), false); toast(['ล้างแล้ว']); };
+// ponytail: tap-twice confirm, confirm() is blocked inside claude.ai artifacts
+let armT = 0;
+$('bReset').onclick = () => {
+  const b = $('bReset');
+  if (!armT) { b.textContent = 'แตะอีกครั้งเพื่อล้าง'; armT = setTimeout(() => { armT = 0; b.textContent = 'ล้างประวัติ'; }, 3000); return; }
+  clearTimeout(armT); armT = 0; b.textContent = 'ล้างประวัติ';
+  patches = []; save(); resetTo(structuredClone(SEED), false); toast(['ล้างประวัติแล้ว กลับไปตอนที่ 98']);
+};
 $('bHome').onclick = homeView;
 function resetTo(st, grow) { for (const k in anim.sites) delete anim.sites[k]; for (const k in anim.fleets) delete anim.fleets[k]; ghosts = []; pings = []; commit(null, st, grow); }
 $('bReplay').onclick = async () => {
