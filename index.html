@@ -27,17 +27,17 @@ const STORE_KEY = "lodboon-v1";
          display:flex; justify-content:center; text-shadow:0 2px 6px #000a; }
   /* ponytail: 9:16 stage, scales to whatever size LIVE Studio gives the browser source */
   #stage { position:relative; height:100vh; aspect-ratio:9/16; max-width:100vw; container-type:inline-size; }
-  #panel { position:absolute; left:5cqw; right:5cqw; top:6cqw; padding:4cqw 5cqw;
+  #panel { position:absolute; left:5cqw; right:5cqw; top:16cqw; padding:3cqw 5cqw; /* ponytail: below TikTok top bar */
            border-radius:5cqw; background:linear-gradient(#5a2a0add, #3a1a05dd);
            border:.8cqw solid var(--gold); box-shadow:0 0 4cqw #f5c54266; }
-  #title { font-size:6.5cqw; font-weight:600; color:var(--gold); text-align:center; }
-  #tube { position:relative; margin-top:3cqw; height:11cqw; border-radius:6cqw;
+  #title { font-size:5.8cqw; font-weight:600; color:var(--gold); text-align:center; }
+  #tube { position:relative; margin-top:2cqw; height:9.5cqw; border-radius:6cqw;
           background:#0006; border:.6cqw solid var(--gold-dark); overflow:hidden; }
   #fill { height:100%; width:0; border-radius:6cqw; transition:width .8s ease-out;
           background:linear-gradient(90deg, var(--saffron), var(--gold), #fff3b0); }
-  #num { position:absolute; inset:0; display:grid; place-items:center; font-size:6.5cqw; font-weight:600; }
+  #num { position:absolute; inset:0; display:grid; place-items:center; font-size:5.8cqw; font-weight:600; }
 
-  #notice { position:absolute; left:5cqw; right:5cqw; top:44cqw; text-align:center; font-size:6cqw;
+  #notice { position:absolute; left:5cqw; right:5cqw; top:100cqw; text-align:center; /* ponytail: under the Buddha face, above TikTok comments */ font-size:6cqw;
             padding:3cqw; border-radius:4cqw; background:#e8862add; border:.5cqw solid var(--gold);
             opacity:0; transform:translateY(-3cqw); transition:opacity .4s, transform .4s; }
   #notice.show { opacity:1; transform:none; }
