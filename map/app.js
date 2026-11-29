@@ -1,0 +1,592 @@
+import { B, RES, COLS, ROWS, LAND, RIVERS, SEED, applyPatch, extractPatches, replay } from './world.js';
+
+// ---------- utils ----------
+const $ = id => document.getElementById(id);
+const RM = matchMedia('(prefers-reduced-motion: reduce)');
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const ease = t => t < .5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const hashStr = s => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
+const rng = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const h2 = (x, y) => { let n = Math.imul(x, 374761393) + Math.imul(y, 668265263) | 0; n = Math.imul(n ^ n >>> 13, 1274126177); return ((n ^ n >>> 16) >>> 0) / 4294967296; };
+const vn = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), u = x - xi, v = y - yi, a = h2(xi, yi), b = h2(xi + 1, yi), c = h2(xi, yi + 1), d = h2(xi + 1, yi + 1), su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v); return a + (b - a) * su + (c - a) * sv + (a - b - c + d) * su * sv; };
+const fbm = (x, y) => vn(x, y) * .55 + vn(x * 2.1, y * 2.1) * .3 + vn(x * 4.3, y * 4.3) * .15;
+const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+const segDist = (px, py, [ax, ay], [bx, by]) => { const dx = bx - ax, dy = by - ay, t = clamp(((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)); return Math.hypot(px - ax - t * dx, py - ay - t * dy); };
+
+// ---------- terrain (built once) ----------
+const RIDGES = [ // [from, to, width°, height]
+  [[94.3, 21.5], [94, 17], .5, .8], [[98.4, 18], [99.2, 13.5], .45, .85], [[99.2, 13.5], [98.8, 10], .4, .7], [[97, 21.5], [104, 20.5], 1.6, .75],
+  [[104.5, 19.5], [107.5, 15.5], .6, .85], [[107.5, 15.5], [108.3, 12.5], .5, .75], [[102.8, 12.4], [103.8, 11.4], .4, .6], [[101.3, 6.5], [102.6, 2.8], .4, .7],
+  [[95.6, 4.6], [101.5, -1.5], .45, .85], [[115.3, 4.8], [116.6, 6.2], .35, .9], [[113, 1.5], [116.5, 3.5], .9, .7],
+];
+const cellLon = c => B.lon0 + (c + .5) * RES, cellLat = r => B.lat1 - (r + .5) * RES;
+const terrain = document.createElement('canvas'); terrain.width = COLS; terrain.height = ROWS;
+const land = new Uint8Array(COLS * ROWS), treeCells = [];
+(function buildTerrain() {
+  const g = terrain.getContext('2d');
+  g.setTransform(1 / RES, 0, 0, -1 / RES, -B.lon0 / RES, B.lat1 / RES); // native polygon fill = land mask
+  g.fillStyle = '#fff'; for (const p of LAND) { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.fill(); }
+  const mask = g.getImageData(0, 0, COLS, ROWS).data;
+  for (let i = 0; i < land.length; i++) land[i] = mask[i * 4 + 3] > 127 ? 1 : 0;
+  for (const rv of RIVERS) for (let k = 0; k < rv.length - 1; k++) { // rivers: mark land cells 2
+    const [a, b] = [rv[k], rv[k + 1]], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / (RES / 2));
+    for (let j = 0; j <= n; j++) { const c = Math.floor((lerp(a[0], b[0], j / n) - B.lon0) / RES), r = Math.floor((B.lat1 - lerp(a[1], b[1], j / n)) / RES), i = r * COLS + c; if (c >= 0 && c < COLS && r >= 0 && r < ROWS && land[i]) land[i] = 2; }
+  }
+  const dist = new Int16Array(land.length).fill(-1), q = []; // BFS water depth
+  for (let i = 0; i < land.length; i++) if (land[i]) { dist[i] = 0; q.push(i); }
+  for (let h = 0; h < q.length; h++) { const i = q[h], c = i % COLS; for (const j of [i - 1, i + 1, i - COLS, i + COLS]) if (j >= 0 && j < land.length && dist[j] < 0 && Math.abs((j % COLS) - c) <= 1) { dist[j] = dist[i] + 1; q.push(j); } }
+  const img = g.createImageData(COLS, ROWS), d = img.data;
+  const WATER = [[90, 169, 207], [74, 149, 192], [61, 130, 176], [51, 111, 156], [43, 95, 138]];
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+    const i = r * COLS + c, lon = cellLon(c), lat = cellLat(r), j = (h2(c, r) - .5) * 14;
+    let col;
+    if (!land[i]) { const k = dist[i]; col = WATER[k <= 1 ? 0 : k <= 3 ? 1 : k <= 8 ? 2 : k <= 16 ? 3 : 4]; }
+    else if (land[i] === 2) col = [79, 150, 190];
+    else {
+      let e = .12 + (fbm(lon * 1.3, lat * 1.3) - .5) * .4; for (const [a, b, w, amp] of RIDGES) e = Math.max(e, amp * Math.exp(-((segDist(lon, lat, a, b) / w) ** 2)) + (fbm(lon * 3, lat * 3) - .5) * .25);
+      const plain = lon > 99.5 && lon < 101 && lat > 13.4 && lat < 16.3; if (plain) e *= .3;
+      const m = fbm(lon * .6 + 50, lat * .6) + (lon > 108 || lat < 7 ? .15 : 0);
+      const coast = [i - 1, i + 1, i - COLS, i + COLS].some(n => n >= 0 && n < land.length && !land[n]);
+      if (e > .85) col = [216, 212, 204]; else if (e > .68) col = [154, 148, 138]; else if (e > .5) col = [138, 154, 91];
+      else if (coast) col = [232, 217, 160]; else if (plain) col = (c + r) % 3 ? [200, 200, 120] : [176, 196, 106];
+      else if (m > .55) { col = [63, 122, 58]; treeCells.push(i, 4); } else { col = [166, 196, 106]; if (h2(r, c) < .25) treeCells.push(i, 1); }
+    }
+    d.set([col[0] + j, col[1] + j, col[2] + j, 255], i * 4);
+  }
+  g.setTransform(1, 0, 0, 1, 0, 0); g.putImageData(img, 0, 0);
+})();
+
+// ---------- political layer (rebuilt per commit) ----------
+const pol = document.createElement('canvas'); pol.width = COLS; pol.height = ROWS;
+let factionLabels = [];
+function buildPolitical() {
+  const g = pol.getContext('2d'), img = g.createImageData(COLS, ROWS), d = img.data, own = new Int16Array(land.length).fill(-1);
+  const ss = state.sites.filter(s => s.pop > 0), cols = ss.map(s => rgb(state.factions[s.owner]?.color || '#9a8f7a'));
+  const rad = ss.map(s => .45 + Math.sqrt(s.pop) / 55), acc = ss.map(() => [0, 0, 0]);
+  for (let i = 0; i < land.length; i++) {
+    if (!land[i]) continue;
+    const lon = cellLon(i % COLS), lat = cellLat(i / COLS | 0); let best = 1, bi = -1;
+    for (let k = 0; k < ss.length; k++) { const v = Math.hypot(lon - ss[k].lon, lat - ss[k].lat) / rad[k]; if (v < best) { best = v; bi = k; } }
+    own[i] = bi; if (bi >= 0) { acc[bi][0] += lon; acc[bi][1] += lat; acc[bi][2]++; }
+  }
+  for (let i = 0; i < land.length; i++) {
+    const k = own[i]; if (k < 0) continue;
+    const fo = ss[k].owner, border = [i - 1, i + 1, i - COLS, i + COLS].some(n => n >= 0 && n < land.length && land[n] && (own[n] < 0 || ss[own[n]].owner !== fo));
+    const [r, gg, b] = cols[k], f = border ? .55 : 1; d.set([r * f, gg * f, b * f, border ? 255 : 205], i * 4);
+  }
+  g.putImageData(img, 0, 0);
+  const best = {}; ss.forEach((s, k) => { if (acc[k][2] && (!best[s.owner] || s.pop > best[s.owner].s.pop)) best[s.owner] = { s, k }; });
+  factionLabels = Object.entries(best).filter(([fid]) => fid !== 'neutral').sort((a, b) => acc[b[1].k][2] - acc[a[1].k][2]).map(([fid, { k }]) => ({ fid, lon: acc[k][0] / acc[k][2], lat: acc[k][1] / acc[k][2], text: (state.factions[fid]?.name || fid).replace(/\s*\(.*\)/, '') }));
+}
+
+// ---------- state ----------
+const KEY = 'ironfort.patches.v1';
+let patches = [];
+try { patches = JSON.parse(localStorage.getItem(KEY) || '[]'); if (!Array.isArray(patches)) patches = []; } catch { patches = []; }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(patches)); } catch {} };
+let state = replay(SEED, patches).state;
+const anim = { sites: {}, fleets: {} };
+let ghosts = [], pings = [], parts = [], tracers = [], splashes = [], flashes = [];
+
+// ---------- canvas + camera ----------
+const cv = $('map'), ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1, now = performance.now();
+const cam = { lon: 100.45, lat: 13.4, s: 3000, fly: null };
+function resize() { DPR = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * DPR; cv.height = H * DPR; }
+addEventListener('resize', resize); resize();
+const X = lon => (lon - cam.lon) * cam.s + W / 2, Y = lat => (cam.lat - lat) * cam.s + H / 2;
+const S_MIN = 10, S_MAX = 9000;
+function clampCam() { cam.s = clamp(cam.s, S_MIN, S_MAX); cam.lon = clamp(cam.lon, B.lon0, B.lon1); cam.lat = clamp(cam.lat, B.lat0, B.lat1); }
+function flyTo(lon, lat, s, dur = 1600) { cam.fly = RM.matches ? null : { a: { lon: cam.lon, lat: cam.lat, s: cam.s }, b: { lon, lat, s }, t0: now, dur }; if (RM.matches) Object.assign(cam, { lon, lat, s }); }
+const homeView = () => flyTo(W < H ? 103.5 : 107, 11, W < H ? H / 24.5 * .85 : Math.min(W / 30, H / 24.5) * 1.1, 2200);
+
+// ---------- site / fleet animation bookkeeping ----------
+const K = .0042, MAXH = 150;
+const houseCount = s => s.pop <= 0 ? 0 : clamp(Math.round(s.pop / 80), 6, MAXH);
+const cityR = n => K * Math.sqrt(Math.max(n, 1)) + .006;
+function newSiteAnim(s) {
+  const r = rng(hashStr(s.id));
+  const houses = Array.from({ length: MAXH }, (_, i) => { const a = i * 2.39996 + (r() - .5) * .6, d = K * Math.sqrt(i + .6) * (.85 + r() * .3); return { dx: Math.cos(a) * d, dy: Math.sin(a) * d * .8, sz: .8 + r() * .5, sh: r(), born: -1e9, died: null }; });
+  return { houses, n: 0, lon: s.lon, lat: s.lat, move: null, walls: s.walls, wallT0: -1e9, burnT0: -1e9, ign: 0, ruinT0: -1e9, fromBurn: false };
+}
+function setHouses(a, n, animate) {
+  const spread = Math.min(4000, 1500 + Math.abs(n - a.n) * 40);
+  if (n > a.n) for (let i = a.n; i < n; i++) Object.assign(a.houses[i], { born: animate ? now + Math.random() * spread : -1e9, died: null });
+  else for (let i = n; i < a.n; i++) a.houses[i].died = animate ? now + (a.n - 1 - i) / Math.max(1, a.n - n) * 2000 : -1e9;
+  a.n = n;
+}
+function sitePos(a) { if (!a.move) return [a.lon, a.lat]; const t = ease(clamp((now - a.move.t0) / 1500)); if (t >= 1) { a.move = null; return [a.lon, a.lat]; } return [lerp(a.move.lon, a.lon, t), lerp(a.move.lat, a.lat, t)]; }
+
+const SPEED = { destroyer: .06, paddle: .02, tanker: .12, junk: .04, warfleet: .03, fishing: .015, dutch: .1 };
+function pathGeo(path, closed) { const pts = closed && path.length > 2 ? [...path, path[0]] : path, cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); return { pts, cum, L: cum.at(-1) }; }
+function along(g, d) {
+  if (g.L === 0) return [g.pts[0][0], g.pts[0][1], 0];
+  let i = 1; while (i < g.cum.length - 1 && g.cum[i] < d) i++;
+  const a = g.pts[i - 1], b = g.pts[i], t = (d - g.cum[i - 1]) / ((g.cum[i] - g.cum[i - 1]) || 1);
+  return [lerp(a[0], b[0], t), lerp(a[1], b[1], t), Math.atan2(-(b[1] - a[1]), b[0] - a[0])];
+}
+function fleetPos(f, fa, phase = 0) { // returns [lon, lat, angle]
+  const closed = f.mode === 'patrol' || f.mode === 'battle', g = fa.geo || (fa.geo = pathGeo(f.path, closed)), v = SPEED[f.kind] || .04;
+  const t = (now - fa.t0) / 1000 * v * (f.mode === 'battle' ? 1.4 : 1) + fa.u + phase * g.L;
+  let p;
+  if (f.mode === 'idle') { const k = .5 + .5 * Math.sin(now / 9000 + fa.u); const a = g.pts[0], b = g.pts[1] || a; p = [lerp(a[0], b[0], k * .3), lerp(a[1], b[1], k * .3), Math.atan2(-(b[1] - a[1]), b[0] - a[0]) + Math.sin(now / 2000) * .1]; }
+  else if (closed) p = along(g, ((t % g.L) + g.L) % g.L);
+  else { const m = ((t % (2 * g.L)) + 2 * g.L) % (2 * g.L); p = m <= g.L ? along(g, m) : along(g, 2 * g.L - m); if (m > g.L) p[2] += Math.PI; }
+  if (fa.blend) { const k = ease(clamp((now - fa.blend.t0) / 2000)); if (k >= 1) fa.blend = null; else { p[0] = lerp(fa.blend.lon, p[0], k); p[1] = lerp(fa.blend.lat, p[1], k); } }
+  return p;
+}
+
+// ---------- commit: diff prev → next and start animations ----------
+function commit(prev, next, animate) {
+  state = next; animate = animate && !RM.matches;
+  for (const s of next.sites) {
+    let a = anim.sites[s.id]; const p = prev?.sites.find(x => x.id === s.id);
+    if (!a) { a = anim.sites[s.id] = newSiteAnim(s); a.walls = animate ? 0 : s.walls; if (animate) a.wallT0 = now + 800; }
+    setHouses(a, houseCount(s), animate);
+    if (p) {
+      if (p.lon !== s.lon || p.lat !== s.lat) { const [lo, la] = sitePos(a); a.move = animate ? { lon: lo, lat: la, t0: now } : null; }
+      if (s.walls > p.walls && animate) { a.walls = p.walls; a.wallT0 = now; }
+      if (s.status !== p.status) {
+        if (s.status === 'burning') { a.burnT0 = animate ? now : -1e9; a.ign = Math.floor(Math.random() * Math.max(1, a.n)); }
+        if (s.status === 'ruined') { a.ruinT0 = animate ? now : -1e9; a.fromBurn = p.status === 'burning'; }
+      }
+    } else if (s.status === 'ruined') a.ruinT0 = -1e9;
+    a.lon = s.lon; a.lat = s.lat; a.target = s.walls; if (!animate) a.walls = s.walls;
+  }
+  for (const id of Object.keys(anim.sites)) if (!next.sites.find(s => s.id === id)) delete anim.sites[id];
+  for (const f of next.fleets) {
+    const fa = anim.fleets[f.id], pf = prev?.fleets.find(x => x.id === f.id);
+    if (!fa) anim.fleets[f.id] = { u: (hashStr(f.id) % 1000) / 1000 * 2, t0: now, born: animate ? now : -1e9, geo: null, next: 0 };
+    else if (pf && (JSON.stringify(pf.path) !== JSON.stringify(f.path) || pf.mode !== f.mode)) {
+      const [lo, la] = fleetPos(pf, fa); Object.assign(fa, { geo: null, u: 0, t0: now, blend: animate ? { lon: lo, lat: la, t0: now } : null });
+    }
+  }
+  for (const pf of prev?.fleets || []) if (!next.fleets.find(f => f.id === pf.id)) {
+    const fa = anim.fleets[pf.id]; if (fa && animate) { const [lo, la, an] = fleetPos(pf, fa); ghosts.push({ f: pf, lon: lo, lat: la, ang: an, t0: now }); }
+    delete anim.fleets[pf.id];
+  }
+  const fresh = prev ? next.events.slice(prev.events.length) : [];
+  renderLog(fresh); renderHUD(prev, next, animate);
+  for (const ev of fresh) {
+    const s = next.sites.find(x => x.id === ev.at);
+    if (s) pings.push({ lon: s.lon, lat: s.lat, t0: now, col: KCOL[ev.kind] });
+    if (ev.kind === 'diplo') showDiplo(ev);
+  }
+  buildPolitical();
+}
+
+// ---------- HUD (DOM, textContent only) ----------
+const KCOL = { war: '#e0574a', trade: '#d9b24a', build: '#7fb0d6', diplo: '#c69be0', story: '#b8ad97', death: '#8a8a8a' };
+const KICON = { war: '⚔', trade: '⚖', build: '⚒', diplo: '✉', story: '✎', death: '🕯' };
+const RES_LABEL = { shells127: 'กระสุน 127 มม.', oilPerMonth: 'น้ำมัน/ด.', steelKgPerMonth: 'เหล็กกล้า กก./ด.', ironKgPerMonth: 'เหล็ก กก./ด.', partsPerMonth: 'ชิ้นส่วน/ด.',
+  riflemen: 'ทหารปืน', sailors: 'ทหารเรือ', sharpshooters: 'แม่นปืน', crew: 'ลูกเรือ', inspectionTeam: 'ทีมตรวจ', antibioticBatch: 'ยาปฏิชีวนะ', rice: 'ข้าว' };
+const RES_WARN = { shells127: v => v < 100, crew: v => v < 120 };
+const KIND_TH = { fort: 'ป้อม', city: 'เมือง', town: 'ชุมชน', mine: 'เหมือง', oilfield: 'บ่อน้ำมัน', port: 'ท่าเรือ', ruin: 'ซากเมือง' };
+const STATUS_TH = { ok: 'ปกติ', burning: 'ไฟไหม้', ruined: 'พังพินาศ', siege: 'ถูกล้อม', closed: 'ปิดท่า', rebuilding: 'กำลังสร้างใหม่' };
+const fmt = v => Math.round(v).toLocaleString('en-US');
+const resEls = {};
+function el(tag, text, cls) { const e = document.createElement(tag); if (text != null) e.textContent = String(text); if (cls) e.className = cls; return e; }
+function tween(e, from, to, animate) {
+  cancelAnimationFrame(e._raf);
+  if (!animate || from === to) { e.textContent = fmt(to); return; }
+  const t0 = performance.now(), step = t => { const k = ease(clamp((t - t0) / 900)); e.textContent = fmt(lerp(from, to, k)); if (k < 1) e._raf = requestAnimationFrame(step); };
+  e._raf = requestAnimationFrame(step);
+}
+function renderHUD(prev, cur, animate) {
+  $('year').textContent = String(cur.meta.year ?? ''); $('epn').textContent = 'ตอนที่ ' + cur.meta.episode;
+  $('pending').textContent = String(cur.meta.pending ?? ''); $('pending').hidden = !cur.meta.pending;
+  const tr = $('treaties'); tr.replaceChildren(...(Array.isArray(cur.meta.treaties) ? cur.meta.treaties : []).map(t => el('span', '🤝 ' + t)));
+  const box = $('res');
+  for (const [k, v] of Object.entries(cur.res)) {
+    let r = resEls[k];
+    if (!r) { r = resEls[k] = el('div', null, 'res'); r.append(el('small', RES_LABEL[k] || k), r.v = el('b')); box.append(r); }
+    const ov = prev?.res?.[k];
+    if (typeof v === 'number') tween(r.v, typeof ov === 'number' ? ov : v, v, animate); else r.v.textContent = String(v);
+    r.classList.toggle('warn', typeof v === 'number' && !!RES_WARN[k]?.(v));
+    if (animate && ov !== undefined && ov !== v) {
+      const c = typeof v === 'number' && typeof ov === 'number' ? (v > ov ? 'up' : 'down') : 'chg';
+      r.classList.remove('up', 'down', 'chg'); void r.offsetWidth; r.classList.add(c); setTimeout(() => r.classList.remove(c), 1200);
+    }
+  }
+  for (const k of Object.keys(resEls)) if (!(k in cur.res)) { resEls[k].remove(); delete resEls[k]; }
+}
+function card(ev, isNew) {
+  const c = el('div', null, 'card' + (isNew ? ' new' : '')); c.style.setProperty('--k', KCOL[ev.kind] || '#888');
+  c.append(el('small', `${KICON[ev.kind] || '•'} ตอน ${ev.ep}`), document.createTextNode(String(ev.text)));
+  c.onclick = () => { const s = state.sites.find(x => x.id === ev.at); if (s) flyTo(s.lon, s.lat, 2600); };
+  return c;
+}
+function renderLog(fresh) {
+  const log = $('log');
+  if (!fresh.length) { log.replaceChildren(...state.events.slice(-30).reverse().map(e => card(e, false))); return; }
+  for (const e of fresh) log.prepend(card(e, true));
+  while (log.children.length > 30) log.lastChild.remove();
+}
+$('logHead').onclick = () => { const c = $('log').classList.toggle('collapsed'); $('logHead').textContent = 'บันทึกเหตุการณ์ ' + (c ? '▴' : '▾'); };
+let diploEv = null;
+function showDiplo(ev) { diploEv = ev; $('dTitle').textContent = 'สาส์นการทูต · ตอน ' + ev.ep; $('dText').textContent = String(ev.text); const d = $('diplo'); d.hidden = true; void d.offsetWidth; d.hidden = false; }
+$('dClose').onclick = () => { $('diplo').hidden = true; };
+$('dShow').onclick = () => { $('diplo').hidden = true; const s = state.sites.find(x => x.id === diploEv?.at); if (s) flyTo(s.lon, s.lat, 2600); };
+let toastT = 0;
+function toast(lines) { const t = $('toast'); t.replaceChildren(...lines.map(l => el('div', l))); t.hidden = !lines.length; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 9000); }
+$('toast').onclick = () => { $('toast').hidden = true; };
+$('info').onclick = () => { $('info').hidden = true; };
+
+// ---------- patch input ----------
+let replaying = false;
+function applyText(text) {
+  if (replaying) return toast(['กำลังเล่นย้อน รอสักครู่']);
+  const { patches: ps, errors } = extractPatches(text), lines = [...errors.map(e => '✗ ' + e)];
+  let firstAt = null;
+  for (const p of ps) {
+    const r = applyPatch(state, p);
+    lines.push(...r.warnings.map(w => (r.skipped ? '⏭ ' : '⚠ ') + w));
+    if (r.skipped) continue;
+    const prev = state; patches.push(p); save(); commit(prev, r.state, true); lines.unshift(`✓ ใช้ ep ${p.ep} (${p.ops.length} ops)`);
+    firstAt = r.state.events.slice(prev.events.length).map(e => r.state.sites.find(s => s.id === e.at)).find(Boolean) || firstAt;
+  }
+  if (!ps.length && !errors.length) lines.push('✗ ไม่พบบล็อก worldpatch');
+  toast(lines);
+  if (firstAt) { $('patch').hidden = true; flyTo(firstAt.lon, firstAt.lat, 1800); }
+  return lines;
+}
+$('bPatch').onclick = () => { $('patch').hidden = !$('patch').hidden; if (!$('patch').hidden) $('patchText').focus(); };
+$('bClose').onclick = () => { $('patch').hidden = true; };
+$('bApply').onclick = () => { const v = $('patchText').value; if (applyText(v)?.some(l => l.startsWith('✓'))) { $('patchText').value = ''; $('patch').hidden = true; } };
+$('bReset').onclick = () => { if (!confirm('ล้างประวัติ patch ทั้งหมดและกลับไปตอนที่ 98?')) return; patches = []; save(); resetTo(structuredClone(SEED), false); toast(['ล้างแล้ว']); };
+$('bHome').onclick = homeView;
+function resetTo(st, grow) { for (const k in anim.sites) delete anim.sites[k]; for (const k in anim.fleets) delete anim.fleets[k]; ghosts = []; pings = []; commit(null, st, grow); }
+$('bReplay').onclick = async () => {
+  if (replaying) return; replaying = true; $('patch').hidden = true;
+  resetTo(structuredClone(SEED), true); flyTo(101, 12.8, 160, 1500);
+  for (const p of patches) { await new Promise(r => setTimeout(r, RM.matches ? 300 : 1800)); const r = applyPatch(state, p); if (!r.skipped) commit(state, r.state, true); }
+  replaying = false; toast([`เล่นย้อนครบ ${patches.length} ตอน`]);
+};
+
+// ---------- input ----------
+const ptrs = new Map(); let moved = 0;
+function zoomAt(x, y, f) { const lo = cam.lon + (x - W / 2) / cam.s, la = cam.lat - (y - H / 2) / cam.s; cam.s = clamp(cam.s * f, S_MIN, S_MAX); cam.lon = lo - (x - W / 2) / cam.s; cam.lat = la + (y - H / 2) / cam.s; clampCam(); }
+cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); cam.fly = null; if (ptrs.size === 1) moved = 0; });
+cv.addEventListener('pointermove', e => {
+  const p = ptrs.get(e.pointerId); if (!p) return;
+  if (ptrs.size === 1) { const dx = e.clientX - p.x, dy = e.clientY - p.y; cam.lon -= dx / cam.s; cam.lat += dy / cam.s; moved += Math.abs(dx) + Math.abs(dy); clampCam(); }
+  else if (ptrs.size === 2) {
+    const o = [...ptrs.values()].find(q => q !== p), d0 = Math.hypot(p.x - o.x, p.y - o.y), d1 = Math.hypot(e.clientX - o.x, e.clientY - o.y);
+    const mx = (e.clientX + o.x) / 2, my = (e.clientY + o.y) / 2; cam.lon -= (mx - (p.x + o.x) / 2) / cam.s; cam.lat += (my - (p.y + o.y) / 2) / cam.s;
+    if (d0 > 0) zoomAt(mx, my, d1 / d0); moved += 99;
+  }
+  p.x = e.clientX; p.y = e.clientY;
+});
+const up = e => { if (!ptrs.delete(e.pointerId)) return; if (!ptrs.size && moved < 8) tap(e.clientX, e.clientY); };
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', e => { ptrs.delete(e.pointerId); moved = 99; });
+cv.addEventListener('wheel', e => { e.preventDefault(); cam.fly = null; zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * .0015)); }, { passive: false });
+function tap(x, y) {
+  const info = $('info'); let best = null, bd = 22;
+  for (const s of state.sites) { const a = anim.sites[s.id]; if (!a) continue; const [lo, la] = sitePos(a), d = Math.hypot(X(lo) - x, Y(la) - y) - (cam.s > 700 ? cityR(a.n) * cam.s : 0); if (d < bd) { bd = d; best = ['s', s]; } }
+  for (const f of state.fleets) { const fa = anim.fleets[f.id]; if (!fa) continue; const [lo, la] = fleetPos(f, fa), d = Math.hypot(X(lo) - x, Y(la) - y); if (d < bd) { bd = d; best = ['f', f]; } }
+  if (!best) { info.hidden = true; return; }
+  const [t, o] = best, fac = state.factions[o.owner]?.name || o.owner;
+  info.replaceChildren(el('h3', t === 's' ? o.name : (o.note || o.id)), el('p', fac, 'dim'),
+    ...(t === 's' ? [el('p', `${KIND_TH[o.kind] || o.kind} · ประชากร ~${fmt(o.pop)} · กำแพง ${o.walls} · อุตสาหกรรม ${o.industry}`), el('p', 'สถานะ: ' + (STATUS_TH[o.status] || o.status))]
+                  : [el('p', `${o.kind} ×${o.count} · ${o.mode}`)]),
+    ...(t === 's' && o.note ? [el('p', o.note, 'dim')] : []));
+  info.hidden = false;
+}
+
+// ---------- drawing ----------
+function drawRaster(img, alpha) {
+  if (alpha <= .01) return;
+  const s = cam.s, lonL = cam.lon - W / 2 / s, latT = cam.lat + H / 2 / s;
+  const c0 = Math.max(0, Math.floor((lonL - B.lon0) / RES)), r0 = Math.max(0, Math.floor((B.lat1 - latT) / RES));
+  const c1 = Math.min(COLS, Math.ceil((lonL + W / s - B.lon0) / RES) + 1), r1 = Math.min(ROWS, Math.ceil((B.lat1 - latT + H / s) / RES) + 1);
+  if (c1 <= c0 || r1 <= r0) return;
+  ctx.globalAlpha = alpha; ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, c0, r0, c1 - c0, r1 - r0, X(B.lon0 + c0 * RES), Y(B.lat1 - r0 * RES), (c1 - c0) * RES * s, (r1 - r0) * RES * s);
+  ctx.globalAlpha = 1;
+}
+const onScreen = (x, y, m = 60) => x > -m && x < W + m && y > -m && y < H + m;
+
+function drawTrees(alpha) {
+  if (alpha <= .01) return;
+  const s = cam.s, c0 = Math.max(0, Math.floor((cam.lon - W / 2 / s - B.lon0) / RES)), c1 = Math.min(COLS - 1, Math.ceil((cam.lon + W / 2 / s - B.lon0) / RES));
+  const r0 = Math.max(0, Math.floor((B.lat1 - cam.lat - H / 2 / s) / RES)), r1 = Math.min(ROWS - 1, Math.ceil((B.lat1 - cam.lat + H / 2 / s) / RES));
+  const near = state.sites.map(x => anim.sites[x.id]).filter(a => a && onScreen(X(a.lon), Y(a.lat), 400)), ts = clamp(.0045 * s, 3, 22);
+  ctx.globalAlpha = alpha;
+  for (let q = 0; q < treeCells.length; q += 2) {
+    const i = treeCells[q], dense = treeCells[q + 1], c = i % COLS, r = i / COLS | 0; if (c < c0 || c > c1 || r < r0 || r > r1) continue;
+    for (let k = 0; k < dense; k++) {
+      const lon = B.lon0 + (c + h2(c * 7 + k, r)) * RES, lat = B.lat1 - (r + h2(c, r * 7 + k)) * RES;
+      if (near.some(a => Math.hypot(lon - a.lon, lat - a.lat) < cityR(a.n) + .006)) continue;
+      const x = X(lon), y = Y(lat);
+      ctx.fillStyle = '#5a3d22'; ctx.fillRect(x - ts * .08, y, ts * .16, ts * .35);
+      ctx.fillStyle = k % 2 ? '#2f6a32' : '#3d7d3a'; ctx.beginPath(); ctx.arc(x, y - ts * .15, ts * .38, 0, 7); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.fillRect(x - ts * .2, y - ts * .4, ts * .15, ts * .15);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+function emit(lon, lat, type) {
+  if (RM.matches || parts.length > 700) return;
+  const P = { smoke: ['rgba(90,90,90,', .004, 4], black: ['rgba(25,20,20,', .006, 3], ember: ['rgba(255,150,40,', .008, 1.2] }[type];
+  parts.push({ lon, lat, vx: .0025 + (Math.random() - .5) * .002, vy: P[1] * (.7 + Math.random() * .6), t0: now, life: type === 'ember' ? 1200 : 3500, c: P[0], sz: P[2] });
+}
+
+function drawCity(s, a, alpha) {
+  const [lon, lat] = sitePos(a), x0 = X(lon), y0 = Y(lat), sc = cam.s, R = cityR(a.n) * sc;
+  if (!onScreen(x0, y0, R + 80)) return;
+  ctx.globalAlpha = alpha;
+  const burning = s.status === 'burning', ruinK = s.status === 'ruined' ? clamp((now - a.ruinT0) / 3000) : 0, hs = Math.max(2, .0024 * sc);
+  if (s.status === 'siege') for (let k = 0; k < 28; k++) { // siege camp ring
+    const an = k / 28 * 6.283, rr = R + Math.max(10, .02 * sc), x = x0 + Math.cos(an) * rr, y = y0 + Math.sin(an) * rr * .8;
+    ctx.fillStyle = k % 4 ? '#d8c9a3' : '#a33'; ctx.beginPath(); ctx.moveTo(x - hs * .6, y + hs * .4); ctx.lineTo(x, y - hs * .5); ctx.lineTo(x + hs * .6, y + hs * .4); ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(120,100,70,.25)'; ctx.beginPath(); ctx.ellipse(x0, y0, R * 1.05, R * .85, 0, 0, 7); ctx.fill(); // dirt ground
+  // houses, back to front
+  const ig = a.houses[a.ign];
+  for (let i = 0; i < MAXH; i++) {
+    const h = a.houses[i]; if (i >= a.n && (h.died === null || now - h.died > 500)) continue;
+    let k = clamp((now - h.born) / 400); if (k <= 0) continue;
+    let al = 1; if (h.died !== null) al = 1 - clamp((now - h.died) / 500);
+    if (i % 3 === 0) al *= 1 - ruinK;
+    if (al <= 0) continue;
+    const x = x0 + h.dx * sc, y = y0 - h.dy * sc, w = hs * h.sz * (k < 1 ? ease(k) * 1.15 : 1);
+    let roof = s.kind === 'ruin' && i % 2 ? '#6d6a66' : h.sh < .5 ? '#b2442f' : '#c2553a';
+    const bd = burning ? now - a.burnT0 - Math.hypot(h.dx - ig.dx, h.dy - ig.dy) / cityR(a.n) * 3000 : -1;
+    if (bd > 0) { roof = (now / 90 + i) % 2 < 1 || RM.matches ? '#e8742a' : '#ffb347'; if (Math.random() < .02) emit(lon + h.dx, lat + h.dy, Math.random() < .4 ? 'ember' : 'black'); }
+    if (ruinK > 0) { const from = a.fromBurn ? [232, 116, 42] : rgb(roof), t = ruinK; roof = `rgb(${lerp(from[0], 109, t)},${lerp(from[1], 106, t)},${lerp(from[2], 102, t)})`; }
+    ctx.globalAlpha = alpha * al;
+    ctx.fillStyle = '#e9dcc0'; ctx.fillRect(x - w / 2, y - w * .3, w, w * .6);
+    ctx.fillStyle = roof; ctx.fillRect(x - w * .6, y - w * .65, w * 1.2, w * .4);
+    ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(x - w / 2, y + w * .3, w, Math.max(1, w * .1));
+    if (s.status === 'rebuilding' && i % 4 === 1) { ctx.strokeStyle = '#8a6a3a'; ctx.lineWidth = 1; ctx.strokeRect(x - w * .7, y - w * .9, w * 1.4, w * 1.2); ctx.beginPath(); ctx.moveTo(x - w * .7, y - w * .9); ctx.lineTo(x + w * .7, y + w * .3); ctx.stroke(); }
+  }
+  ctx.globalAlpha = alpha;
+  // walls (newest level draws itself around the circumference)
+  const prog = clamp((now - a.wallT0) / 2500);
+  if (prog >= 1) a.walls = a.target;
+  const drawWall = (level, p) => {
+    if (level <= 0 || p <= 0) return;
+    const style = [null, ['#7a5230', [3, 3], 1.2], ['#c2a46e', [], 2], ['#a0522d', [], 2.6]][level], rings = level === 3 ? 2 : 1;
+    ctx.strokeStyle = style[0]; ctx.setLineDash(style[1]); ctx.lineWidth = Math.max(1.5, .0012 * sc) * style[2];
+    for (let rI = 0; rI < rings; rI++) {
+      const rr = R + 4 + rI * Math.max(4, .004 * sc), n = s.kind === 'fort' ? 16 : 48, m = Math.ceil(n * p);
+      ctx.beginPath();
+      for (let j = 0; j <= m; j++) { const t = Math.min(j, n * p) / n * 6.283 - 1.57, q = s.kind === 'fort' ? (j % 2 ? .86 : 1.14) : 1; const px = x0 + Math.cos(t) * rr * q, py = y0 + Math.sin(t) * rr * q * .82; j ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  };
+  drawWall(a.walls, 1); if (a.target > a.walls) drawWall(a.target, prog);
+  // industry / kind props
+  for (let k = 0; k < s.industry; k++) {
+    const h = a.houses[1 + k * 2], x = x0 + h.dx * sc + hs, y = y0 - h.dy * sc;
+    ctx.fillStyle = '#4a3a32'; ctx.fillRect(x, y - hs * 2.2, hs * .45, hs * 2.2);
+    if (Math.random() < .06 * s.industry) emit(lon + h.dx + hs / sc, lat + h.dy + hs * 2.2 / sc, 'smoke');
+  }
+  if (s.kind === 'mine') for (let k = 0; k < 3; k++) { const x = x0 + R + hs * (2 + k * 2.2), y = y0 + hs * k; ctx.fillStyle = '#3b3631'; ctx.beginPath(); ctx.moveTo(x - hs * 1.2, y + hs * .6); ctx.lineTo(x, y - hs * .8); ctx.lineTo(x + hs * 1.2, y + hs * .6); ctx.fill(); }
+  if (s.kind === 'oilfield') for (let k = 0; k < s.industry * 2 + 1; k++) {
+    const an = k * 1.3, x = x0 + Math.cos(an) * (R + hs * 3), y = y0 + Math.sin(an) * (R + hs * 3) * .8;
+    ctx.strokeStyle = '#6b4a2a'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x - hs, y + hs); ctx.lineTo(x, y - hs * 2.6); ctx.lineTo(x + hs, y + hs); ctx.moveTo(x - hs * .6, y); ctx.lineTo(x + hs * .6, y); ctx.stroke();
+  }
+  if (s.kind === 'fort' && s.owner === 'fort' && s.pop > 1000) drawShip(x0 + R * .3, y0 + R + hs * 4, 0, 'destroyer', clamp(.035 * sc, 16, 140), 1);
+  if (s.status === 'closed') { const x = x0, y = y0 + R + hs * 3; ctx.strokeStyle = '#333'; ctx.lineWidth = 2; ctx.setLineDash([4, 2]); ctx.beginPath(); ctx.moveTo(x - R * .6, y); ctx.lineTo(x + R * .6, y); ctx.stroke(); ctx.setLineDash([]); xMark(x, y, Math.max(5, hs * 1.5)); }
+  // flag
+  const fc = state.factions[s.owner]?.color || '#999', fh = Math.max(8, hs * 3);
+  ctx.fillStyle = '#3a2a1a'; ctx.fillRect(x0 - 1, y0 - fh, 2, fh); ctx.fillStyle = fc; ctx.fillRect(x0 + 1, y0 - fh, fh * .7, fh * .45);
+  ctx.globalAlpha = 1;
+}
+function xMark(x, y, r) { ctx.strokeStyle = '#e0574a'; ctx.lineWidth = Math.max(2, r * .35); ctx.beginPath(); ctx.moveTo(x - r, y - r); ctx.lineTo(x + r, y + r); ctx.moveTo(x + r, y - r); ctx.lineTo(x - r, y + r); ctx.stroke(); }
+
+function drawPin(s, a, alpha) {
+  const [lon, lat] = sitePos(a), x = X(lon), y = Y(lat); if (!onScreen(x, y) || alpha <= .01) return;
+  ctx.globalAlpha = alpha;
+  if (s.pop <= 0) { ctx.globalAlpha = 1; return; }
+  const r = 2.5 + Math.log10(s.pop + 10) * 1.2, fc = state.factions[s.owner]?.color || '#999';
+  let fill = '#fff';
+  if (s.status === 'ruined' || s.kind === 'ruin') fill = '#9a9590';
+  if (s.status === 'burning') fill = RM.matches || (now / 150) % 2 < 1 ? '#ff8c2a' : '#ffd27a';
+  ctx.fillStyle = fill; ctx.strokeStyle = fc; ctx.lineWidth = 2.5;
+  ctx.beginPath(); if (s.kind === 'fort') { ctx.moveTo(x, y - r * 1.3); ctx.lineTo(x + r * 1.3, y); ctx.lineTo(x, y + r * 1.3); ctx.lineTo(x - r * 1.3, y); ctx.closePath(); } else ctx.arc(x, y, r, 0, 7);
+  ctx.fill(); ctx.stroke();
+  if (s.status === 'siege') { ctx.strokeStyle = '#e0574a'; ctx.setLineDash([3, 3]); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, r + 6, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
+  if (s.status === 'closed') xMark(x + r + 5, y - r - 3, 4);
+  if (s.status === 'burning' && Math.random() < .3) emit(lon, lat, 'black');
+  ctx.globalAlpha = 1;
+}
+
+function drawLabels(alpha) {
+  if (alpha <= .01) return;
+  const boxes = [], near = sstep(700, 1300, cam.s);
+  ctx.font = '600 12px Sarabun, sans-serif'; ctx.textAlign = 'center'; ctx.lineJoin = 'round';
+  for (const s of [...state.sites].sort((a, b) => b.pop - a.pop)) {
+    const a = anim.sites[s.id]; if (!a) continue;
+    const [lon, lat] = sitePos(a), x = X(lon), y = Y(lat) - (near > .5 ? cityR(a.n) * cam.s + 16 : 10), w = ctx.measureText(s.name).width + 6;
+    if (!onScreen(x, y)) continue;
+    const b = [x - w / 2, y - 12, x + w / 2, y + 3];
+    if (boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) continue;
+    boxes.push(b); ctx.globalAlpha = alpha;
+    ctx.strokeStyle = 'rgba(15,15,20,.85)'; ctx.lineWidth = 3; ctx.strokeText(s.name, x, y); ctx.fillStyle = s.pop > 0 ? '#fff' : '#ffd88a'; ctx.fillText(s.name, x, y);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawFactionLabels(alpha) {
+  if (alpha <= .01) return;
+  const size = clamp(cam.s * 1.1, 13, 26);
+  ctx.font = `700 ${size}px Trirong, serif`; ctx.textAlign = 'center'; ctx.globalAlpha = alpha;
+  try { ctx.letterSpacing = size * .12 + 'px'; } catch {}
+  const boxes = [];
+  for (const l of factionLabels) { // biggest territory first, skip overlaps
+    const x = X(l.lon), y = Y(l.lat) + size * .35, w = ctx.measureText(l.text).width / 2 + 4; if (!onScreen(x, y)) continue;
+    if (boxes.some(([bx, by, bw]) => Math.abs(bx - x) < bw + w && Math.abs(by - y) < size)) continue; boxes.push([x, y, w]);
+    ctx.strokeStyle = 'rgba(255,245,225,.55)'; ctx.lineWidth = 3; ctx.strokeText(l.text, x, y);
+    ctx.fillStyle = 'rgba(30,20,12,.85)'; ctx.fillText(l.text, x, y);
+  }
+  try { ctx.letterSpacing = '0px'; } catch {}
+  ctx.globalAlpha = 1;
+}
+
+function drawArrows(alpha) {
+  if (alpha <= .01) return;
+  for (const ar of state.arrows) {
+    const pts = [ar.from, ...(ar.via || []), ar.to].map(([lo, la]) => [X(lo), Y(la)]);
+    const st = { threat: [3, [10, 6]], trade: [2, [3, 5]], plan: [2, [8, 8]] }[ar.style] || [2, [8, 8]];
+    const col = ar.style === 'trade' ? '#e8c860' : ar.style === 'plan' ? '#f1e9d8' : '#e0574a';
+    ctx.globalAlpha = alpha; ctx.lineWidth = st[0]; ctx.setLineDash(st[1]); ctx.lineDashOffset = RM.matches ? 0 : -now / 40;
+    ctx.strokeStyle = 'rgba(0,0,0,.4)'; ctx.lineWidth = st[0] + 2;
+    const path = () => { ctx.beginPath(); ctx.moveTo(...pts[0]); if (pts.length === 2) { const [a, b] = pts, mx = (a[0] + b[0]) / 2 - (b[1] - a[1]) * .15, my = (a[1] + b[1]) / 2 + (b[0] - a[0]) * .15; ctx.quadraticCurveTo(mx, my, ...b); } else { for (let i = 1; i < pts.length - 1; i++) ctx.quadraticCurveTo(...pts[i], (pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2); ctx.lineTo(...pts.at(-1)); } ctx.stroke(); };
+    path(); ctx.strokeStyle = col; ctx.lineWidth = st[0]; path(); ctx.setLineDash([]);
+    const b = pts.at(-1), p = pts.length === 2 ? [(pts[0][0] + b[0]) / 2 - (b[1] - pts[0][1]) * .15, (pts[0][1] + b[1]) / 2 + (b[0] - pts[0][0]) * .15] : pts.at(-2), an = Math.atan2(b[1] - p[1], b[0] - p[0]);
+    ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(...b); ctx.lineTo(b[0] - 12 * Math.cos(an - .45), b[1] - 12 * Math.sin(an - .45)); ctx.lineTo(b[0] - 12 * Math.cos(an + .45), b[1] - 12 * Math.sin(an + .45)); ctx.fill();
+    if (ar.label) { const m = pts[Math.floor(pts.length / 2)], q = pts.length === 2 ? [(pts[0][0] + b[0]) / 2, (pts[0][1] + b[1]) / 2] : m; ctx.font = '600 11px Sarabun, sans-serif'; ctx.textAlign = 'center'; ctx.strokeStyle = 'rgba(15,15,20,.85)'; ctx.lineWidth = 3; ctx.strokeText(ar.label, q[0], q[1] - 6); ctx.fillStyle = '#ffd0c8'; ctx.fillText(ar.label, q[0], q[1] - 6); }
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawShip(x, y, ang, kind, len, alpha, tint) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.scale(len, len); ctx.globalAlpha = alpha; ctx.lineWidth = 1 / len;
+  const poly = (pts, fill) => { ctx.fillStyle = fill; ctx.beginPath(); pts.forEach(([a, b], i) => i ? ctx.lineTo(a, b) : ctx.moveTo(a, b)); ctx.fill(); };
+  const hull = [[-.5, -.08], [.32, -.08], [.5, 0], [.32, .08], [-.5, .08]];
+  if (kind === 'destroyer') {
+    poly([[-.52, -.1], [.32, -.1], [.54, 0], [.32, .1], [-.52, .1]], 'rgba(0,0,0,.35)');
+    poly(hull.map(([a, b]) => [a, b * .9]), '#7d8790'); poly([[-.45, -.035], [.3, -.035], [.4, 0], [.3, .035], [-.45, .035]], '#9aa4ac');
+    ctx.fillStyle = '#c3cad0'; ctx.fillRect(-.15, -.045, .25, .09); ctx.fillStyle = '#4c555c'; ctx.beginPath(); ctx.arc(.24, 0, .035, 0, 7); ctx.fill(); ctx.fillRect(.24, -.008, .12, .016);
+    ctx.fillStyle = '#3c4349'; ctx.fillRect(-.02, -.02, .05, .04); ctx.fillStyle = '#8e2b2b'; ctx.fillRect(-.48, -.02, .04, .04);
+  } else if (kind === 'tanker') {
+    poly(hull, '#2f2f33'); ctx.fillStyle = '#8b2a22'; ctx.fillRect(-.45, -.05, .8, .1); ctx.fillStyle = '#e6e0d0'; ctx.fillRect(-.45, -.05, .12, .1); ctx.fillStyle = '#222'; ctx.fillRect(-.38, -.02, .04, .04);
+  } else if (kind === 'paddle') {
+    poly(hull, '#6b4a2a'); ctx.fillStyle = '#3a2a1a'; ctx.fillRect(-.12, -.16, .2, .08); ctx.fillRect(-.12, .08, .2, .08); ctx.fillStyle = '#222'; ctx.beginPath(); ctx.arc(.05, 0, .05, 0, 7); ctx.fill();
+  } else if (kind === 'dutch') {
+    poly(hull, '#5a3a20'); ctx.fillStyle = '#f4efe2'; for (const p of [-.25, .02, .25]) ctx.fillRect(p - .05, -.16, .1, .32); ctx.fillStyle = '#d07a2e'; ctx.fillRect(-.45, -.03, .07, .06);
+  } else if (kind === 'fishing') {
+    poly(hull, '#7a5432'); ctx.fillStyle = '#efe6d0'; ctx.beginPath(); ctx.moveTo(-.1, 0); ctx.lineTo(.15, -.22); ctx.lineTo(.15, 0); ctx.fill();
+  } else { // junk / warfleet
+    poly(hull, '#6a4526'); ctx.fillStyle = tint || '#c9773a'; for (const p of [-.18, .12]) ctx.fillRect(p - .07, -.2, .14, .4); ctx.strokeStyle = 'rgba(0,0,0,.4)'; for (const p of [-.18, .12]) for (let k = -2; k <= 2; k++) { ctx.beginPath(); ctx.moveTo(p - .07, k * .08); ctx.lineTo(p + .07, k * .08); ctx.stroke(); }
+  }
+  ctx.restore(); ctx.globalAlpha = 1;
+}
+const LEN = { destroyer: [.035, 16, 140], tanker: [.03, 12, 110], dutch: [.025, 10, 90], paddle: [.02, 9, 70], junk: [.018, 7, 60], warfleet: [.018, 7, 60], fishing: [.008, 4, 30] };
+const shipLen = k => { const [w, a, b] = LEN[k] || LEN.junk; return clamp(w * cam.s, a, b); };
+
+function drawFleets() {
+  for (const f of state.fleets) {
+    const fa = anim.fleets[f.id]; if (!fa) continue;
+    const len = shipLen(f.kind), born = clamp((now - fa.born) / 1000), tint = f.kind === 'warfleet' ? (state.factions[f.owner]?.color || '#6b4f8a') : null;
+    const n = f.kind === 'fishing' ? Math.min(12, f.count) : 1, form = f.kind === 'fishing' ? 1 : Math.min(9, f.count);
+    for (let j = 0; j < n; j++) {
+      const [lon, lat, an] = fleetPos(f, fa, j / n), x0 = X(lon), y0 = Y(lat);
+      if (!onScreen(x0, y0, 150)) continue;
+      for (let m = 0; m < form; m++) {
+        const row = Math.ceil(m / 2), side = m % 2 ? 1 : -1, sp = len * 1.1, bx = -row * sp * .9, by = m ? side * row * sp * .5 : 0;
+        const x = x0 + Math.cos(an) * bx - Math.sin(an) * by, y = y0 + Math.sin(an) * bx + Math.cos(an) * by;
+        if (f.mode !== 'idle') { ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x - Math.cos(an - .25) * len * 1.2, y - Math.sin(an - .25) * len * 1.2); ctx.lineTo(x - Math.cos(an) * len * .45, y - Math.sin(an) * len * .45); ctx.lineTo(x - Math.cos(an + .25) * len * 1.2, y - Math.sin(an + .25) * len * 1.2); ctx.stroke(); }
+        drawShip(x, y, an, f.kind, len, born, tint);
+      }
+      if (f.kind === 'paddle' && cam.s > 600 && Math.random() < .1) emit(lon, lat, 'smoke');
+      if (f.mode === 'battle' && now > fa.next) battleShot(f, lon, lat, an, fa);
+    }
+  }
+}
+function battleShot(f, lon, lat, an, fa) {
+  fa.next = now + 450 + Math.random() * 500; if (RM.matches) fa.next += 1500;
+  let tgt = null, bd = 3;
+  for (const o of state.fleets) if (o.owner !== f.owner) { const oa = anim.fleets[o.id]; if (!oa) continue; const [lo, la] = fleetPos(o, oa), d = Math.hypot(lo - lon, la - lat); if (d < bd) { bd = d; tgt = [lo, la]; } }
+  for (const g of ghosts) if (now - g.t0 < 3000) tgt = [g.lon, g.lat];
+  if (!tgt) { const d = .12 + Math.random() * .15, a2 = -an + (Math.random() - .5) * 1.2; tgt = [lon + Math.cos(a2) * d, lat + Math.sin(a2) * d]; }
+  tgt = [tgt[0] + (Math.random() - .5) * .02, tgt[1] + (Math.random() - .5) * .02];
+  flashes.push({ lon, lat, t0: now }); tracers.push({ a: [lon, lat], b: tgt, t0: now, dur: 380 });
+}
+function drawFx(dt) {
+  for (const fl of flashes) { const k = (now - fl.t0) / 160; if (k > 1) continue; const x = X(fl.lon), y = Y(fl.lat); ctx.fillStyle = `rgba(255,230,150,${1 - k})`; ctx.beginPath(); ctx.arc(x, y, 4 + 10 * k, 0, 7); ctx.fill(); }
+  flashes = flashes.filter(f => now - f.t0 < 160);
+  for (const t of tracers) {
+    const k = clamp((now - t.t0) / t.dur), x = X(lerp(t.a[0], t.b[0], k)), y = Y(lerp(t.a[1], t.b[1], k)), px = X(lerp(t.a[0], t.b[0], Math.max(0, k - .15))), py = Y(lerp(t.a[1], t.b[1], Math.max(0, k - .15)));
+    ctx.strokeStyle = 'rgba(255,210,120,.95)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(x, y); ctx.stroke();
+    if (k >= 1 && !t.done) { t.done = true; splashes.push({ lon: t.b[0], lat: t.b[1], t0: now }); }
+  }
+  tracers = tracers.filter(t => !t.done);
+  for (const s of splashes) {
+    const k = (now - s.t0) / 900, x = X(s.lon), y = Y(s.lat), r = 3 + k * clamp(.01 * cam.s, 8, 40);
+    ctx.strokeStyle = `rgba(255,255,255,${1 - k})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(x, y, r, r * .6, 0, 0, 7); ctx.stroke();
+    ctx.fillStyle = `rgba(235,245,255,${.8 * (1 - k)})`; for (let j = 0; j < 5; j++) { const a = j * 1.26; ctx.fillRect(x + Math.cos(a) * r * .5, y - Math.sin(k * 3) * r * .8 - j, 2, 2); }
+  }
+  splashes = splashes.filter(s => now - s.t0 < 900);
+  for (const g of ghosts) { // sinking + burning oil slick
+    const t = (now - g.t0) / 1000, x0 = X(g.lon), y0 = Y(g.lat), len = shipLen(g.f.kind), slick = clamp(t / 3) * clamp(.03 * cam.s, 12, 90);
+    ctx.fillStyle = `rgba(20,14,8,${.55 * (1 - clamp((t - 7) / 3))})`; ctx.beginPath(); ctx.ellipse(x0, y0, slick, slick * .55, .3, 0, 7); ctx.fill();
+    if (t < 8) for (let j = 0; j < 6; j++) { const a = j * 1.05 + t, r = slick * .6 * h2(j, 3); ctx.fillStyle = (now / 80 + j) % 2 < 1 ? 'rgba(255,120,30,.85)' : 'rgba(255,200,80,.85)'; ctx.beginPath(); ctx.arc(x0 + Math.cos(a) * r, y0 + Math.sin(a) * r * .5, 2 + 3 * h2(j, 9), 0, 7); ctx.fill(); }
+    if (t < 3.5) { const form = Math.min(9, g.f.count || 1); for (let m = 0; m < form; m++) drawShip(x0 + (m % 3 - 1) * len * .9, y0 + (Math.floor(m / 3) - 1) * len * .5, g.ang + t * .25, g.f.kind, len * (1 - t / 6), 1 - t / 3.5, '#4a3a5a'); }
+    if (t < 8 && Math.random() < .3) emit(g.lon, g.lat, 'black');
+  }
+  ghosts = ghosts.filter(g => now - g.t0 < 10000);
+  for (const p of parts) { // particles
+    const k = (now - p.t0) / p.life; p.lon += p.vx * dt; p.lat += p.vy * dt;
+    const x = X(p.lon), y = Y(p.lat); if (!onScreen(x, y, 10)) continue;
+    const sz = p.sz * (1 + k * 3) * clamp(cam.s / 1500, .5, 3); ctx.fillStyle = p.c + (.55 * (1 - k)).toFixed(2) + ')'; ctx.fillRect(x - sz / 2, y - sz / 2, sz, sz);
+  }
+  parts = parts.filter(p => now - p.t0 < p.life);
+  for (const pg of pings) { // event pings
+    const t = (now - pg.t0) / 1800, x = X(pg.lon), y = Y(pg.lat);
+    for (let j = 0; j < 3; j++) { const k = RM.matches ? .5 : (t - j * .2); if (k < 0 || k > 1) continue; ctx.strokeStyle = pg.col || '#fff'; ctx.globalAlpha = 1 - k; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, 6 + k * 70, 0, 7); ctx.stroke(); }
+    ctx.globalAlpha = 1;
+  }
+  pings = pings.filter(p => now - p.t0 < 2500);
+}
+
+const clouds = Array.from({ length: 9 }, (_, i) => ({ lon: B.lon0 + h2(i, 1) * 30, lat: B.lat0 + h2(i, 2) * 24, r: .8 + h2(i, 3) * 1.4 }));
+function drawClouds(alpha, dt) {
+  if (alpha <= .01) return;
+  for (const c of clouds) {
+    if (!RM.matches) { c.lon += dt * .05; if (c.lon > B.lon1 + 3) c.lon = B.lon0 - 3; }
+    ctx.fillStyle = `rgba(250,250,255,${alpha})`;
+    for (let j = 0; j < 5; j++) { ctx.beginPath(); ctx.arc(X(c.lon + (j - 2) * c.r * .45), Y(c.lat + Math.sin(j * 2.1) * c.r * .15), c.r * cam.s * (.35 + .12 * (j % 3)), 0, 7); ctx.fill(); }
+  }
+}
+
+// ---------- frame loop ----------
+let last = performance.now();
+function frame(t) {
+  now = t; const dt = Math.min(.1, (t - last) / 1000); last = t;
+  if (cam.fly) { const f = cam.fly, k = ease(clamp((now - f.t0) / f.dur)); cam.lon = lerp(f.a.lon, f.b.lon, k); cam.lat = lerp(f.a.lat, f.b.lat, k); cam.s = Math.exp(lerp(Math.log(f.a.s), Math.log(f.b.s), k)); if (k >= 1) cam.fly = null; }
+  clampCam();
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.fillStyle = '#1d2a33'; ctx.fillRect(0, 0, W, H);
+  const s = cam.s, farA = 1 - sstep(18, 45, s), nearA = sstep(700, 1300, s), cloudA = .5 * (1 - sstep(14, 32, s));
+  drawRaster(terrain, 1);
+  drawRaster(pol, farA * .8);
+  drawTrees(sstep(900, 1400, s));
+  drawArrows(1 - sstep(500, 1200, s));
+  for (const st of state.sites) { const a = anim.sites[st.id]; if (!a) continue; if (nearA > .01) drawCity(st, a, nearA); drawPin(st, a, 1 - nearA); }
+  drawFleets(); drawFx(dt);
+  drawLabels(sstep(14, 30, s)); drawFactionLabels(farA);
+  drawClouds(cloudA, dt);
+  requestAnimationFrame(frame);
+}
+
+commit(null, state, false);
+if (RM.matches) homeView(); else setTimeout(homeView, 900); // opening: start near the fort, pull out through the clouds like the reference clip
+requestAnimationFrame(frame);
+window.__map = { applyText, cam, get state() { return state; } }; // console/test hook
