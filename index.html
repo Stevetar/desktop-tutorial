@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>หลอดบุญ</title>
+<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;600&display=swap" rel="stylesheet">
+<script>
+// ===================== CONFIG =====================
+const ROUNDS = [
+  { item: "ผลไม้",      goal: 100 },
+  { item: "ชุดสังฆทาน", goal: 200 },
+  { item: "ผ้าไตร",     goal: 400 },
+];
+// หลังรอบสุดท้าย: goal ×2 ต่อไปเรื่อยๆ ใช้ item ของรอบสุดท้าย
+const WS_URL = "ws://localhost:21213/";   // TikFinity Desktop
+const SATHU_SOUND = "";                   // เช่น "sathu.mp3" (ไฟล์วางข้าง index.html) ว่างไว้ = ไม่มีเสียง
+const NOTICE_MS = 3500;                   // เวลาแสดงชื่อแต่ละคน
+const DONORS_MS = 10000;                  // เวลาแสดงรายชื่อตอนหลอดเต็ม
+const STORE_KEY = "lodboon-v1";
+// ==================================================
+</script>
+<style>
+  :root { --gold:#f5c542; --gold-dark:#b8860b; --saffron:#e8862a; --white:#fffdf5; }
+  html, body { margin:0; height:100%; background:transparent; overflow:hidden; }
+  body { font-family:Kanit, sans-serif; color:var(--white);
+         display:flex; justify-content:center; text-shadow:0 2px 6px #000a; }
+  /* ponytail: 9:16 stage, scales to whatever size LIVE Studio gives the browser source */
+  #stage { position:relative; height:100vh; aspect-ratio:9/16; max-width:100vw; container-type:inline-size; }
+  #panel { position:absolute; left:5cqw; right:5cqw; top:6cqw; padding:4cqw 5cqw;
+           border-radius:5cqw; background:linear-gradient(#5a2a0add, #3a1a05dd);
+           border:.8cqw solid var(--gold); box-shadow:0 0 4cqw #f5c54266; }
+  #title { font-size:6.5cqw; font-weight:600; color:var(--gold); text-align:center; }
+  #tube { position:relative; margin-top:3cqw; height:11cqw; border-radius:6cqw;
+          background:#0006; border:.6cqw solid var(--gold-dark); overflow:hidden; }
+  #fill { height:100%; width:0; border-radius:6cqw; transition:width .8s ease-out;
+          background:linear-gradient(90deg, var(--saffron), var(--gold), #fff3b0); }
+  #num { position:absolute; inset:0; display:grid; place-items:center; font-size:6.5cqw; font-weight:600; }
+
+  #notice { position:absolute; left:5cqw; right:5cqw; top:44cqw; text-align:center; font-size:6cqw;
+            padding:3cqw; border-radius:4cqw; background:#e8862add; border:.5cqw solid var(--gold);
+            opacity:0; transform:translateY(-3cqw); transition:opacity .4s, transform .4s; }
+  #notice.show { opacity:1; transform:none; }
+
+  #celebrate { position:absolute; inset:0; display:none; flex-direction:column; align-items:center;
+               justify-content:center; background:radial-gradient(#f5c542aa, #5a2a0add 70%); text-align:center; }
+  #celebrate.show { display:flex; }
+  #celebrate h1 { margin:0; font-size:14cqw; color:var(--gold); animation:pulse 1s infinite alternate; }
+  #celebrate h2 { margin:2cqw 0 4cqw; font-size:6.5cqw; }
+  #donors { font-size:5.5cqw; line-height:1.5; max-height:100cqw; overflow:hidden; padding:0 6cqw; }
+  .petal { position:absolute; top:-10cqw; font-size:8cqw; animation:fall linear forwards; }
+  @keyframes pulse { to { transform:scale(1.12); } }
+  @keyframes fall { to { transform:translateY(190cqw) rotate(360deg); } }
+
+  #dot { position:absolute; right:2cqw; bottom:2cqw; width:2.5cqw; height:2.5cqw; border-radius:50%; background:#d33; }
+  #dot.on { background:#3c3; }
+
+  #test { position:fixed; left:8px; bottom:8px; display:none; gap:6px; flex-wrap:wrap; font:14px sans-serif; text-shadow:none; }
+  #test button { font:inherit; padding:8px 12px; }
+  #test pre { margin:0; padding:6px; background:#000c; color:#fff; max-width:340px; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="panel">
+    <div id="title"></div>
+    <div id="tube"><div id="fill"></div><div id="num"></div></div>
+  </div>
+  <div id="notice"></div>
+  <div id="celebrate"><h1>สาธุ 🙏</h1><h2 id="celTitle"></h2><div id="donors"></div></div>
+  <div id="dot" title="TikFinity"></div>
+</div>
+<div id="test">
+  <button data-v="1">ส่ง 1</button><button data-v="10">ส่ง 10</button><button data-v="100">ส่ง 100</button>
+  <button id="resetBtn">ล้างค่า</button><pre id="testOut"></pre>
+</div>
+
+<script>
+// ---------- pure logic ----------
+const last = ROUNDS[ROUNDS.length - 1];
+const goalFor = r => r < ROUNDS.length ? ROUNDS[r].goal : last.goal * 2 ** (r - ROUNDS.length + 1);
+const itemFor = r => (ROUNDS[r] || last).item;
+
+// Adds amount to state (mutates). Returns rounds completed by this gift, overflow carried forward.
+function addToTube(s, amount, name) {
+  const done = [];
+  s.value += amount;
+  if (!s.donors.includes(name)) s.donors.push(name);
+  while (s.value >= goalFor(s.round)) {
+    done.push({ round: s.round, item: itemFor(s.round), donors: s.donors });
+    s.value -= goalFor(s.round);
+    s.round++;
+    s.donors = s.value > 0 ? [name] : [];
+  }
+  return done;
+}
+
+// TikFinity gift -> diamonds to count (0 = ignore). Streakable gifts (giftType 1) count only at repeatEnd.
+function giftValue(d) {
+  if (d.giftType === 1 && !d.repeatEnd) return 0;
+  return (Number(d.diamondCount) || 0) * (Number(d.repeatCount) || 1);
+}
+
+function selfTest() {
+  const ok = (c, m) => { if (!c) throw new Error("FAIL: " + m); };
+  const s = { round: 0, value: 0, donors: [] };
+  ok(addToTube(s, 40, "a").length === 0 && s.value === 40, "fill");
+  const d = addToTube(s, 75, "b");                     // 115 of 100 -> carry 15
+  ok(d.length === 1 && d[0].donors.join() === "a,b", "complete + donors");
+  ok(s.round === 1 && s.value === 15 && s.donors.join() === "b", "carry over");
+  ok(addToTube(s, 185 + 400, "c").length === 2 && s.round === 3 && s.value === 0, "multi-round jump");
+  ok(goalFor(3) === 800 && goalFor(4) === 1600 && itemFor(9) === last.item, "after last round x2");
+  ok(giftValue({ giftType: 1, repeatEnd: false, diamondCount: 1, repeatCount: 5 }) === 0, "streak mid ignored");
+  ok(giftValue({ giftType: 1, repeatEnd: true, diamondCount: 1, repeatCount: 5 }) === 5, "streak end counted");
+  ok(giftValue({ giftType: 2, diamondCount: 100, repeatCount: 1 }) === 100, "non-streak counted");
+  return "self-test OK ✅";
+}
+
+// ---------- state ----------
+const params = new URLSearchParams(location.search);
+if (params.has("reset")) { try { localStorage.removeItem(STORE_KEY); } catch {} }
+let state = { round: 0, value: 0, donors: [] };
+try { Object.assign(state, JSON.parse(localStorage.getItem(STORE_KEY)) || {}); } catch {}
+const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch {} };
+
+// ---------- UI ----------
+const $ = id => document.getElementById(id);
+const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
+function render() {
+  const g = goalFor(state.round);
+  $("title").textContent = `รอบที่ ${state.round + 1} · ถวาย${itemFor(state.round)}`;
+  $("fill").style.width = Math.min(100, state.value / g * 100) + "%";
+  $("num").textContent = `${state.value.toLocaleString()} / ${g.toLocaleString()}`;
+}
+
+// ponytail: one queue for notices and celebrations so they never overlap
+const queue = []; let busy = false;
+function enqueue(fn) { queue.push(fn); if (!busy) next(); }
+function next() { const fn = queue.shift(); busy = !!fn; if (fn) fn(() => setTimeout(next, 300)); }
+
+const showNotice = (name, item) => enqueue(done => {
+  $("notice").textContent = `คุณ ${name} ร่วมถวาย${item} 🙏`;
+  $("notice").classList.add("show");
+  setTimeout(() => { $("notice").classList.remove("show"); done(); }, NOTICE_MS);
+});
+
+const celebrate = r => enqueue(done => {
+  $("celTitle").textContent = `รอบที่ ${r.round + 1} · ถวาย${r.item} ครบแล้ว`;
+  $("donors").innerHTML = r.donors.map(esc).join(" · ");
+  $("celebrate").classList.add("show");
+  if (SATHU_SOUND) new Audio(SATHU_SOUND).play().catch(() => {});
+  for (let i = 0; i < 30; i++) {
+    const p = document.createElement("span");
+    p.className = "petal"; p.textContent = i % 2 ? "🪷" : "✨";
+    p.style.left = Math.random() * 95 + "%";
+    p.style.animationDuration = 3 + Math.random() * 4 + "s";
+    p.style.animationDelay = Math.random() * 3 + "s";
+    $("celebrate").appendChild(p);
+  }
+  setTimeout(() => {
+    $("celebrate").classList.remove("show");
+    $("celebrate").querySelectorAll(".petal").forEach(p => p.remove());
+    done();
+  }, DONORS_MS);
+});
+
+function onGift(name, amount) {
+  if (amount <= 0) return;
+  const item = itemFor(state.round);
+  const done = addToTube(state, amount, name);
+  save(); render();
+  showNotice(name, item);
+  done.forEach(celebrate);
+}
+
+// ---------- TikFinity WebSocket ----------
+function connect() {
+  const ws = new WebSocket(WS_URL);
+  ws.onopen = () => $("dot").classList.add("on");
+  ws.onclose = () => { $("dot").classList.remove("on"); setTimeout(connect, 3000); };
+  ws.onmessage = e => {
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (m.event !== "gift" || !m.data) return;
+    onGift(m.data.nickname || m.data.uniqueId || "ผู้ใจบุญ", giftValue(m.data));
+  };
+}
+
+// ---------- test mode ----------
+if (params.has("test")) {
+  $("test").style.display = "flex";
+  const names = ["สมชาย", "มาลี", "บุญมี", "ศรีสุข", "Nok", "Aom", "ป้าแดง", "ลุงทอง"];
+  $("test").querySelectorAll("[data-v]").forEach(b => b.onclick = () =>
+    onGift(names[Math.floor(Math.random() * names.length)], Number(b.dataset.v)));
+  $("resetBtn").onclick = () => { state = { round: 0, value: 0, donors: [] }; save(); render(); };
+  try { $("testOut").textContent = selfTest(); } catch (err) { $("testOut").textContent = err.message; }
+  console.log($("testOut").textContent);
+}
+
+render();
+connect();
+</script>
+</body>
+</html>
