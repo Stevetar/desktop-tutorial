@@ -760,7 +760,7 @@ async function push(p) {
 }
 async function wipeRemote() {
   if (!db) return true;
-  try { const snap = await db.collection('patches').get(); for (const d of snap.docs) await db.collection('patches').doc(d.id).delete(); return true; } catch { return false; }
+  try { for (const c of ['patches', 'chat']) { const snap = await db.collection(c).get(); for (const d of snap.docs) await db.collection(c).doc(d.id).delete(); } return true; } catch { return false; } // story memory is kept
 }
 function onRemote(snap) {
   // remote rows were written by any viewer: untrusted data, applyPatch validates every op
@@ -786,5 +786,94 @@ const syncTimer = setTimeout(() => { if ($('sync').dataset.k === 'wait') setSync
     e => { clearTimeout(syncTimer); setSync(e?.code === 'revoked' || e?.code === 'not_granted' ? 'local' : 'err'); });
 }, () => setSync('local'));
 setInterval(() => { if (db && pending.size) patches.filter(p => pending.has(p.ep)).forEach(push); }, 30000); // retry after offline / errors
+
+// ---------- in-map host: the page asks Claude (viewer's own account) to run the RP; chat + story memory live in the db ----------
+const HOST_MODEL = 'claude-fable-5-2'; // the user's pick; the platform falls back to the "complex" tier if this account can't use it
+let sample = null, chatMsgs = [], memory = '', chatCtl = null, rulesCache = null, live = null;
+const enc = new TextEncoder(), bytes = t => enc.encode(t).length;
+const known = s => (state.explored || []).some(([x, y, r]) => Math.hypot(x - s.lon, y - s.lat) < r);
+const PATCH_RE = /```\s*worldpatch\s*\n([\s\S]*?)```/, MEM_RE = /```\s*memory\s*\n([\s\S]*?)```/;
+const storyOnly = t => t.replace(PATCH_RE, '').replace(MEM_RE, '').replace(/```[\s\S]*$/, '').trim(); // also hides a block still streaming
+const CHAT_ERR = { not_granted: 'ยังไม่ได้อนุญาตให้แผนที่ใช้ Claude (อนุญาตได้จากเมนูสิทธิ์ของหน้านี้)', sampling_disabled: 'บัญชีนี้ใช้ Claude จากหน้านี้ไม่ได้',
+  rate_limited: 'ใช้งานถี่เกินไปหรือถึงลิมิตการใช้งาน ลองใหม่ภายหลัง', session_expired: 'ต้องเข้าสู่ระบบ claude.ai ใหม่', refused: 'Claude ปฏิเสธคำขอนี้ ลองเขียนคำสั่งใหม่',
+  prompt_too_large: 'ข้อมูลยาวเกิน ลองย่อความจำเรื่องให้สั้นลง', empty_completion: 'โฮสต์ไม่ได้ตอบอะไร ลองส่งใหม่', cancelled: 'หยุดแล้ว' };
+async function rules() {
+  if (rulesCache) return rulesCache;
+  const r = await fetch('HOST_PROMPT.md'); if (!r.ok) throw { code: 'rules', message: 'โหลดกติกาโฮสต์ไม่ได้' };
+  return rulesCache = await r.text();
+}
+function worldBrief() {
+  const ks = [], us = [];
+  for (const s of state.sites) (known(s) ? ks : us).push(s);
+  return JSON.stringify({ meta: state.meta, res: state.res,
+    knownSites: ks.map(({ id, name, lon, lat, owner, kind, pop, walls, industry, status, note, buildings }) => ({ id, name, lon, lat, owner, kind, pop, walls, industry, status, note, buildings })),
+    unexploredSites: us.map(s => `${s.id}=${s.name}@${s.lon},${s.lat}`).join('; '), fleets: state.fleets, arrows: state.arrows, recentEvents: state.events.slice(-15) });
+}
+function hostBrief(base) {
+  return `คุณคือโฮสต์ RP "ท่านเรือเหล็ก 1771" ผู้เล่นคุยกับคุณผ่านแผนที่โดยตรง ข้อความของผู้เล่นคือสิ่งที่กัปตัน/ผู้เล่นทำหรือพูด
+ทุกคำตอบ: เล่าเรื่องหนึ่งตอนต่อจากข้อความล่าสุดเป็นภาษาไทย (สมจริง ยึดยุค พ.ศ. 2314) อย่าตัดสินใจแทนกัปตัน จบด้วยสถานการณ์ที่รอการตัดสินใจ แล้วต่อท้ายด้วย
+1. บล็อก \`\`\`worldpatch หนึ่งบล็อกตามกติกาด้านล่าง (ใส่ ep อะไรก็ได้ แผนที่ตั้งเลขตอนให้เอง) และอัปเดต meta.pending เสมอ
+2. ถ้ามีเรื่องที่ต้องจำระยะยาว (ตัวละครใหม่ คำสัญญา หนี้ ความลับ ความสัมพันธ์ ผู้เสียชีวิต) ให้ใส่บล็อก \`\`\`memory ที่เป็น "ความจำเรื่องฉบับเต็มที่อัปเดตแล้ว" แทนของเดิมทั้งหมด ไม่เกินราว 8000 ตัวอักษร ถ้าไม่มีอะไรใหม่ไม่ต้องใส่
+สถานะโลกด้านล่างคือความจริงของแผนที่ตอนนี้ ห้ามขัดกับมันและห้ามขัดกับความจำเรื่อง เมืองใน unexploredSites ผู้เล่นยังไม่รู้จัก ถ้าเรื่องไปถึงให้ใส่ event หรือ reveal
+
+${base}
+
+## ความจำเรื่อง
+${memory || '(ยังไม่มี ใช้สถานะโลกและบทสนทนาเป็นหลัก)'}
+
+## สถานะโลกตอนนี้ (JSON)
+${worldBrief()}`;
+}
+function renderChat() {
+  const log = $('chatLog'), stick = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  log.replaceChildren(...chatMsgs.map(m => { const d = el('div', m.text, 'msg ' + m.role); if (m.note) d.append(el('small', m.note)); return d; }), ...(live ? [live] : []));
+  if (stick || live) log.scrollTop = log.scrollHeight;
+}
+async function saveMsg(m) { chatMsgs.push(m); renderChat(); try { await db.collection('chat').doc('m-' + m.t + '-' + Math.random().toString(36).slice(2, 6)).set(m); } catch {} }
+async function send() {
+  if (chatCtl) { chatCtl.abort(); return; }
+  const text = $('chatIn').value.trim(); if (!text) return;
+  if (replaying) return toast(['กำลังเล่นย้อน รอสักครู่']);
+  let base; try { base = await rules(); } catch (e) { return toast(['✗ ' + e.message]); }
+  const head = hostBrief(base); let budget = 240000 - bytes(head) - bytes(text); const hist = [];
+  for (let i = chatMsgs.length - 1; i >= 0 && hist.length < 30; i--) { const m = chatMsgs[i], c = (String(m.text) + (m.note ? `\n[ระบบแผนที่: ${m.note}]` : '')).slice(0, 8000), b = bytes(c); if (b > budget) break; budget -= b; hist.unshift({ role: chatMsgs[i].role, content: c }); }
+  $('chatIn').value = '';
+  saveMsg({ role: 'user', text, t: Date.now(), ep: state.meta.episode });
+  chatCtl = new AbortController(); $('bSend').textContent = 'หยุด';
+  live = el('div', 'โฮสต์กำลังคิด…', 'msg assistant'); renderChat();
+  try {
+    const r = await sample([{ role: 'user', content: head }, ...hist, { role: 'user', content: text }],
+      { model: HOST_MODEL, modelTier: 'complex', cache: false, signal: chatCtl.signal, onText: ({ text: t }) => { live.textContent = storyOnly(t) || 'โฮสต์กำลังเขียน…'; renderChat(); } });
+    $('chatModel').textContent = r.modelApplied ? '· Fable 5.2' : `· โมเดลสำรอง (${r.modelTierApplied})`;
+    const notes = [], pm = r.text.match(PATCH_RE), mm = r.text.match(MEM_RE);
+    if (pm) {
+      try { const p = JSON.parse(pm[1]); if (!p || !Array.isArray(p.ops)) throw 0; p.ep = state.meta.episode + 1;
+        const lines = applyText('```worldpatch\n' + JSON.stringify(p) + '\n```') || [], warns = lines.filter(l => l.startsWith('⚠')).length;
+        notes.push(`🗺 อัปเดตแผนที่ ตอน ${p.ep}` + (warns ? ` · ${lines.filter(l => l.startsWith('⚠')).map(l => l.slice(2)).join(' / ')}` : '')); }
+      catch { notes.push('⚠ อ่าน worldpatch ไม่ได้ แผนที่ไม่เปลี่ยน พิมพ์ขอให้โฮสต์ส่ง patch ใหม่ได้'); }
+    } else notes.push('ตอนนี้ไม่มีการเปลี่ยนแผนที่');
+    if (mm && mm[1].trim()) { memory = mm[1].trim().slice(0, 20000); notes.push('🧠 อัปเดตความจำเรื่อง'); try { await db.doc('memory/main').set({ text: memory, t: Date.now() }); } catch {} }
+    if (r.truncated) notes.push('⚠ คำตอบถูกตัดเพราะยาวเกิน');
+    live = null; await saveMsg({ role: 'assistant', text: storyOnly(r.text) || '(ไม่มีเนื้อเรื่อง)', note: notes.join(' · '), t: Date.now(), ep: state.meta.episode });
+  } catch (e) {
+    const keep = e?.text ? storyOnly(e.text) : ''; live = null;
+    chatMsgs.push({ role: 'assistant', text: (keep ? keep + '\n\n' : '') + '✗ ' + (CHAT_ERR[e?.code] || 'ขัดข้องชั่วคราว ลองส่งใหม่อีกครั้ง'), t: Date.now(), local: true });
+    renderChat();
+  } finally { chatCtl = null; $('bSend').textContent = 'ส่ง'; }
+}
+$('bChat').onclick = () => { $('chat').hidden = !$('chat').hidden; $('patch').hidden = true; renderChat(); };
+$('bChatClose').onclick = () => { $('chat').hidden = true; };
+$('bSend').onclick = send;
+$('chatIn').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(); });
+$('bMem').onclick = () => { $('memText').value = memory; $('memBox').hidden = !$('memBox').hidden; };
+$('bMemClose').onclick = () => { $('memBox').hidden = true; };
+$('bMemSave').onclick = async () => { memory = $('memText').value.trim(); $('memBox').hidden = true; try { await db.doc('memory/main').set({ text: memory, t: Date.now() }); toast(['บันทึกความจำเรื่องแล้ว']); } catch { toast(['✗ บันทึกความจำไม่สำเร็จ']); } };
+// the chat needs both Claude (sample) and the shared store; otherwise the button stays hidden
+Promise.all([window.claude?.use?.('sample'), window.claude?.use?.('db')]).then(([sm, d]) => {
+  if (!sm || !d) return;
+  sample = sm; $('bChat').hidden = false;
+  d.collection('chat').orderBy('t', 'desc').limit(80).onSnapshot(snap => { chatMsgs = [...snap.docs.map(x => x.data()), ...chatMsgs.filter(m => m.local)].sort((a, b) => a.t - b.t); renderChat(); }, () => {});
+  d.doc('memory/main').onSnapshot(doc => { memory = doc.data()?.text || ''; }, () => {});
+}, () => {});
 
 window.__map = { applyText, cam, get state() { return state; } }; // console/test hook

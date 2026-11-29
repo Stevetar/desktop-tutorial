@@ -8,7 +8,8 @@
 - `world.js`: seed state ตอน 98 + โลกปี 1771 (~50 ฝ่าย, ~150 เมือง), patch engine, fog of war (pure, ใช้ใน node ได้)
 - `land.js`: ชายฝั่งทั้งโลกจาก Natural Earth 1:50m (public domain) สร้างด้วย `node build-land.mjs <world-atlas>/land-50m.json > land.js` (`npm pack world-atlas@2.0.2`)
 - `app.js`: Canvas2D renderer, กล้อง, HUD, แอนิเมชัน
-- `HOST_PROMPT.md`: คำสั่งให้โฮสต์ RP (Claude ในแชท) ปิดท้ายทุกตอนด้วย worldpatch ที่ถูกต้อง พร้อม id ทั้งหมด
+- 💬 โฮสต์ในแผนที่: หน้า artifact ถาม Claude (Fable 5.2, ถ้าใช้ไม่ได้ตกไป tier complex) ผ่าน capability `sample` ส่ง กติกา + ความจำเรื่อง (`memory/main`) + สถานะโลก + แชทล่าสุด (`chat/*`) ทุกครั้ง
+- `HOST_PROMPT.md`: (ถูก fetch โดยโฮสต์ในแผนที่ด้วย) คำสั่งให้โฮสต์ RP (Claude ในแชท) ปิดท้ายทุกตอนด้วย worldpatch ที่ถูกต้อง พร้อม id ทั้งหมด
 - กด 📜 แล้ววางบล็อก ```` ```worldpatch ```` หรือวาง log แชททั้งก้อนก็ได้ ระบบจะดึงทุกบล็อกให้เอง
 - op ที่เพิ่มจากสเปก: `addFleet`, `removeArrow`, `arrow.via` (จุดผ่าน), `meta.treaties` (ชิปสัญญา), `site.reach` (รัศมีอาณาเขต°), `site.buildings` + op `build`, `reveal`
 - หมอก (fog of war): `state.explored` = วง [lon, lat, r°] เปิดเองเมื่อ ฝ่าย fort สร้าง/ได้เมือง, เรือ fort ได้ path ใหม่ (เปิดตามเส้นทาง), หรือมี event ที่เมืองนั้น
@@ -19,6 +20,6 @@
 ## เผยแพร่เป็น Artifact (เปิดจากมือถือ/iPad)
 
 ลิงก์: https://claude.ai/artifact/QRy6S6skXyAQF6dDc3GuyU
-หน้า artifact คือ index.html ที่ตัดโครงเอกสารออก (ตัวเผยแพร่ใส่โครงให้เอง) แล้วส่ง app.js, world.js, land.js, thumb.png (รูปการ์ดแกลเลอรี) ไปด้วย และประกาศ capability `{db:{}}`:
+หน้า artifact คือ index.html ที่ตัดโครงเอกสารออก (ตัวเผยแพร่ใส่โครงให้เอง) แล้วส่ง app.js, world.js, land.js, thumb.png (รูปการ์ดแกลเลอรี) ไปด้วย และประกาศ capability `{db:{}, sample:{}}` (ส่ง HOST_PROMPT.md ไปด้วย):
 
     sed -E '/^<!doctype html>|^<\/?html|^<\/?head>|^<\/?body>|<meta charset|<meta name="viewport"/d' index.html > ironfort.html
