@@ -64,10 +64,11 @@
   #dock { position: fixed; left: var(--gut); right: var(--gut); bottom: calc(var(--gut) + var(--sb) + var(--kb)); display: flex; flex-direction: column; gap: 6px; padding: 8px; z-index: 5; max-height: calc(100% - var(--kb) - var(--st) - 60px); }
   #dock.kb { bottom: calc(6px + var(--kb)); }
   #dockHead small { color: var(--dim); font-size: 11px; } #dockHead b { font: 700 15px Trirong, serif; }
-  #dockHead button { padding: 4px 10px; font-size: 13px; }
+  #dockHead button { padding: 4px 10px; font-size: 13px; white-space: nowrap; } #dockHead b, #dockHead small { white-space: nowrap; } #dockHead small { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   #chatLog { overflow-y: auto; display: flex; flex-direction: column; gap: 8px; height: 38vh; min-height: 60px; flex-shrink: 1; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding-right: 2px; }
   #dock.kb #chatLog { height: 22vh; }
-  .msg { padding: 8px 12px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.65; max-width: 94%; }
+  .msg { padding: 8px 12px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.5; max-width: 94%; }
+  .msg b { color: #f6e3ae; }
   .msg.user { align-self: flex-end; background: rgba(217,178,74,.2); border-bottom-right-radius: 4px; }
   .msg.assistant { align-self: flex-start; background: rgba(255,255,255,.06); border-bottom-left-radius: 4px; }
   .msg small { display: block; color: var(--dim); font-size: 11px; line-height: 1.4; margin-top: 5px; white-space: normal; } .msg.err { color: var(--red); }
@@ -98,6 +99,14 @@
   #info h3 { margin: 0 0 4px; font: 700 16px Trirong, serif; } #info p { margin: 2px 0; font-size: 13px; } #info .dim { color: var(--dim); }
   [hidden] { display: none !important; }
 
+  /* phone: an open chat is a full-screen reading page; ▾ folds it back to the map */
+  @media (max-width: 819px) {
+    #dock.open { top: calc(6px + var(--st)); left: 6px; right: 6px; bottom: calc(6px + var(--sb) + var(--kb)); max-height: none; z-index: 8; background: #0e1116; }
+    #dock.open #chatLog, #dock.kb.open #chatLog { height: auto; flex: 1; min-height: 0; }
+    #dock.open .msg { font-size: 14.5px; line-height: 1.45; max-width: 100%; padding: 7px 10px; }
+    #dock.open .msg.assistant { background: none; padding: 2px 4px; }
+    #dock.open #memBox { flex: 1; } #dock.open #memText { flex: 1; min-height: 20vh; }
+  }
   /* landscape phone: dock becomes a left column so the map keeps the right half */
   @media (max-height: 500px) {
     #top { right: auto; width: min(46vw, 420px); } #bar .name small, #note { display: none; }
@@ -135,7 +144,7 @@
 <div id="info" class="sheet panel" hidden></div>
 
 <section id="dock" class="panel" aria-label="แชทกับโฮสต์">
-  <div id="dockHead" class="row"><b>โฮสต์ RP</b><small id="chatModel"></small><span class="sp"></span><button id="bMem">ความจำเรื่อง</button><button id="bDockClose" aria-label="ย่อแชท">▾</button></div>
+  <div id="dockHead" class="row"><b>โฮสต์ RP</b><small id="chatModel"></small><span class="sp"></span><button id="bMem">ความจำเรื่อง</button><button id="bDockClose" aria-label="พับแชทเพื่อดูแผนที่">▾ แผนที่</button></div>
   <div id="memBox" hidden>
     <small>เรื่องย่อ ตัวละคร คำสัญญา ความลับ ที่โฮสต์ต้องจำเสมอ บันทึกอัตโนมัติเมื่อปิด <span id="memInfo"></span></small>
     <textarea id="memText" spellcheck="false" aria-label="ความจำเรื่อง"></textarea>

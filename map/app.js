@@ -193,7 +193,7 @@ const S_MIN = 1, S_MAX = 9000; // ponytail: no wrap at the date line; the Pacifi
 function clampCam() { cam.s = clamp(cam.s, S_MIN, S_MAX); cam.lon = clamp(cam.lon, WB.lon0, WB.lon1); cam.lat = clamp(cam.lat, WB.lat0, WB.lat1); }
 function flyTo(lon, lat, s, dur = 1600) { cam.fly = RM.matches ? null : { a: { lon: cam.lon, lat: cam.lat, s: cam.s }, b: { lon, lat, s }, t0: now, dur }; if (RM.matches) Object.assign(cam, { lon, lat, s }); }
 function focus(lon, lat, s) { // fly so the target lands in the part of the map not covered by header and dock
-  const dock = $('dock').getBoundingClientRect(), under = dock.width > W * .7 ? H - dock.top : 0, over = $('top').getBoundingClientRect().bottom;
+  const dock = $('dock').getBoundingClientRect(), under = dock.width > W * .7 && dock.top > H * .3 ? H - dock.top : 0, over = $('top').getBoundingClientRect().bottom;
   flyTo(lon, lat - (under - over) / 2 / s, s);
 }
 const worldView = () => W > H * 2.2 ? flyTo(0, 15, W / 360, 2200) : flyTo(100, 15, Math.max(W / 360, H / 150), 2200); // portrait: whole height, centred on the player's side of the world
@@ -979,9 +979,13 @@ ${memory || '(ยังไม่มี ใช้สถานะโลกแล�
 ## สถานะโลกตอนนี้ (JSON)
 ${worldBrief()}`;
 }
+function fill(node, text) { // story text → nodes: **bold** and leading #'s rendered, everything else stays plain text (never HTML)
+  const parts = String(text).replace(/^#{1,4}\s+/gm, '').replace(/\n{3,}/g, '\n\n').split(/\*\*([^*\n]+)\*\*/);
+  node.replaceChildren(...parts.map((p, i) => i % 2 ? el('b', p) : document.createTextNode(p)));
+}
 function renderChat() {
   const log = $('chatLog'), stick = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
-  const nodes = chatMsgs.map(m => { const d = el('div', m.text, 'msg ' + m.role); if (m.note) d.append(el('small', m.note)); return d; });
+  const nodes = chatMsgs.map(m => { const d = el('div', null, 'msg ' + m.role); fill(d, m.text); if (m.note) d.append(el('small', m.note)); return d; });
   if (!nodes.length && !live) nodes.push(el('div', sample ? 'พิมพ์สิ่งที่กัปตันทำหรือสั่ง แล้วโฮสต์จะเล่าเรื่องต่อและขยับแผนที่ให้เอง ครั้งแรกให้กด "ความจำเรื่อง" เพื่อใส่เรื่องย่อก่อน' : 'ที่นี่คุยกับโฮสต์ไม่ได้ (ต้องเปิดผ่าน claude.ai) ใช้ปุ่ม 📜 วาง worldpatch จากแชทแทนได้', 'empty'));
   log.replaceChildren(...nodes, ...(live ? [live] : []));
   if (stick || live) log.scrollTop = log.scrollHeight;
@@ -1006,7 +1010,7 @@ async function send() {
   live = el('div', 'โฮสต์กำลังคิด…', 'msg assistant'); renderChat();
   try {
     const r = await sample([{ role: 'user', content: head }, ...hist, { role: 'user', content: text }],
-      { modelTier: hostTier, cache: false, ...(toolsOn ? { tools: storyTools } : {}), signal: chatCtl.signal, onText: ({ text: t }) => { if (live) live.textContent = storyOnly(t) || 'โฮสต์กำลังเขียน…'; renderChat(); } });
+      { modelTier: hostTier, cache: false, ...(toolsOn ? { tools: storyTools } : {}), signal: chatCtl.signal, onText: ({ text: t }) => { if (live) fill(live, storyOnly(t) || 'โฮสต์กำลังเขียน…'); renderChat(); } });
     $('chatModel').textContent = hostTier === 'inherit' ? '· โมเดลเดียวกับในแอป Claude' : `· ${r.modelTierApplied}`;
     const notes = [], pm = r.text.match(PATCH_RE), mm = r.text.match(MEM_RE);
     if (pm) {
