@@ -85,12 +85,13 @@ export const SEED = {
          sharpshooters: 110, crew: 125, inspectionTeam: 10, antibioticBatch: 7, rice: 'ตึง',
          oil: 300, steelKg: 500, ironKg: 2000, parts: 3000 }, // stockpiles: every <x>PerMonth rate accrues into <x> each game month
   clock: { day: 0 }, // game days since 1 Jan 1771; the app owns the running clock, patches carry it in a `clock` op
+  mods: [{ id: 'ava-veterans', f: 'ava', label: 'ทหารผ่านศึกตีกรุง', pct: 15, type: 'land' }, { id: 'ava-paknam-loss', f: 'ava', label: 'เสียกองเรือที่ปากน้ำ', pct: -40, type: 'naval', until: 180 }],
   tasks: [{ id: 'ava3', label: 'กองทัพอังวะรอบสามมาถึงปากน้ำ', days: 270, start: 0, major: true, kind: 'war', at: 'pak', then: [] }],
   factions: {
-    fort: { name: 'ท่านเรือเหล็ก (พระยาสมุทรฯ)', color: '#8e2b2b' }, sin: { name: 'ผู้รักษาแผ่นดิน (นายสิน)', color: '#c9a227' },
-    nakhon: { name: 'ชุมนุมนครศรีธรรมราช', color: '#4f7f6a' }, krabi: { name: 'ผู้ปกครองกระบี่', color: '#a8743a' },
-    ava: { name: 'อังวะ', color: '#6b4f8a' }, dutch: { name: 'บริษัทดัตช์ (VOC)', color: '#d07a2e' }, brunei: { name: 'บรูไน', color: '#5f8f4a' },
-    sulu: { name: 'สุลู', color: '#7a5a3a' }, mon: { name: 'มอญ', color: '#5a8ab0' }, neutral: { name: 'อิสระ', color: '#9a8f7a' },
+    fort: { name: 'ท่านเรือเหล็ก (พระยาสมุทรฯ)', color: '#8e2b2b' }, sin: { name: 'ผู้รักษาแผ่นดิน (นายสิน)', color: '#c9a227', army: { land: 12000, naval: 60 } },
+    nakhon: { name: 'ชุมนุมนครศรีธรรมราช', color: '#4f7f6a', army: { land: 6000, naval: 20 } }, krabi: { name: 'ผู้ปกครองกระบี่', color: '#a8743a', army: { land: 800, naval: 0 } },
+    ava: { name: 'อังวะ', color: '#6b4f8a', army: { land: 40000, naval: 150 } }, dutch: { name: 'บริษัทดัตช์ (VOC)', color: '#d07a2e', army: { land: 3000, naval: 300 } }, brunei: { name: 'บรูไน', color: '#5f8f4a', army: { land: 3000, naval: 40 } },
+    sulu: { name: 'สุลู', color: '#7a5a3a', army: { land: 2000, naval: 60 } }, mon: { name: 'มอญ', color: '#5a8ab0', army: { land: 1500, naval: 0 } }, neutral: { name: 'อิสระ', color: '#9a8f7a', army: { land: 0, naval: 0 } },
   },
   sites: [
     { ...S('fort', 'ท่านเรือเหล็ก', 100.45, 13.55, 'fort', 'fort', 4000, 3, 2, 'ok', 'ป้อมหลัก โรงกลั่น เครื่องไอน้ำ ยา โรงเรียน'), buildings: ['refinery', 'factory', 'hospital', 'school'] },
@@ -228,6 +229,36 @@ export function stocksAt(st, day) {
 }
 export const taskDue = t => t.start + t.days;
 
+// ---------- military power (Power Army) + advantage/disadvantage modifiers ----------
+// naval points per ship; land = fighting men (player: from res, others: faction.army.land or a levy guess from city sizes)
+export const SHIP_POWER = { destroyer: 400, submarine: 150, plane: 80, ironclad: 60, helicopter: 50, galleon: 30, frigate: 25, dutch: 25, gunboat: 20, eastindiaman: 15,
+  steamer: 10, warfleet: 8, paddle: 8, junk: 4, fireraft: 3, boat: 1, tanker: 0, fishing: 0 };
+export const MOD_TYPES = ['land', 'naval', 'all', 'def'];
+export function modifiers(st, fid) { // stored story modifiers that haven't expired + automatic ones read from the state
+  const day = st.clock?.day ?? 0, out = (st.mods || []).filter(m => m.f === fid && !(m.until <= day)).map(m => ({ ...m, auto: false }));
+  const add = (id, label, pct, type) => out.push({ id, label, pct, type, auto: true });
+  if (fid === PLAYER) {
+    const r = st.res, sh = r.shells127;
+    if (typeof sh === 'number') { if (sh <= 0) add('noshells', 'กระสุน 127 มม. หมด', -60, 'naval'); else if (sh < 100) add('lowshells', 'กระสุน 127 มม. ต่ำ', -25, 'naval'); }
+    if (typeof r.crew === 'number' && r.crew < 120) add('crew', 'ลูกเรือต่ำกว่าขั้นต่ำ', -15, 'naval');
+    if (r.rice === 'ตึง') add('rice', 'เสบียงข้าวตึง', -10, 'land'); else if (r.rice === 'ขาด' || r.rice === 'วิกฤต') add('rice', 'ขาดเสบียงข้าว', -30, 'land');
+    if (typeof r.antibioticBatch === 'number' && r.antibioticBatch <= 2) add('meds', 'ยาปฏิชีวนะใกล้หมด', -5, 'land');
+    if (st.sites.some(s => s.owner === fid && s.kind === 'fort' && s.walls >= 3)) add('forts', 'ป้อมศิลาแลงแข็งแรง', 20, 'def');
+  }
+  const own = st.sites.filter(s => s.owner === fid), bad = own.filter(s => ['siege', 'burning'].includes(s.status)).length;
+  if (bad) add('troubled', `เมืองถูกล้อม/ไฟไหม้ ${bad} แห่ง`, -5 * Math.min(bad, 4), 'all');
+  return out;
+}
+export function power(st, fid) {
+  const f = st.factions[fid] || {}, mods = modifiers(st, fid), pct = t => mods.filter(m => m.type === t || m.type === 'all').reduce((a, m) => a + m.pct, 0);
+  const r = st.res, num = v => typeof v === 'number' ? v : 0;
+  const baseLand = fid === PLAYER ? num(r.riflemen) + num(r.sharpshooters) * 3 + num(r.sailors) * .3
+    : num(f.army?.land) || Math.round(st.sites.filter(s => s.owner === fid).reduce((a, s) => a + s.pop, 0) * .05);
+  const baseNaval = num(f.army?.naval) + st.fleets.filter(x => x.owner === fid).reduce((a, x) => a + (SHIP_POWER[x.kind] ?? 4) * Math.max(1, x.count || 1), 0);
+  const k = p => Math.max(.1, 1 + p / 100), land = Math.round(baseLand * k(pct('land'))), naval = Math.round(baseNaval * k(pct('naval')));
+  return { land, naval, defense: Math.round(land * k(pct('def'))), total: Math.round(land / 10 + naval), mods };
+}
+
 SEED.explored = [];
 for (const s of SEED.sites.slice(0, 20)) reveal(SEED, s.lon, s.lat, s.id === 'batavia' ? 1.5 : 2.5); // the story's known world at ep 98
 for (const f of SEED.fleets) revealPath(SEED, f.path);
@@ -350,6 +381,14 @@ export function applyPatch(state0, patch) {
             kind: EVENT_KINDS.includes(t.kind) ? t.kind : 'build', at: t.at && site(t.at) ? String(t.at) : '', fleet: t.fleet ? String(t.fleet) : '', then: Array.isArray(t.then) ? t.then : [] };
           const k = st.tasks.findIndex(x => x.id === task.id); k < 0 ? st.tasks.push(task) : (st.tasks[k] = task); break;
         }
+        case 'modifier': { // { mod: { id, faction, label, pct, type: land|naval|all|def, days? } } — a story advantage/disadvantage
+          const m = o.mod || {}, pct = Math.round(Number(m.pct)); st.mods ??= [];
+          if (!m.id || !m.label || !st.factions[m.faction] || !Number.isFinite(pct) || pct === 0) { warn(`${L}: modifier ต้องมี id, faction ที่รู้จัก, label, pct (≠0)`); break; }
+          const v = { id: String(m.id), f: String(m.faction), label: String(m.label).slice(0, 80), pct: Math.max(-90, Math.min(200, pct)), type: MOD_TYPES.includes(m.type) ? m.type : 'all' };
+          if (Number(m.days) > 0) v.until = (st.clock?.day ?? 0) + Math.round(Number(m.days));
+          const k = st.mods.findIndex(x => x.id === v.id); k < 0 ? st.mods.push(v) : (st.mods[k] = v); break;
+        }
+        case 'removeModifier': { st.mods ??= []; const k = st.mods.findIndex(m => m.id === o.id); if (k < 0) warn(`${L}: ไม่รู้จัก modifier "${o.id}"`); else st.mods.splice(k, 1); break; }
         case 'cancelTask': { st.tasks ??= []; const k = st.tasks.findIndex(t => t.id === o.id); if (k < 0) warn(`${L}: ไม่รู้จักงาน "${o.id}"`); else st.tasks.splice(k, 1); break; }
         case 'reveal': { // { lon, lat, r } or { at: siteId, r }
           const t = o.at ? site(o.at) : o;

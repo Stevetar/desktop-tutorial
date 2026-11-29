@@ -1,6 +1,6 @@
 // node map/world.test.js — one self-check for the patch engine + geography
 import assert from 'node:assert/strict';
-import { SEED, isLand, checkPath, extractPatches, applyPatch, replay, stocksAt, dateTH, taskDue } from './world.js';
+import { SEED, isLand, checkPath, extractPatches, applyPatch, replay, stocksAt, dateTH, taskDue, power } from './world.js';
 
 // seed geography: every real site on land, every fleet path at sea
 for (const s of SEED.sites) if (s.pop > 0 && s.id !== 'pak') assert.ok(isLand(s.lon, s.lat), `site ${s.id} should be on land`);
@@ -68,4 +68,12 @@ assert.ok(rt.state.tasks.find(x => x.id === 'radar').start === 65 && !rt.state.t
 const ddf = rt.state.fleets.find(x => x.id === 'dd'); assert.ok(ddf.mode === 'goto' && ddf.dep === 65 && ddf.days === 20);
 assert.equal(applyPatch(rt.state, { ep: 100, ops: [{ op: 'clock', day: 10 }] }).state.clock.day, 65, 'clock never goes back');
 assert.equal(dateTH(0), '1 ม.ค. 2314'); assert.equal(dateTH(59), '1 มี.ค. 2314'); assert.equal(taskDue(SEED.tasks[0]), 270);
+// power + modifiers
+const p0 = power(SEED, 'fort'); assert.ok(p0.naval > 400 && p0.land === Math.round((4000 + 330 + 510) * .9), 'player power from fleets and res (rice -10%)');
+assert.ok(p0.mods.some(m => m.id === 'rice') && p0.mods.some(m => m.id === 'forts') && p0.defense > p0.land);
+const pw = applyPatch(SEED, { ep: 99, ops: [{ op: 'set', path: 'res.shells127', value: 50 }, { op: 'modifier', mod: { id: 'morale', faction: 'fort', label: 'ขวัญดีหลังชนะ', pct: 10, type: 'all', days: 30 } },
+  { op: 'modifier', mod: { id: 'bad', faction: 'nobody', label: 'x', pct: 5 } }] });
+const p1 = power(pw.state, 'fort'); assert.ok(p1.mods.some(m => m.id === 'lowshells') && p1.mods.some(m => m.id === 'morale') && pw.warnings.length === 1);
+assert.ok(!power(applyPatch(pw.state, { ep: 100, ops: [{ op: 'clock', day: 31 }] }).state, 'fort').mods.some(m => m.id === 'morale'), 'modifier expires');
+assert.ok(power(SEED, 'ava').land > 40000 && power(SEED, 'ava').naval < 150 + 13 * 8, 'ava: veterans +15% land, naval loss -40%');
 console.log('ok');

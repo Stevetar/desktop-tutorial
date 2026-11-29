@@ -1,4 +1,4 @@
-import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER, BUILDINGS, AIR, dateTH, stocksAt, taskDue, applyPatch, extractPatches, replay } from './world.js';
+import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, applyPatch, extractPatches, replay } from './world.js';
 
 // ---------- utils ----------
 const $ = id => document.getElementById(id);
@@ -287,7 +287,7 @@ function commit(prev, next, animate) {
   const had = new Set((prev?.explored || []).map(e => e.join(',')));
   if (animate && prev) for (const [lon, lat, r] of next.explored || []) if (!had.has([lon, lat, r].join(','))) fogAnim.push({ lon, lat, r, t0: now, key: lon + ',' + lat + ',' + r });
   buildPolitical(); buildFog(); buildRoads();
-  simDay = Math.max(simDay, next.clock?.day ?? 0); renderClock();
+  simDay = Math.max(simDay, next.clock?.day ?? 0); renderClock(); renderPower();
 }
 
 // ---------- HUD (DOM, textContent only) ----------
@@ -386,6 +386,30 @@ function renderLog(fresh) {
   for (const e of fresh) log.prepend(card(e, true));
   while (log.children.length > 30) log.lastChild.remove();
 }
+// ---------- Power Army sheet: our strength vs every faction we know, with the modifiers behind each number ----------
+const knownFactions = () => [...new Set([PLAYER, ...state.sites.filter(s => (state.explored || []).some(([x, y, r]) => Math.hypot(x - s.lon, y - s.lat) < r)).map(s => s.owner)])].filter(f => f !== 'neutral' && state.factions[f]);
+function renderPower() {
+  const me = power(state, PLAYER); $('pwChip').textContent = `⚔ ${fmt(me.total)}`;
+  if ($('powerSheet').hidden) return;
+  const rows = knownFactions().map(f => ({ f, p: power(state, f) })).sort((a, b) => (b.f === PLAYER) - (a.f === PLAYER) || b.p.total - a.p.total);
+  const maxL = Math.max(1, ...rows.map(r => r.p.land)), maxN = Math.max(1, ...rows.map(r => r.p.naval));
+  const ratio = (a, b) => !b ? '—' : a >= b ? `${(a / b).toFixed(a / b < 10 ? 1 : 0)}× เรา` : `เรา ${(b / Math.max(a, 1)).toFixed(b / a < 10 ? 1 : 0)}×`;
+  const bar = (v, max, col) => { const d = el('div', null, 'pbar'); const i = el('i'); i.style.width = Math.max(2, v / max * 100) + '%'; i.style.background = col; d.append(i); return d; };
+  $('powerList').replaceChildren(...rows.map(({ f, p }) => {
+    const fac = state.factions[f], card = el('div', null, 'pcard' + (f === PLAYER ? ' me' : '')), head = el('div', null, 'row');
+    const dot = el('span', null, 'pdot'); dot.style.background = fac.color; head.append(dot, el('b', fac.name.replace(/\s*\(.*\)/, '')), el('span', null, 'sp'), el('span', `รวม ${fmt(p.total)}`, 'ptot'));
+    card.append(head);
+    for (const [lab, v, max, col, mine] of [['ทางบก', p.land, maxL, '#c9a66b', me.land], ['ทางทะเล', p.naval, maxN, '#6aa0c0', me.naval]]) {
+      const line = el('div', null, 'prow'); line.append(el('small', lab), bar(v, max, col), el('b', fmt(v)), ...(f === PLAYER ? [] : [el('small', ratio(v, mine), v > mine ? 'worse' : 'better')])); card.append(line);
+    }
+    if (f === PLAYER) card.append(el('small', `ตั้งรับในป้อม ${fmt(p.defense)}`, 'pdef'));
+    if (p.mods.length) { const chips = el('div', null, 'pmods'); for (const m of p.mods) chips.append(el('span', `${m.pct > 0 ? '▲ +' : '▼ '}${m.pct}% ${({ land: 'บก', naval: 'ทะเล', all: 'ทุกด้าน', def: 'ตั้งรับ' })[m.type] || ''} · ${m.label}${m.until ? ` (ถึง ${dateTH(m.until)})` : ''}`, m.pct > 0 ? 'adv' : 'dis')); card.append(chips); }
+    card.onclick = () => { const s = state.sites.filter(x => x.owner === f).sort((a, b) => b.pop - a.pop)[0]; if (s) { $('powerSheet').hidden = true; focus(s.lon, s.lat, 60); } };
+    return card;
+  }));
+}
+const openPower = () => { $('powerSheet').hidden = !$('powerSheet').hidden; $('logSheet').hidden = $('patch').hidden = true; renderPower(); };
+$('bPower').onclick = openPower; $('pwChip').onclick = openPower; $('bPowerClose').onclick = () => { $('powerSheet').hidden = true; };
 $('bLog').onclick = () => { $('logSheet').hidden = !$('logSheet').hidden; $('patch').hidden = true; };
 $('bLogClose').onclick = () => { $('logSheet').hidden = true; };
 $('pending').onclick = () => $('pending').classList.toggle('wrap');
@@ -955,7 +979,7 @@ async function rules() {
 function worldBrief() {
   const ks = [], us = [];
   for (const s of state.sites) (known(s) ? ks : us).push(s);
-  return JSON.stringify({ date: dateTH(simDay), day: Math.floor(simDay), meta: state.meta, res: { ...state.res, ...stocksAt(state, Math.floor(simDay)) }, tasks: state.tasks || [],
+  return JSON.stringify({ date: dateTH(simDay), day: Math.floor(simDay), meta: state.meta, res: { ...state.res, ...stocksAt(state, Math.floor(simDay)) }, tasks: state.tasks || [], power: Object.fromEntries(knownFactions().map(f => { const p = power(state, f); return [f, { land: p.land, naval: p.naval, defense: p.defense, total: p.total, modifiers: p.mods.map(m => `${m.label} ${m.pct > 0 ? '+' : ''}${m.pct}% ${m.type}`) }]; })),
     knownSites: ks.map(({ id, name, lon, lat, owner, kind, pop, walls, industry, status, note, buildings }) => ({ id, name, lon, lat, owner, kind, pop, walls, industry, status, note, buildings })),
     unexploredSites: us.map(s => `${s.id}=${s.name}@${s.lon},${s.lat}`).join('; '), fleets: state.fleets, arrows: state.arrows, recentEvents: state.events.slice(-15) });
 }
