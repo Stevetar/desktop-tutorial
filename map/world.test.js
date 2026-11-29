@@ -51,4 +51,10 @@ const f = applyPatch(SEED, { ep: 99, ops: [{ op: 'reveal', at: 'edo', r: 4 }, { 
   { op: 'addFleet', fleet: { id: 'scout', owner: 'fort', kind: 'destroyer', mode: 'transit', path: [[97.9, 5.2], [92, 5.8], [81.9, 6.2]] } }] }).state;
 assert.ok(!fogged(f, 139.7, 35.7) && !fogged(f, 79.83, 11.93) && !fogged(f, 88, 6), 'reveal op, event contact and player fleet path lift the fog');
 assert.ok(fogged(f, 2.35, 48.86), 'Paris still fogged');
+const g = applyPatch(SEED, { ep: 99, ops: [{ op: 'build', at: 'fort', add: 'radar' }, { op: 'build', at: 'fort', add: 'spaceport' }, { op: 'build', at: 'samut', remove: 'farm' },
+  { op: 'addFleet', fleet: { id: 'heli', owner: 'fort', kind: 'helicopter', mode: 'transit', path: [[100.45, 13.55], [101, 15]] } },
+  { op: 'addSite', site: { id: 'radar1', name: 'สถานีเรดาร์', lon: 100.9, lat: 12.7, owner: 'fort', kind: 'radar', pop: 50 } }] });
+assert.ok(g.state.sites.find(x => x.id === 'fort').buildings.includes('radar') && !g.state.sites.find(x => x.id === 'samut').buildings.includes('farm'));
+assert.ok(g.warnings.some(w => w.includes('spaceport')) && !g.warnings.some(w => w.includes('heli')), 'unknown building warns; aircraft may fly over land');
+assert.equal(g.state.sites.find(x => x.id === 'radar1').kind, 'radar');
 console.log('ok');

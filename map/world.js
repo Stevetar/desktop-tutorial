@@ -63,14 +63,17 @@ export function checkPath(path, closed = false) {
   return bad;
 }
 
-export const SITE_KINDS = ['fort', 'city', 'town', 'mine', 'oilfield', 'port', 'ruin'];
+export const BUILDINGS = ['shipyard', 'factory', 'refinery', 'airfield', 'radar', 'hospital', 'school', 'battery', 'lighthouse', 'warehouse', 'farm'];
+export const SITE_KINDS = ['fort', 'city', 'town', 'mine', 'oilfield', 'port', 'ruin', 'shipyard', 'factory', 'refinery', 'airfield', 'radar', 'battery', 'lighthouse'];
 export const STATUSES = ['ok', 'burning', 'ruined', 'siege', 'closed', 'rebuilding'];
-export const FLEET_KINDS = ['destroyer', 'paddle', 'junk', 'tanker', 'warfleet', 'fishing', 'dutch'];
+export const FLEET_KINDS = ['destroyer', 'paddle', 'junk', 'tanker', 'warfleet', 'fishing', 'dutch', 'frigate', 'galleon', 'eastindiaman', 'steamer',
+  'ironclad', 'gunboat', 'submarine', 'boat', 'fireraft', 'helicopter', 'plane'];
+export const AIR = ['helicopter', 'plane']; // fly over land: no sea check
 export const MODES = ['patrol', 'transit', 'idle', 'battle'];
 export const EVENT_KINDS = ['war', 'trade', 'build', 'diplo', 'story', 'death'];
 export const ARROW_STYLES = ['threat', 'trade', 'plan'];
 const UNSAFE = new Set(['__proto__', 'constructor', 'prototype']);
-const SITE_KEYS = { name: 's', lon: 'n', lat: 'n', owner: 's', kind: SITE_KINDS, pop: 'n', walls: 'n', industry: 'n', status: STATUSES, note: 's', reach: 'n' };
+const SITE_KEYS = { name: 's', lon: 'n', lat: 'n', owner: 's', kind: SITE_KINDS, pop: 'n', walls: 'n', industry: 'n', status: STATUSES, note: 's', reach: 'n', buildings: 'blist' };
 const FLEET_KEYS = { owner: 's', kind: FLEET_KINDS, count: 'n', path: 'path', mode: MODES, note: 's' };
 
 const circle = (lon, lat, r, n) => Array.from({ length: n }, (_, i) => [+(lon + r * Math.cos(i / n * 2 * Math.PI)).toFixed(3), +(lat + r * Math.sin(i / n * 2 * Math.PI)).toFixed(3)]);
@@ -87,12 +90,12 @@ export const SEED = {
     sulu: { name: 'สุลู', color: '#7a5a3a' }, mon: { name: 'มอญ', color: '#5a8ab0' }, neutral: { name: 'อิสระ', color: '#9a8f7a' },
   },
   sites: [
-    S('fort', 'ท่านเรือเหล็ก', 100.45, 13.55, 'fort', 'fort', 4000, 3, 2, 'ok', 'ป้อมหลัก โรงกลั่น เครื่องไอน้ำ ยา โรงเรียน'),
-    S('samut', 'สมุทรปราการ', 100.62, 13.58, 'fort', 'port', 1500, 1, 1, 'ok', 'ท่าค้า นาเกลือ เอทานอล ครอบครัวตะโดะ'),
-    S('pak', 'ปากน้ำ (โซ่/ปืนฝั่ง)', 100.56, 13.45, 'fort', 'fort', 300, 2, 0, 'ok', 'โซ่ร่องรอง เตาเผาลูกเหล็กแดง แพเพลิง 12 ลำ'),
+    { ...S('fort', 'ท่านเรือเหล็ก', 100.45, 13.55, 'fort', 'fort', 4000, 3, 2, 'ok', 'ป้อมหลัก โรงกลั่น เครื่องไอน้ำ ยา โรงเรียน'), buildings: ['refinery', 'factory', 'hospital', 'school'] },
+    { ...S('samut', 'สมุทรปราการ', 100.62, 13.58, 'fort', 'port', 1500, 1, 1, 'ok', 'ท่าค้า นาเกลือ เอทานอล ครอบครัวตะโดะ'), buildings: ['warehouse', 'farm'] },
+    { ...S('pak', 'ปากน้ำ (โซ่/ปืนฝั่ง)', 100.56, 13.45, 'fort', 'fort', 300, 2, 0, 'ok', 'โซ่ร่องรอง เตาเผาลูกเหล็กแดง แพเพลิง 12 ลำ'), buildings: ['battery'] },
     S('nbeach', 'ค่ายเชลยชายหาดเหนือ', 100.75, 13.5, 'fort', 'town', 250, 1, 0, 'ok', 'เชลยพม่าทำงานกำแพง'),
     S('krung', 'ซากกรุง (อยุธยา)', 100.57, 14.35, 'sin', 'ruin', 6000, 1, 0, 'rebuilding', 'นายสินปกครอง ศาลเชลย'),
-    S('chan', 'จันทบุรี · โรงช่างสองฝั่ง', 102.1, 12.6, 'sin', 'city', 8000, 2, 3, 'ok', 'เหล็กกล้า ชิ้นส่วนมาตรฐาน เจ้านาย 12 คน'),
+    { ...S('chan', 'จันทบุรี · โรงช่างสองฝั่ง', 102.1, 12.6, 'sin', 'city', 8000, 2, 3, 'ok', 'เหล็กกล้า ชิ้นส่วนมาตรฐาน เจ้านาย 12 คน'), buildings: ['factory', 'warehouse'] },
     S('chon', 'ชลบุรี', 100.98, 13.36, 'sin', 'town', 2000, 1, 0, 'ok', 'ตราไม้'),
     S('rayong', 'ระยอง', 101.27, 12.68, 'sin', 'town', 1500, 1, 0, 'ok', 'ตราไม้'),
     S('phet', 'เพชรบุรี', 99.95, 13.1, 'neutral', 'town', 3000, 1, 0, 'closed', 'ปฏิเสธตราไม้'),
@@ -116,6 +119,7 @@ export const SEED = {
     { id: 'oilsum', owner: 'fort', kind: 'tanker', count: 1, mode: 'transit', path: [[100.5, 13.3], [101.5, 11], [102.5, 6.5], [103.9, 5.0], [104.5, 2], [104.6, 1.35], [104.1, 1.22], [103.75, 1.17], [103.45, 1.12], [103.2, 1.4], [102.5, 1.95], [101.5, 2.6], [99, 4.2], [97.9, 5.2]], note: 'เรือน้ำมันเปอร์ลัก' },
     // ponytail: circle moved to 100.55,12.85 r0.28 — spec's r0.6 around 100.7,12.9 runs onto the Chonburi coast
     { id: 'fish', owner: 'fort', kind: 'fishing', count: 47, mode: 'patrol', path: circle(100.55, 12.85, 0.28, 12), note: 'กองเรือประมง' },
+    { id: 'rafts', owner: 'fort', kind: 'fireraft', count: 12, mode: 'idle', path: [[100.55, 13.43], [100.6, 13.4]], note: 'แพเพลิงปากน้ำ' },
     { id: 'ava13', owner: 'ava', kind: 'warfleet', count: 13, mode: 'idle', path: [[97.4, 16.0], [97.2, 15.6]], note: 'กองเรือรบอังวะ' },
     { id: 'voc', owner: 'dutch', kind: 'dutch', count: 1, mode: 'transit', path: [[102.2, 2.0], [102.5, 1.95], [103.2, 1.4], [103.45, 1.12], [103.75, 1.17], [104.1, 1.22], [104.6, 1.35], [104.5, 2.5], [103.9, 5.0], [102.5, 6.5], [100.5, 8.5]], note: 'เรือ VOC' },
   ],
@@ -238,6 +242,10 @@ function copyKeys(dst, src, spec, warn, label) {
     else if (t === 'path') {
       if (!Array.isArray(v) || !v.length || !v.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))) { warn(`${label}: path ต้องเป็น [[lon,lat],…]`); continue; }
       dst[k] = v.map(p => [p[0], p[1]]);
+    } else if (t === 'blist') {
+      if (!Array.isArray(v)) { warn(`${label}: buildings ต้องเป็น array`); continue; }
+      for (const b of v) if (!BUILDINGS.includes(b)) warn(`${label}: ไม่รู้จักสิ่งก่อสร้าง "${b}" (มี ${BUILDINGS.join('|')})`);
+      dst[k] = [...new Set(v.filter(b => BUILDINGS.includes(b)))];
     } else if (!t.includes(v)) warn(`${label}: ${k}="${v}" ไม่อยู่ใน ${t.join('|')}`);
     else dst[k] = v;
   }
@@ -295,6 +303,13 @@ export function applyPatch(state0, patch) {
           if (site(o.at)) reveal(st, site(o.at).lon, site(o.at).lat, 2); // first contact lifts the fog there
           st.events.push({ ep: patch.ep, text: String(o.text), at: o.at ? String(o.at) : '', kind: EVENT_KINDS.includes(o.kind) ? o.kind : 'story' }); break;
         }
+        case 'build': { // { at, add: "radar" } / { at, remove: "farm" }
+          const s = site(o.at); if (!s) { warn(`${L}: ไม่รู้จัก site "${o.at}"`); break; }
+          const b = new Set(s.buildings || []);
+          if (o.add) { if (BUILDINGS.includes(o.add)) b.add(o.add); else warn(`${L}: ไม่รู้จักสิ่งก่อสร้าง "${o.add}" (มี ${BUILDINGS.join('|')})`); }
+          if (o.remove) b.delete(o.remove);
+          s.buildings = [...b]; break;
+        }
         case 'reveal': { // { lon, lat, r } or { at: siteId, r }
           const t = o.at ? site(o.at) : o;
           if (!t || !Number.isFinite(t.lon) || !Number.isFinite(t.lat)) { warn(`${L}: ต้องมี lon/lat หรือ at ที่รู้จัก`); break; }
@@ -311,6 +326,7 @@ export function applyPatch(state0, patch) {
   for (const id of touched) {
     const f = fleet(id); if (!f) continue;
     if (f.owner === PLAYER) revealPath(st, f.path);
+    if (AIR.includes(f.kind)) continue;
     for (const b of checkPath(f.path, f.mode === 'patrol' || f.mode === 'battle'))
       warn(`เรือ ${id}: ช่วงที่ ${b.seg + 1} ของ path ตัดผ่านแผ่นดินที่ ~${b.at.join(', ')}`);
   }

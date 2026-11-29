@@ -8,8 +8,9 @@
 - `world.js`: seed state ตอน 98 + โลกปี 1771 (~50 ฝ่าย, ~150 เมือง), patch engine, fog of war (pure, ใช้ใน node ได้)
 - `land.js`: ชายฝั่งทั้งโลกจาก Natural Earth 1:50m (public domain) สร้างด้วย `node build-land.mjs <world-atlas>/land-50m.json > land.js` (`npm pack world-atlas@2.0.2`)
 - `app.js`: Canvas2D renderer, กล้อง, HUD, แอนิเมชัน
+- `HOST_PROMPT.md`: คำสั่งให้โฮสต์ RP (Claude ในแชท) ปิดท้ายทุกตอนด้วย worldpatch ที่ถูกต้อง พร้อม id ทั้งหมด
 - กด 📜 แล้ววางบล็อก ```` ```worldpatch ```` หรือวาง log แชททั้งก้อนก็ได้ ระบบจะดึงทุกบล็อกให้เอง
-- op ที่เพิ่มจากสเปก: `addFleet`, `removeArrow`, `arrow.via` (จุดผ่าน), `meta.treaties` (ชิปสัญญา), `site.reach` (รัศมีอาณาเขต°)
+- op ที่เพิ่มจากสเปก: `addFleet`, `removeArrow`, `arrow.via` (จุดผ่าน), `meta.treaties` (ชิปสัญญา), `site.reach` (รัศมีอาณาเขต°), `site.buildings` + op `build`, `reveal`
 - หมอก (fog of war): `state.explored` = วง [lon, lat, r°] เปิดเองเมื่อ ฝ่าย fort สร้าง/ได้เมือง, เรือ fort ได้ path ใหม่ (เปิดตามเส้นทาง), หรือมี event ที่เมืองนั้น
   เปิดเองด้วย `{ "op": "reveal", "at": "edo", "r": 4 }` หรือ `{ "op": "reveal", "lon": 80, "lat": 7, "r": 3 }`
 - เซฟอัตโนมัติ: ใน artifact เก็บ patch ทีละตอนที่ฐานข้อมูล artifact (`patches/ep-000099`) ทุกเครื่องเห็นตรงกันแบบสด ส่วน localStorage เป็นแค่สำเนาไว้เปิดเร็วและใช้ตอนออฟไลน์

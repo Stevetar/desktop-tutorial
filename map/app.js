@@ -1,4 +1,4 @@
-import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER, applyPatch, extractPatches, replay } from './world.js';
+import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER, BUILDINGS, AIR, applyPatch, extractPatches, replay } from './world.js';
 
 // ---------- utils ----------
 const $ = id => document.getElementById(id);
@@ -189,9 +189,15 @@ function setHouses(a, n, animate) {
   else for (let i = n; i < a.n; i++) a.houses[i].died = animate ? now + (a.n - 1 - i) / Math.max(1, a.n - n) * 2000 : -1e9;
   a.n = n;
 }
+function syncBuildings(a, list, animate) { // '@kind' = the site's own kind, drawn at its centre
+  a.bl ??= [];
+  for (const t of list) { const e = a.bl.find(e => e.t === t); if (!e) a.bl.push({ t, born: animate ? now : -1e9, died: null }); else if (e.died !== null) Object.assign(e, { born: animate ? now : -1e9, died: null }); }
+  for (const e of a.bl) if (!list.includes(e.t) && e.died === null) e.died = animate ? now : -1e9;
+}
 function sitePos(a) { if (!a.move) return [a.lon, a.lat]; const t = ease(clamp((now - a.move.t0) / 1500)); if (t >= 1) { a.move = null; return [a.lon, a.lat]; } return [lerp(a.move.lon, a.lon, t), lerp(a.move.lat, a.lat, t)]; }
 
-const SPEED = { destroyer: .06, paddle: .02, tanker: .12, junk: .04, warfleet: .03, fishing: .015, dutch: .1 };
+const SPEED = { destroyer: .06, paddle: .02, tanker: .12, junk: .04, warfleet: .03, fishing: .015, dutch: .1, frigate: .08, galleon: .05, eastindiaman: .07, steamer: .09,
+  ironclad: .07, gunboat: .08, submarine: .1, boat: .02, fireraft: .01, helicopter: .35, plane: 1.2 };
 function pathGeo(path, closed) { const pts = closed && path.length > 2 ? [...path, path[0]] : path, cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); return { pts, cum, L: cum.at(-1) }; }
 function along(g, d) {
   if (g.L === 0) return [g.pts[0][0], g.pts[0][1], 0];
@@ -217,6 +223,7 @@ function commit(prev, next, animate) {
     let a = anim.sites[s.id]; const p = prev?.sites.find(x => x.id === s.id);
     if (!a) { a = anim.sites[s.id] = newSiteAnim(s); a.walls = animate ? 0 : s.walls; if (animate) a.wallT0 = now + 800; }
     setHouses(a, houseCount(s), animate);
+    syncBuildings(a, [...(BUILDINGS.includes(s.kind) ? ['@' + s.kind] : []), ...(s.buildings || [])], animate);
     if (p) {
       if (p.lon !== s.lon || p.lat !== s.lat) { const [lo, la] = sitePos(a); a.move = animate ? { lon: lo, lat: la, t0: now } : null; }
       if (s.walls > p.walls && animate) { a.walls = p.walls; a.wallT0 = now; }
@@ -257,7 +264,9 @@ const KICON = { war: '⚔', trade: '⚖', build: '⚒', diplo: '✉', story: '�
 const RES_LABEL = { shells127: 'กระสุน 127 มม.', oilPerMonth: 'น้ำมัน/ด.', steelKgPerMonth: 'เหล็กกล้า กก./ด.', ironKgPerMonth: 'เหล็ก กก./ด.', partsPerMonth: 'ชิ้นส่วน/ด.',
   riflemen: 'ทหารปืน', sailors: 'ทหารเรือ', sharpshooters: 'แม่นปืน', crew: 'ลูกเรือ', inspectionTeam: 'ทีมตรวจ', antibioticBatch: 'ยาปฏิชีวนะ', rice: 'ข้าว' };
 const RES_WARN = { shells127: v => v < 100, crew: v => v < 120 };
-const KIND_TH = { fort: 'ป้อม', city: 'เมือง', town: 'ชุมชน', mine: 'เหมือง', oilfield: 'บ่อน้ำมัน', port: 'ท่าเรือ', ruin: 'ซากเมือง' };
+const BUILD_TH = { shipyard: 'อู่ต่อเรือ', factory: 'โรงงาน', refinery: 'โรงกลั่น', airfield: 'สนามบิน', radar: 'สถานีเรดาร์', hospital: 'โรงพยาบาล', school: 'โรงเรียน',
+  battery: 'ป้อมปืนฝั่ง', lighthouse: 'ประภาคาร', warehouse: 'โกดัง', farm: 'นา/ไร่' };
+const KIND_TH = { fort: 'ป้อม', city: 'เมือง', town: 'ชุมชน', mine: 'เหมือง', oilfield: 'บ่อน้ำมัน', port: 'ท่าเรือ', ruin: 'ซากเมือง', ...BUILD_TH };
 const STATUS_TH = { ok: 'ปกติ', burning: 'ไฟไหม้', ruined: 'พังพินาศ', siege: 'ถูกล้อม', closed: 'ปิดท่า', rebuilding: 'กำลังสร้างใหม่' };
 const fmt = v => Math.round(v).toLocaleString('en-US');
 const resEls = {};
@@ -375,6 +384,7 @@ function tap(x, y) {
   info.replaceChildren(el('h3', t === 's' ? o.name : (o.note || o.id)), el('p', fac, 'dim'),
     ...(t === 's' ? [el('p', `${KIND_TH[o.kind] || o.kind} · ประชากร ~${fmt(o.pop)} · กำแพง ${o.walls} · อุตสาหกรรม ${o.industry}`), el('p', 'สถานะ: ' + (STATUS_TH[o.status] || o.status))]
                   : [el('p', `${o.kind} ×${o.count} · ${o.mode}`)]),
+    ...(t === 's' && o.buildings?.length ? [el('p', 'สิ่งก่อสร้าง: ' + o.buildings.map(b => BUILD_TH[b] || b).join(', '))] : []),
     ...(t === 's' && o.note ? [el('p', o.note, 'dim')] : []));
   info.hidden = false;
 }
@@ -476,12 +486,43 @@ function drawCity(s, a, alpha) {
     const an = k * 1.3, x = x0 + Math.cos(an) * (R + hs * 3), y = y0 + Math.sin(an) * (R + hs * 3) * .8;
     ctx.strokeStyle = '#6b4a2a'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x - hs, y + hs); ctx.lineTo(x, y - hs * 2.6); ctx.lineTo(x + hs, y + hs); ctx.moveTo(x - hs * .6, y); ctx.lineTo(x + hs * .6, y); ctx.stroke();
   }
+  let bi = 0;
+  for (const e of a.bl || []) {
+    const k = e.died !== null ? 1 - clamp((now - e.died) / 600) : ease(clamp((now - e.born) / 900)); if (k <= 0) continue;
+    if (e.born > now - 900 && Math.random() < .3) emit(lon + (Math.random() - .5) * .004, lat, 'smoke'); // dust while it goes up
+    if (e.t[0] === '@') { drawBuilding(e.t.slice(1), x0, y0 + hs, hs * 1.4, k, lon, lat); continue; }
+    const an = bi++ * 2.2 + .6, rr = R * .72;
+    drawBuilding(e.t, x0 + Math.cos(an) * rr, y0 + Math.sin(an) * rr * .8, hs, k, lon + Math.cos(an) * rr / sc, lat - Math.sin(an) * rr * .8 / sc);
+  }
   if (s.kind === 'fort' && s.owner === 'fort' && s.pop > 1000) drawShip(x0 + R * .3, y0 + R + hs * 4, 0, 'destroyer', clamp(.035 * sc, 16, 140), 1);
   if (s.status === 'closed') { const x = x0, y = y0 + R + hs * 3; ctx.strokeStyle = '#333'; ctx.lineWidth = 2; ctx.setLineDash([4, 2]); ctx.beginPath(); ctx.moveTo(x - R * .6, y); ctx.lineTo(x + R * .6, y); ctx.stroke(); ctx.setLineDash([]); xMark(x, y, Math.max(5, hs * 1.5)); }
   // flag
   const fc = state.factions[s.owner]?.color || '#999', fh = Math.max(8, hs * 3);
   ctx.fillStyle = '#3a2a1a'; ctx.fillRect(x0 - 1, y0 - fh, 2, fh); ctx.fillStyle = fc; ctx.fillRect(x0 + 1, y0 - fh, fh * .7, fh * .45);
   ctx.globalAlpha = 1;
+}
+function drawBuilding(t, x, y, u, k, lon, lat) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
+  const Rc = (c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(x * u, y * u, w * u, h * u); };
+  const line = (c, w, ...p) => { ctx.strokeStyle = c; ctx.lineWidth = Math.max(1, w * u); ctx.beginPath(); for (let i = 0; i < p.length; i += 2) i ? ctx.lineTo(p[i] * u, p[i + 1] * u) : ctx.moveTo(p[i] * u, p[i + 1] * u); ctx.stroke(); };
+  const dot = (c, x, y, r) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x * u, y * u, r * u, 0, 7); ctx.fill(); };
+  const flick = RM.matches || (now / 120) % 2 < 1, smoke = (dx, dy) => { if (lon !== undefined && cam.s > 600 && Math.random() < .08) emit(lon + dx * u / cam.s, lat - dy * u / cam.s, 'smoke'); };
+  switch (t) {
+    case 'shipyard': Rc('#7a5a3a', -2.6, -.4, 5.2, 1.4); for (let i = -2; i <= 1.6; i += .6) line('#4a3420', .15, i, -.3, i + .3, .8); line('#6b7078', .25, 1.9, .5, 1.9, -3, .3, -3, .3, -2.2); break;
+    case 'factory': Rc('#8a8478', -2.4, -1, 4.8, 1.8); for (let i = 0; i < 3; i++) { ctx.fillStyle = '#5a5550'; ctx.beginPath(); ctx.moveTo((-2.4 + i * 1.6) * u, -1 * u); ctx.lineTo((-2.4 + i * 1.6) * u, -1.8 * u); ctx.lineTo((-.8 + i * 1.6) * u, -1 * u); ctx.fill(); }
+      Rc('#4a3a32', 1.6, -3.3, .5, 2.3); smoke(1.85, -3.3); break;
+    case 'refinery': for (const [tx, ty] of [[-1.6, 0], [0, .4], [1.6, 0]]) { dot('#8d8d86', tx, ty + .15, .85); dot('#d8d8d0', tx, ty, .8); } Rc('#666', -.2, -3, .4, 3); dot(flick ? '#ff8c2a' : '#ffd27a', 0, -3.3, .45); break;
+    case 'airfield': Rc('#4a4a4a', -4.5, -.5, 9, 1); for (let i = -4; i < 4; i += 1.2) Rc('#eee', i, -.06, .6, .12); Rc('#9a9a9a', -3.5, -2.1, 1.8, 1.2); line('#ddd', .2, 1.4, -1.6, 2.6, -1.6); line('#ddd', .2, 2, -2.1, 2, -1.1); break;
+    case 'radar': { line('#7a7a7a', .2, -.8, .8, 0, -2.2, .8, .8); const an = RM.matches ? .5 : now / 500; ctx.save(); ctx.translate(0, -2.4 * u); ctx.scale(Math.cos(an), 1); line('#d8dde0', .35, -1.2, -.4, 0, .3, 1.2, -.4); ctx.restore(); break; }
+    case 'hospital': Rc('#f4f2ea', -1.8, -1.2, 3.6, 2.2); Rc('#d33', -.2, -1, .4, 1.4); Rc('#d33', -.7, -.5, 1.4, .4); break;
+    case 'school': Rc('#e9dcc0', -2, -1, 4, 1.8); Rc('#8a4a2f', -2.2, -1.5, 4.4, .6); Rc('#e9dcc0', -.4, -2.7, .8, 1.3); Rc('#8a4a2f', -.5, -3, 1, .4); break;
+    case 'battery': ctx.fillStyle = '#b49a6a'; ctx.beginPath(); ctx.ellipse(0, 0, 2.6 * u, 1.3 * u, 0, Math.PI, 0); ctx.fill(); for (const i of [-1.4, 0, 1.4]) line('#2a2a2a', .35, i, -.4, i + .5, -1.4); break;
+    case 'lighthouse': for (let i = 0; i < 4; i++) Rc(i % 2 ? '#c33' : '#f4f2ea', -.45 + i * .05, -3 + i * .75, .9 - i * .1, .75); dot('#ffe27a', 0, -3.2, .4);
+      if (!RM.matches) { const an = now / 700; ctx.fillStyle = 'rgba(255,240,150,.28)'; ctx.beginPath(); ctx.moveTo(0, -3.2 * u); ctx.lineTo(Math.cos(an - .15) * 9 * u, (-3.2 + Math.sin(an - .15) * 4) * u); ctx.lineTo(Math.cos(an + .15) * 9 * u, (-3.2 + Math.sin(an + .15) * 4) * u); ctx.fill(); } break;
+    case 'warehouse': Rc('#a07a4a', -2.5, -.8, 5, 1.6); Rc('#6a4a2a', -2.6, -1.2, 5.2, .5); break;
+    case 'farm': for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) Rc((i + j) % 2 ? '#c8c878' : '#8fb05a', -2.7 + i * 1.8, -1.1 + j * 1.1, 1.7, 1); break;
+  }
+  ctx.restore();
 }
 function xMark(x, y, r) { ctx.strokeStyle = '#e0574a'; ctx.lineWidth = Math.max(2, r * .35); ctx.beginPath(); ctx.moveTo(x - r, y - r); ctx.lineTo(x + r, y + r); ctx.moveTo(x + r, y - r); ctx.lineTo(x - r, y + r); ctx.stroke(); }
 
@@ -498,6 +539,7 @@ function drawPin(s, a, alpha) {
   ctx.fill(); ctx.stroke();
   if (s.status === 'siege') { ctx.strokeStyle = '#e0574a'; ctx.setLineDash([3, 3]); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, r + 6, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
   if (s.status === 'closed') xMark(x + r + 5, y - r - 3, 4);
+  if (BUILDINGS.includes(s.kind)) drawBuilding(s.kind, x + r + 10, y + 2, 2.2, 1);
   if (s.status === 'burning' && Math.random() < .3) emit(lon, lat, 'black');
   ctx.globalAlpha = 1;
 }
@@ -551,7 +593,7 @@ function drawArrows(alpha) {
   ctx.globalAlpha = 1;
 }
 
-function drawShip(x, y, ang, kind, len, alpha, tint) {
+function drawShip(x, y, ang, kind, len, alpha, tint, flag) {
   ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.scale(len, len); ctx.globalAlpha = alpha; ctx.lineWidth = 1 / len;
   const poly = (pts, fill) => { ctx.fillStyle = fill; ctx.beginPath(); pts.forEach(([a, b], i) => i ? ctx.lineTo(a, b) : ctx.moveTo(a, b)); ctx.fill(); };
   const hull = [[-.5, -.08], [.32, -.08], [.5, 0], [.32, .08], [-.5, .08]];
@@ -568,12 +610,37 @@ function drawShip(x, y, ang, kind, len, alpha, tint) {
     poly(hull, '#5a3a20'); ctx.fillStyle = '#f4efe2'; for (const p of [-.25, .02, .25]) ctx.fillRect(p - .05, -.16, .1, .32); ctx.fillStyle = '#d07a2e'; ctx.fillRect(-.45, -.03, .07, .06);
   } else if (kind === 'fishing') {
     poly(hull, '#7a5432'); ctx.fillStyle = '#efe6d0'; ctx.beginPath(); ctx.moveTo(-.1, 0); ctx.lineTo(.15, -.22); ctx.lineTo(.15, 0); ctx.fill();
+  } else if (kind === 'frigate' || kind === 'galleon' || kind === 'eastindiaman') { // tall ships
+    poly(hull, kind === 'galleon' ? '#5a3418' : '#4a3420'); ctx.fillStyle = kind === 'frigate' ? '#e8e2d0' : '#2a2a2a'; ctx.fillRect(-.42, -.085, .76, .03); ctx.fillRect(-.42, .055, .76, .03);
+    ctx.fillStyle = kind === 'eastindiaman' ? '#efe4c8' : '#f8f5ec'; for (const p of [-.28, 0, .25]) ctx.fillRect(p - .055, -.19, .11, .38);
+    if (kind === 'galleon') { ctx.fillStyle = '#b33'; ctx.fillRect(-.012, -.12, .024, .24); ctx.fillRect(-.05, -.012, .1, .024); }
+  } else if (kind === 'steamer') {
+    poly(hull, '#2f3a40'); ctx.fillStyle = '#c9c2b0'; ctx.fillRect(-.25, -.05, .35, .1); ctx.fillStyle = '#b33'; ctx.fillRect(-.05, -.035, .07, .07); ctx.fillStyle = '#111'; ctx.fillRect(-.03, -.02, .03, .04);
+  } else if (kind === 'ironclad') {
+    poly([[-.5, -.09], [.4, -.09], [.5, 0], [.4, .09], [-.5, .09]], '#55595c'); ctx.fillStyle = '#3a3e41'; ctx.beginPath(); ctx.arc(.1, 0, .07, 0, 7); ctx.fill(); ctx.fillRect(.1, -.012, .2, .024); ctx.fillStyle = '#222'; ctx.fillRect(-.2, -.03, .06, .06);
+  } else if (kind === 'gunboat') {
+    poly(hull, '#6c7378'); ctx.fillStyle = '#4c555c'; ctx.beginPath(); ctx.arc(.2, 0, .06, 0, 7); ctx.fill(); ctx.fillRect(.2, -.015, .2, .03); ctx.fillStyle = '#b8bfc4'; ctx.fillRect(-.2, -.05, .2, .1);
+  } else if (kind === 'submarine') {
+    ctx.fillStyle = 'rgba(20,24,28,.85)'; ctx.beginPath(); ctx.ellipse(0, 0, .5, .06, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#2c3238'; ctx.fillRect(-.05, -.035, .14, .07);
+  } else if (kind === 'boat') {
+    poly([[-.5, -.15], [.3, -.15], [.5, 0], [.3, .15], [-.5, .15]], '#7a5432'); ctx.strokeStyle = '#3a2614'; ctx.beginPath(); ctx.moveTo(-.1, -.3); ctx.lineTo(-.1, .3); ctx.stroke();
+  } else if (kind === 'fireraft') {
+    ctx.fillStyle = '#6a4a2a'; ctx.fillRect(-.5, -.25, 1, .5); ctx.strokeStyle = '#3a2614'; for (let i = -.4; i < .5; i += .2) { ctx.beginPath(); ctx.moveTo(i, -.25); ctx.lineTo(i, .25); ctx.stroke(); }
+    ctx.fillStyle = 'rgba(40,30,20,.6)'; ctx.fillRect(-.3, -.15, .6, .3);
+  } else if (kind === 'helicopter') {
+    ctx.fillStyle = '#5e6a5a'; ctx.beginPath(); ctx.ellipse(.1, 0, .22, .1, 0, 0, 7); ctx.fill(); ctx.fillRect(-.5, -.025, .45, .05); ctx.fillRect(-.52, -.1, .05, .2);
+    ctx.strokeStyle = 'rgba(30,30,30,.7)'; ctx.lineWidth = .04; const ra = RM.matches ? .4 : now / 40; for (const d of [0, Math.PI / 2]) { ctx.beginPath(); ctx.moveTo(.1 + Math.cos(ra + d) * .5, Math.sin(ra + d) * .5); ctx.lineTo(.1 - Math.cos(ra + d) * .5, -Math.sin(ra + d) * .5); ctx.stroke(); }
+  } else if (kind === 'plane') {
+    ctx.fillStyle = '#c9ced2'; ctx.fillRect(-.5, -.05, 1, .1); ctx.beginPath(); ctx.moveTo(.1, -.5); ctx.lineTo(.25, -.5); ctx.lineTo(.2, .5); ctx.lineTo(.05, .5); ctx.fill(); ctx.fillRect(-.48, -.2, .1, .4);
   } else { // junk / warfleet
     poly(hull, '#6a4526'); ctx.fillStyle = tint || '#c9773a'; for (const p of [-.18, .12]) ctx.fillRect(p - .07, -.2, .14, .4); ctx.strokeStyle = 'rgba(0,0,0,.4)'; for (const p of [-.18, .12]) for (let k = -2; k <= 2; k++) { ctx.beginPath(); ctx.moveTo(p - .07, k * .08); ctx.lineTo(p + .07, k * .08); ctx.stroke(); }
   }
+  if (flag && kind !== 'fishing' && kind !== 'plane' && kind !== 'submarine') { ctx.fillStyle = flag; ctx.fillRect(-.5, -.13, .09, .07); }
   ctx.restore(); ctx.globalAlpha = 1;
 }
-const LEN = { destroyer: [.035, 16, 140], tanker: [.03, 12, 110], dutch: [.025, 10, 90], paddle: [.02, 9, 70], junk: [.018, 7, 60], warfleet: [.018, 7, 60], fishing: [.008, 4, 30] };
+const LEN = { destroyer: [.035, 16, 140], tanker: [.03, 12, 110], dutch: [.025, 10, 90], paddle: [.02, 9, 70], junk: [.018, 7, 60], warfleet: [.018, 7, 60], fishing: [.008, 4, 30],
+  frigate: [.028, 11, 100], galleon: [.03, 12, 110], eastindiaman: [.028, 11, 100], steamer: [.024, 10, 90], ironclad: [.026, 11, 95], gunboat: [.016, 7, 55],
+  submarine: [.03, 12, 110], boat: [.006, 4, 22], fireraft: [.008, 5, 26], helicopter: [.012, 8, 44], plane: [.014, 9, 50] };
 const shipLen = k => { const [w, a, b] = LEN[k] || LEN.junk; return clamp(w * cam.s, a, b); };
 
 function drawFleets() {
@@ -587,10 +654,13 @@ function drawFleets() {
       for (let m = 0; m < form; m++) {
         const row = Math.ceil(m / 2), side = m % 2 ? 1 : -1, sp = len * 1.1, bx = -row * sp * .9, by = m ? side * row * sp * .5 : 0;
         const x = x0 + Math.cos(an) * bx - Math.sin(an) * by, y = y0 + Math.sin(an) * bx + Math.cos(an) * by;
-        if (f.mode !== 'idle') { ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x - Math.cos(an - .25) * len * 1.2, y - Math.sin(an - .25) * len * 1.2); ctx.lineTo(x - Math.cos(an) * len * .45, y - Math.sin(an) * len * .45); ctx.lineTo(x - Math.cos(an + .25) * len * 1.2, y - Math.sin(an + .25) * len * 1.2); ctx.stroke(); }
-        drawShip(x, y, an, f.kind, len, born, tint);
+        const air = AIR.includes(f.kind);
+        if (air) { ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(x + len * .4, y + len * .6, len * .45, len * .15, an, 0, 7); ctx.fill(); }
+        if (f.mode !== 'idle' && !air) { ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x - Math.cos(an - .25) * len * 1.2, y - Math.sin(an - .25) * len * 1.2); ctx.lineTo(x - Math.cos(an) * len * .45, y - Math.sin(an) * len * .45); ctx.lineTo(x - Math.cos(an + .25) * len * 1.2, y - Math.sin(an + .25) * len * 1.2); ctx.stroke(); }
+        drawShip(x, y, an, f.kind, len, born, tint, state.factions[f.owner]?.color);
+        if (f.kind === 'fireraft' && f.mode !== 'idle') { ctx.fillStyle = (now / 90 + m) % 2 < 1 || RM.matches ? '#ff8c2a' : '#ffd27a'; ctx.beginPath(); ctx.arc(x, y - len * .2, len * .28, 0, 7); ctx.fill(); }
       }
-      if (f.kind === 'paddle' && cam.s > 600 && Math.random() < .1) emit(lon, lat, 'smoke');
+      if ((f.kind === 'paddle' || f.kind === 'steamer' || f.kind === 'ironclad' || (f.kind === 'fireraft' && f.mode !== 'idle')) && cam.s > 600 && Math.random() < .1) emit(lon, lat, 'smoke');
       if (f.mode === 'battle' && now > fa.next) battleShot(f, lon, lat, an, fa);
     }
   }
