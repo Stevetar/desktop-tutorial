@@ -1,6 +1,6 @@
 // node map/world.test.js — one self-check for the patch engine + geography
 import assert from 'node:assert/strict';
-import { SEED, isLand, checkPath, extractPatches, applyPatch, replay } from './world.js';
+import { SEED, isLand, checkPath, extractPatches, applyPatch, replay, stocksAt, dateTH, taskDue } from './world.js';
 
 // seed geography: every real site on land, every fleet path at sea
 for (const s of SEED.sites) if (s.pop > 0 && s.id !== 'pak') assert.ok(isLand(s.lon, s.lat), `site ${s.id} should be on land`);
@@ -57,4 +57,15 @@ const g = applyPatch(SEED, { ep: 99, ops: [{ op: 'build', at: 'fort', add: 'rada
 assert.ok(g.state.sites.find(x => x.id === 'fort').buildings.includes('radar') && !g.state.sites.find(x => x.id === 'samut').buildings.includes('farm'));
 assert.ok(g.warnings.some(w => w.includes('spaceport')) && !g.warnings.some(w => w.includes('heli')), 'unknown building warns; aircraft may fly over land');
 assert.equal(g.state.sites.find(x => x.id === 'radar1').kind, 'radar');
+// real time: monthly accrual, costed tasks, voyages
+const rt = applyPatch(SEED, { ep: 99, ops: [{ op: 'clock', day: 65 },
+  { op: 'task', task: { id: 'radar', label: 'สร้างสถานีเรดาร์', days: 60, at: 'fort', cost: { steelKg: 300 }, then: [{ op: 'build', at: 'fort', add: 'radar' }] } },
+  { op: 'task', task: { id: 'toobig', label: 'ต่อเรือเหล็ก', days: 300, cost: { steelKg: 99999 } } },
+  { op: 'task', task: { id: 'lanka', label: 'เรือพิฆาตไปลังกา', days: 20, fleet: 'dd', major: true, path: [[100.5, 13.3], [101.5, 11], [102.5, 6.5]] } }] });
+assert.equal(rt.state.res.oil, 300 + 150 * 2, 'two month boundaries crossed by day 65'); assert.equal(rt.state.res.steelKg, 500 + 280 - 300, 'accrual then task cost');
+assert.deepEqual(stocksAt(rt.state, 95), { oil: 750, steelKg: 620, ironKg: 4700, parts: 12000 }, 'projection one more month ahead');
+assert.ok(rt.state.tasks.find(x => x.id === 'radar').start === 65 && !rt.state.tasks.find(x => x.id === 'toobig') && rt.warnings.some(w => w.includes('ไม่พอ')));
+const ddf = rt.state.fleets.find(x => x.id === 'dd'); assert.ok(ddf.mode === 'goto' && ddf.dep === 65 && ddf.days === 20);
+assert.equal(applyPatch(rt.state, { ep: 100, ops: [{ op: 'clock', day: 10 }] }).state.clock.day, 65, 'clock never goes back');
+assert.equal(dateTH(0), '1 ม.ค. 2314'); assert.equal(dateTH(59), '1 มี.ค. 2314'); assert.equal(taskDue(SEED.tasks[0]), 270);
 console.log('ok');

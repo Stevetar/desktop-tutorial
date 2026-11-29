@@ -74,7 +74,7 @@ export const EVENT_KINDS = ['war', 'trade', 'build', 'diplo', 'story', 'death'];
 export const ARROW_STYLES = ['threat', 'trade', 'plan'];
 const UNSAFE = new Set(['__proto__', 'constructor', 'prototype']);
 const SITE_KEYS = { name: 's', lon: 'n', lat: 'n', owner: 's', kind: SITE_KINDS, pop: 'n', walls: 'n', industry: 'n', status: STATUSES, note: 's', reach: 'n', buildings: 'blist' };
-const FLEET_KEYS = { owner: 's', kind: FLEET_KINDS, count: 'n', path: 'path', mode: MODES, note: 's' };
+const FLEET_KEYS = { owner: 's', kind: FLEET_KINDS, count: 'n', path: 'path', mode: MODES, note: 's', days: 'n', dep: 'n' };
 
 const circle = (lon, lat, r, n) => Array.from({ length: n }, (_, i) => [+(lon + r * Math.cos(i / n * 2 * Math.PI)).toFixed(3), +(lat + r * Math.sin(i / n * 2 * Math.PI)).toFixed(3)]);
 const S = (id, name, lon, lat, owner, kind, pop, walls, industry, status, note = '') => ({ id, name, lon, lat, owner, kind, pop, walls, industry, status, note });
@@ -82,7 +82,10 @@ const S = (id, name, lon, lat, owner, kind, pop, walls, industry, status, note =
 export const SEED = {
   meta: { year: 'ค.ศ. 1771 (พ.ศ. 2314)', episode: 98, pending: 'รอกัปตัน: สมุดบันทึกผู้ช่วยแพทย์', treaties: ['ร่วมรบ: ชุมนุมนคร', 'ดัตช์งดขายปืนให้อังวะ'] },
   res: { shells127: 158, oilPerMonth: 150, steelKgPerMonth: 140, ironKgPerMonth: 900, partsPerMonth: 3000, riflemen: 4000, sailors: 1700,
-         sharpshooters: 110, crew: 125, inspectionTeam: 10, antibioticBatch: 7, rice: 'ตึง' },
+         sharpshooters: 110, crew: 125, inspectionTeam: 10, antibioticBatch: 7, rice: 'ตึง',
+         oil: 300, steelKg: 500, ironKg: 2000, parts: 3000 }, // stockpiles: every <x>PerMonth rate accrues into <x> each game month
+  clock: { day: 0 }, // game days since 1 Jan 1771; the app owns the running clock, patches carry it in a `clock` op
+  tasks: [{ id: 'ava3', label: 'กองทัพอังวะรอบสามมาถึงปากน้ำ', days: 270, start: 0, major: true, kind: 'war', at: 'pak', then: [] }],
   factions: {
     fort: { name: 'ท่านเรือเหล็ก (พระยาสมุทรฯ)', color: '#8e2b2b' }, sin: { name: 'ผู้รักษาแผ่นดิน (นายสิน)', color: '#c9a227' },
     nakhon: { name: 'ชุมนุมนครศรีธรรมราช', color: '#4f7f6a' }, krabi: { name: 'ผู้ปกครองกระบี่', color: '#a8743a' },
@@ -213,6 +216,18 @@ export function reveal(st, lon, lat, r) {
 function revealPath(st, path, r = 1.5) {
   path.forEach((a, i) => { const b = path[i + 1] || a, n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]))); for (let k = 0; k < n; k++) reveal(st, a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n, r); });
 }
+// ---------- real-time rules (pure): calendar, monthly accrual, timed tasks ----------
+const TH_MONTH = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+export function dateTH(day) { const d = new Date(Date.UTC(1771, 0, 1 + Math.floor(day))); return `${d.getUTCDate()} ${TH_MONTH[d.getUTCMonth()]} ${d.getUTCFullYear() + 543}`; }
+export const MONTH = 30;
+// stockpiles at `day`, given the state's res as of state.clock.day (same rule the `clock` op applies for real)
+export function stocksAt(st, day) {
+  const months = Math.floor(day / MONTH) - Math.floor((st.clock?.day ?? 0) / MONTH), out = {};
+  if (months > 0) for (const [k, v] of Object.entries(st.res)) if (k.endsWith('PerMonth') && typeof v === 'number') { const s = k.slice(0, -8); out[s] = (typeof st.res[s] === 'number' ? st.res[s] : 0) + v * months; }
+  return out;
+}
+export const taskDue = t => t.start + t.days;
+
 SEED.explored = [];
 for (const s of SEED.sites.slice(0, 20)) reveal(SEED, s.lon, s.lat, s.id === 'batavia' ? 1.5 : 2.5); // the story's known world at ep 98
 for (const f of SEED.fleets) revealPath(SEED, f.path);
@@ -310,6 +325,31 @@ export function applyPatch(state0, patch) {
           if (o.remove) b.delete(o.remove);
           s.buildings = [...b]; break;
         }
+        case 'clock': { // time only moves forward; crossing month boundaries pays the monthly rates into the stockpiles
+          const day = Math.floor(Number(o.day)); st.clock ??= { day: 0 };
+          if (!Number.isFinite(day) || day <= st.clock.day) break;
+          Object.assign(st.res, stocksAt(st, day)); st.clock.day = day; break;
+        }
+        case 'task': { // { task: { id, label, days, at?, kind?, major?, hidden?, cost?, then?: [ops], fleet?, path? } } — something that takes game time
+          const t = o.task || {}, days = Math.round(Number(t.days)); st.tasks ??= []; st.clock ??= { day: 0 };
+          if (!t.id || !t.label || !(days >= 1)) { warn(`${L}: task ต้องมี id, label, days (>=1)`); break; }
+          if (t.then !== undefined && (!Array.isArray(t.then) || t.then.length > 20)) { warn(`${L}: then ต้องเป็น array ของ op ไม่เกิน 20`); break; }
+          if (t.at && !site(t.at)) warn(`${L}: ไม่รู้จัก site "${t.at}"`);
+          const cost = t.cost && typeof t.cost === 'object' ? Object.entries(t.cost).filter(([k, v]) => !UNSAFE.has(k) && Number.isFinite(v) && v > 0) : [];
+          const short = cost.filter(([k, v]) => !(typeof st.res[k] === 'number' && st.res[k] >= v));
+          if (short.length) { warn(`${L}: ทรัพยากรไม่พอสำหรับ "${t.label}" (${short.map(([k, v]) => `${k} ต้องใช้ ${v} มี ${typeof st.res[k] === 'number' ? st.res[k] : 0}`).join(', ')}) งานไม่ถูกเริ่ม`); break; }
+          if (t.fleet) {
+            const f = fleet(t.fleet);
+            if (!f) { warn(`${L}: ไม่รู้จักเรือ "${t.fleet}"`); break; }
+            if (!Array.isArray(t.path) || t.path.length < 2 || !t.path.every(pt)) { warn(`${L}: งานเดินเรือต้องมี path อย่างน้อย 2 จุด`); break; }
+            Object.assign(f, { mode: 'goto', path: t.path.map(p => [p[0], p[1]]), dep: st.clock.day, days }); touched.add(f.id);
+          }
+          for (const [k, v] of cost) st.res[k] -= v;
+          const task = { id: String(t.id), label: String(t.label).slice(0, 200), days: Math.min(days, 3650), start: st.clock.day, major: !!t.major, hidden: !!t.hidden,
+            kind: EVENT_KINDS.includes(t.kind) ? t.kind : 'build', at: t.at && site(t.at) ? String(t.at) : '', fleet: t.fleet ? String(t.fleet) : '', then: Array.isArray(t.then) ? t.then : [] };
+          const k = st.tasks.findIndex(x => x.id === task.id); k < 0 ? st.tasks.push(task) : (st.tasks[k] = task); break;
+        }
+        case 'cancelTask': { st.tasks ??= []; const k = st.tasks.findIndex(t => t.id === o.id); if (k < 0) warn(`${L}: ไม่รู้จักงาน "${o.id}"`); else st.tasks.splice(k, 1); break; }
         case 'reveal': { // { lon, lat, r } or { at: siteId, r }
           const t = o.at ? site(o.at) : o;
           if (!t || !Number.isFinite(t.lon) || !Number.isFinite(t.lat)) { warn(`${L}: ต้องมี lon/lat หรือ at ที่รู้จัก`); break; }

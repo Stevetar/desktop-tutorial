@@ -1,4 +1,4 @@
-import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER, BUILDINGS, AIR, applyPatch, extractPatches, replay } from './world.js';
+import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER, BUILDINGS, AIR, dateTH, stocksAt, taskDue, applyPatch, extractPatches, replay } from './world.js';
 
 // ---------- utils ----------
 const $ = id => document.getElementById(id);
@@ -171,6 +171,11 @@ let pending = new Set();
 try { const v = JSON.parse(localStorage.getItem(KEY + '.pending') || 'null'); pending = new Set(Array.isArray(v) ? v : patches.map(p => p.ep)); } catch {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(patches)); localStorage.setItem(KEY + '.pending', JSON.stringify([...pending])); } catch {} };
 let state = replay(SEED, patches).state;
+// ---------- real-time clock: the page owns game time; patches carry it in a `clock` op so replays and other devices agree ----------
+const SPEEDS = [1, 2, 5], DAY_SEC = 1.5; // 1× = one game day per 1.5 s
+let simDay = state.clock?.day ?? 0, speed = 1, running = false, anT = 0, shownDay = -1, clockSaved = 0, reports = [];
+try { simDay = Math.max(simDay, +localStorage.getItem(KEY + '.day') || 0); reports = JSON.parse(localStorage.getItem(KEY + '.reports') || '[]'); } catch {}
+const stuck = new Set(); // tasks whose completion patch was refused, so the loop doesn't retry every frame
 const anim = { sites: {}, fleets: {} };
 let ghosts = [], pings = [], parts = [], tracers = [], splashes = [], flashes = [];
 
@@ -232,10 +237,10 @@ function along(g, d) {
 }
 function fleetPos(f, fa, phase = 0) { // returns [lon, lat, angle]
   const closed = f.mode === 'patrol' || f.mode === 'battle', g = fa.geo || (fa.geo = pathGeo(f.path, closed)), v = SPEED[f.kind] || .04;
-  const t = (now - fa.t0) / 1000 * v * (f.mode === 'battle' ? 1.4 : 1) + fa.u + phase * g.L;
+  const t = (anT - fa.t0) / 1000 * v * (f.mode === 'battle' ? 1.4 : 1) + fa.u + phase * g.L;
   let p;
   if (f.mode === 'idle') { const k = .5 + .5 * Math.sin(now / 9000 + fa.u); const a = g.pts[0], b = g.pts[1] || a; p = [lerp(a[0], b[0], k * .3), lerp(a[1], b[1], k * .3), Math.atan2(-(b[1] - a[1]), b[0] - a[0]) + Math.sin(now / 2000) * .1]; }
-  else if (f.mode === 'goto') p = along(g, Math.min(Math.max(t - fa.u, 0), g.L));
+  else if (f.mode === 'goto') p = along(g, f.days ? clamp((simDay - (f.dep ?? 0)) / f.days) * g.L : Math.min(Math.max(t - fa.u, 0), g.L));
   else if (closed) p = along(g, ((t % g.L) + g.L) % g.L);
   else { const m = ((t % (2 * g.L)) + 2 * g.L) % (2 * g.L); p = m <= g.L ? along(g, m) : along(g, 2 * g.L - m); if (m > g.L) p[2] += Math.PI; }
   if (fa.blend) { const k = ease(clamp((now - fa.blend.t0) / 2000)); if (k >= 1) fa.blend = null; else { p[0] = lerp(fa.blend.lon, p[0], k); p[1] = lerp(fa.blend.lat, p[1], k); } }
@@ -263,9 +268,9 @@ function commit(prev, next, animate) {
   for (const id of Object.keys(anim.sites)) if (!next.sites.find(s => s.id === id)) delete anim.sites[id];
   for (const f of next.fleets) {
     const fa = anim.fleets[f.id], pf = prev?.fleets.find(x => x.id === f.id);
-    if (!fa) anim.fleets[f.id] = { u: (hashStr(f.id) % 1000) / 1000 * 2, t0: now, born: animate ? now : -1e9, geo: null, next: 0 };
+    if (!fa) anim.fleets[f.id] = { u: (hashStr(f.id) % 1000) / 1000 * 2, t0: anT, born: animate ? now : -1e9, geo: null, next: 0 };
     else if (pf && (JSON.stringify(pf.path) !== JSON.stringify(f.path) || pf.mode !== f.mode)) {
-      const [lo, la] = fleetPos(pf, fa); Object.assign(fa, { geo: null, u: 0, t0: now, blend: animate ? { lon: lo, lat: la, t0: now } : null });
+      const [lo, la] = fleetPos(pf, fa); Object.assign(fa, { geo: null, u: 0, t0: anT, blend: animate ? { lon: lo, lat: la, t0: now } : null });
     }
   }
   for (const pf of prev?.fleets || []) if (!next.fleets.find(f => f.id === pf.id)) {
@@ -282,13 +287,16 @@ function commit(prev, next, animate) {
   const had = new Set((prev?.explored || []).map(e => e.join(',')));
   if (animate && prev) for (const [lon, lat, r] of next.explored || []) if (!had.has([lon, lat, r].join(','))) fogAnim.push({ lon, lat, r, t0: now, key: lon + ',' + lat + ',' + r });
   buildPolitical(); buildFog(); buildRoads();
+  simDay = Math.max(simDay, next.clock?.day ?? 0); renderClock();
 }
 
 // ---------- HUD (DOM, textContent only) ----------
 const KCOL = { war: '#e0574a', trade: '#d9b24a', build: '#7fb0d6', diplo: '#c69be0', story: '#b8ad97', death: '#8a8a8a' };
 const KICON = { war: '⚔', trade: '⚖', build: '⚒', diplo: '✉', story: '✎', death: '🕯' };
 const RES_LABEL = { shells127: 'กระสุน 127 มม.', oilPerMonth: 'น้ำมัน/ด.', steelKgPerMonth: 'เหล็กกล้า กก./ด.', ironKgPerMonth: 'เหล็ก กก./ด.', partsPerMonth: 'ชิ้นส่วน/ด.',
+  oil: 'น้ำมัน', steelKg: 'เหล็กกล้า กก.', ironKg: 'เหล็ก กก.', parts: 'ชิ้นส่วน',
   riflemen: 'ทหารปืน', sailors: 'ทหารเรือ', sharpshooters: 'แม่นปืน', crew: 'ลูกเรือ', inspectionTeam: 'ทีมตรวจ', antibioticBatch: 'ยาปฏิชีวนะ', rice: 'ข้าว' };
+const RES_ORDER = ['shells127', 'oil', 'steelKg', 'ironKg', 'parts', 'crew', 'rice', 'antibioticBatch', 'riflemen', 'sailors', 'sharpshooters'];
 const RES_WARN = { shells127: v => v < 100, crew: v => v < 120 };
 const BUILD_TH = { shipyard: 'อู่ต่อเรือ', factory: 'โรงงาน', refinery: 'โรงกลั่น', airfield: 'สนามบิน', radar: 'สถานีเรดาร์', hospital: 'โรงพยาบาล', school: 'โรงเรียน',
   battery: 'ป้อมปืนฝั่ง', lighthouse: 'ประภาคาร', warehouse: 'โกดัง', farm: 'นา/ไร่' };
@@ -304,13 +312,12 @@ function tween(e, from, to, animate) {
   e._raf = requestAnimationFrame(step);
 }
 function renderHUD(prev, cur, animate) {
-  $('year').textContent = String(cur.meta.year ?? ''); $('epn').textContent = 'ตอน ' + cur.meta.episode;
   $('pending').textContent = String(cur.meta.pending ?? ''); $('pending').hidden = !cur.meta.pending;
   const tr = $('treaties'); tr.replaceChildren(...(Array.isArray(cur.meta.treaties) ? cur.meta.treaties : []).map(t => el('span', '🤝 ' + t)));
   const box = $('res');
   for (const [k, v] of Object.entries(cur.res)) {
     let r = resEls[k];
-    if (!r) { r = resEls[k] = el('div', null, 'res'); r.append(el('small', RES_LABEL[k] || k), r.v = el('b')); box.append(r); }
+    if (!r) { r = resEls[k] = el('div', null, 'res'); r.style.order = RES_ORDER.indexOf(k) < 0 ? 50 : RES_ORDER.indexOf(k); r.append(el('small', RES_LABEL[k] || k), r.v = el('b')); box.append(r); }
     const ov = prev?.res?.[k];
     if (typeof v === 'number') tween(r.v, typeof ov === 'number' ? ov : v, v, animate); else r.v.textContent = v && typeof v === 'object' ? JSON.stringify(v) : String(v);
     r.classList.toggle('warn', typeof v === 'number' && !!RES_WARN[k]?.(v));
@@ -320,6 +327,52 @@ function renderHUD(prev, cur, animate) {
     }
   }
   for (const k of Object.keys(resEls)) if (!(k in cur.res)) { resEls[k].remove(); delete resEls[k]; }
+}
+const TASK_ICON = { build: '🔨', war: '⚔', trade: '⚖', diplo: '✉', story: '⏳', death: '⏳' };
+function renderClock() { // date, projected stockpiles, task chips: runs once per game day and after every commit
+  const day = Math.floor(simDay); shownDay = day;
+  $('year').textContent = dateTH(day);
+  for (const [k, v] of Object.entries(stocksAt(state, day))) if (resEls[k]) resEls[k].v.textContent = fmt(v);
+  const box = $('tasks'), ts = (state.tasks || []).filter(t => !t.hidden).sort((a, b) => taskDue(a) - taskDue(b));
+  box.hidden = !ts.length;
+  box.replaceChildren(...ts.map(t => {
+    const left = Math.max(0, Math.ceil(taskDue(t) - simDay)), pc = clamp((simDay - t.start) / t.days) * 100, c = el('button', `${t.fleet ? '⛵' : TASK_ICON[t.kind] || '⏳'} ${t.label} · ${left} วัน`, 'task' + (t.major ? ' major' : ''));
+    c.style.setProperty('--p', pc + '%');
+    c.onclick = () => { const s = state.sites.find(x => x.id === t.at), f = state.fleets.find(x => x.id === t.fleet), fa = f && anim.fleets[f.id]; if (s) focus(s.lon, s.lat, 1800); else if (fa) { const [lo, la] = fleetPos(f, fa); focus(lo, la, 300); } };
+    return c;
+  }));
+}
+function setRunning(on) { running = on && !replaying; $('bPlay').textContent = running ? '⏸' : '▶'; $('bPlay').classList.toggle('paused', !running); if (!running) saveClock(); }
+function saveClock() { clockSaved = now; try { localStorage.setItem(KEY + '.day', String(simDay)); localStorage.setItem(KEY + '.reports', JSON.stringify(reports)); } catch {} if (db) db.doc('clock/main').set({ day: simDay, t: Date.now() }).catch(() => {}); }
+$('bPlay').onclick = () => setRunning(!running);
+$('bSpeed').onclick = () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; $('bSpeed').textContent = speed + '×'; };
+function completeTask(t) { // a due task becomes an ordinary patch: its `then` ops, an event, and the task's removal
+  const day = taskDue(t), f = t.fleet ? state.fleets.find(x => x.id === t.fleet) : null, end = f?.path?.at(-1);
+  const text = (t.fleet ? 'ถึงที่หมาย: ' : t.kind === 'build' ? 'เสร็จแล้ว: ' : '') + t.label;
+  const ops = [{ op: 'clock', day }, ...(Array.isArray(t.then) ? t.then : []), ...(f && end ? [{ op: 'fleet', id: f.id, set: { mode: 'idle', path: [end, end] } }] : []),
+    { op: 'cancelTask', id: t.id }, { op: 'event', text, ...(t.at ? { at: t.at } : {}), kind: t.kind }];
+  applyText('```worldpatch\n' + JSON.stringify({ ep: state.meta.episode + 1, ops }) + '\n```', true, !t.major);
+  if ((state.tasks || []).some(x => x.id === t.id)) { stuck.add(t.id); return; }
+  if (t.major) { // the world stops and waits for the captain to hear the report (one tap: calling the host spends the player's Claude usage)
+    setRunning(false); reports.push(`📯 [${dateTH(day)}] ${text}`); saveClock(); renderChat(); openDock(true);
+    toast([`⏸ เวลาหยุด: ${text}`, 'เปิดแชทแล้วกด "ฟังรายงาน" เพื่อให้โฮสต์เล่า']);
+  }
+}
+function tickSim(dt) {
+  simDay += dt * speed / DAY_SEC; anT += dt * 1000 * speed;
+  if (Math.floor(simDay) !== shownDay) renderClock();
+  const due = (state.tasks || []).filter(t => taskDue(t) <= simDay && !stuck.has(t.id)).sort((a, b) => taskDue(a) - taskDue(b))[0];
+  if (due) completeTask(due);
+  if (now - clockSaved > 15000) saveClock();
+}
+function drawTaskRings() { // progress arc around the site each visible task belongs to
+  for (const t of state.tasks || []) {
+    if (t.hidden || !t.at) continue; const a = anim.sites[t.at]; if (!a) continue;
+    const [lon, lat] = sitePos(a), x = X(lon), y = Y(lat); if (!onScreen(x, y) || fogged(lon, lat)) continue;
+    const r = cam.s > 700 ? cityR(a.n) * cam.s + 14 : 15, p = clamp((simDay - t.start) / t.days);
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke();
+    ctx.strokeStyle = t.major ? '#e0574a' : '#d9b24a'; ctx.beginPath(); ctx.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + p * Math.PI * 2); ctx.stroke();
+  }
 }
 function card(ev, isNew) {
   const c = el('div', null, 'card' + (isNew ? ' new' : '')); c.style.setProperty('--k', KCOL[ev.kind] || '#888');
@@ -350,11 +403,12 @@ $('info').onclick = () => { $('info').hidden = true; };
 
 // ---------- patch input ----------
 let replaying = false;
-function applyText(text, quiet) { // quiet: the chat shows the result in its own message
+function applyText(text, quiet, stay) { // stay: don't move the camera (routine completions while time runs) // quiet: the chat shows the result in its own message
   if (replaying) return toast(['กำลังเล่นย้อน รอสักครู่']);
   const { patches: ps, errors } = extractPatches(text), lines = [...errors.map(e => '✗ ' + e)];
   let firstAt = null;
   for (const p of ps) {
+    if (Array.isArray(p?.ops) && !p.ops.some(o => o?.op === 'clock')) p.ops.unshift({ op: 'clock', day: Math.floor(simDay) });
     const r = applyPatch(state, p);
     lines.push(...r.warnings.map(w => (r.skipped ? '⏭ ' : '⚠ ') + w));
     if (r.skipped) continue;
@@ -363,7 +417,7 @@ function applyText(text, quiet) { // quiet: the chat shows the result in its own
   }
   if (!ps.length && !errors.length) lines.push('✗ ไม่พบบล็อก worldpatch');
   if (!quiet) toast(lines);
-  if (firstAt) { $('patch').hidden = true; focus(firstAt.lon, firstAt.lat, 1800); }
+  if (firstAt && !stay) { $('patch').hidden = true; focus(firstAt.lon, firstAt.lat, 1800); }
   return lines;
 }
 $('bPatch').onclick = () => { $('patch').hidden = !$('patch').hidden; $('logSheet').hidden = true; if (!$('patch').hidden) $('patchText').focus(); };
@@ -377,13 +431,13 @@ $('bReset').onclick = () => {
   clearTimeout(armT); armT = 0; b.textContent = 'ล้างประวัติ';
   wipeRemote().then(ok => {
     if (!ok) return toast(['✗ ล้างประวัติในคลาวด์ไม่สำเร็จ (สิทธิ์ดูอย่างเดียวหรือออฟไลน์) ยังไม่ได้ลบอะไร']);
-    patches = []; pending.clear(); save(); resetTo(structuredClone(SEED), false); toast(['ล้างประวัติแล้วทุกเครื่อง กลับไปตอนที่ 98']);
+    patches = []; pending.clear(); save(); reports = []; setRunning(false); resetTo(structuredClone(SEED), false); saveClock(); toast(['ล้างประวัติแล้วทุกเครื่อง กลับไปตอนที่ 98']);
   });
 };
 $('bHome').onclick = homeView; $('bWorld').onclick = worldView;
-function resetTo(st, grow) { for (const k in anim.sites) delete anim.sites[k]; for (const k in anim.fleets) delete anim.fleets[k]; ghosts = []; pings = []; commit(null, st, grow); }
+function resetTo(st, grow) { simDay = st.clock?.day ?? 0; stuck.clear(); for (const k in anim.sites) delete anim.sites[k]; for (const k in anim.fleets) delete anim.fleets[k]; ghosts = []; pings = []; commit(null, st, grow); }
 $('bReplay').onclick = async () => {
-  if (replaying) return; replaying = true; $('patch').hidden = true;
+  if (replaying) return; setRunning(false); replaying = true; $('patch').hidden = true;
   resetTo(structuredClone(SEED), true); flyTo(101, 12.8, 160, 1500);
   for (const p of patches) { await new Promise(r => setTimeout(r, RM.matches ? 300 : 1800)); const r = applyPatch(state, p); if (!r.skipped) commit(state, r.state, true); }
   replaying = false; resetTo(replay(SEED, patches).state, false); toast([`เล่นย้อนครบ ${patches.length} ตอน`]); // resync in case another device added patches mid-replay
@@ -819,6 +873,7 @@ let last = performance.now();
 function frame(t) {
   now = t; const dt = Math.min(.1, (t - last) / 1000); last = t;
   if (cam.fly) { const f = cam.fly, k = ease(clamp((now - f.t0) / f.dur)); cam.lon = lerp(f.a.lon, f.b.lon, k); cam.lat = lerp(f.a.lat, f.b.lat, k); cam.s = Math.exp(lerp(Math.log(f.a.s), Math.log(f.b.s), k)); if (k >= 1) cam.fly = null; }
+  if (running && !replaying) tickSim(dt);
   clampCam();
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.fillStyle = '#1d2a33'; ctx.fillRect(0, 0, W, H);
@@ -829,7 +884,7 @@ function frame(t) {
   drawWaves(sstep(500, 900, s)); drawRoads(sstep(45, 90, s)); drawSeaLabels();
   drawArrows(1 - sstep(500, 1200, s));
   for (const st of state.sites) { const a = anim.sites[st.id]; if (!a) continue; if (nearA > .01) drawCity(st, a, nearA); drawPin(st, a, 1 - nearA); }
-  drawFleets(); drawFx(dt);
+  drawTaskRings(); drawFleets(); drawFx(dt);
   if (fogAnim.length) buildFog();
   if (fogInView()) drawRaster(WR, fog, 1); // ponytail: pixel-edged fog, bilinear scaling a full-screen layer every frame halves fps on tablets
   drawLabels(sstep(14, 30, s)); drawFactionLabels(farA);
@@ -854,7 +909,7 @@ async function push(p) {
 }
 async function wipeRemote() {
   if (!db) return true;
-  try { for (const c of ['patches', 'chat']) { const snap = await db.collection(c).get(); for (const d of snap.docs) await db.collection(c).doc(d.id).delete(); } return true; } catch { return false; } // story memory is kept
+  try { for (const c of ['patches', 'chat', 'clock']) { const snap = await db.collection(c).get(); for (const d of snap.docs) await db.collection(c).doc(d.id).delete(); } return true; } catch { return false; } // story memory is kept
 }
 function onRemote(snap) {
   // remote rows were written by any viewer: untrusted data, applyPatch validates every op
@@ -899,7 +954,7 @@ async function rules() {
 function worldBrief() {
   const ks = [], us = [];
   for (const s of state.sites) (known(s) ? ks : us).push(s);
-  return JSON.stringify({ meta: state.meta, res: state.res,
+  return JSON.stringify({ date: dateTH(simDay), day: Math.floor(simDay), meta: state.meta, res: { ...state.res, ...stocksAt(state, Math.floor(simDay)) }, tasks: state.tasks || [],
     knownSites: ks.map(({ id, name, lon, lat, owner, kind, pop, walls, industry, status, note, buildings }) => ({ id, name, lon, lat, owner, kind, pop, walls, industry, status, note, buildings })),
     unexploredSites: us.map(s => `${s.id}=${s.name}@${s.lon},${s.lat}`).join('; '), fleets: state.fleets, arrows: state.arrows, recentEvents: state.events.slice(-15) });
 }
@@ -965,7 +1020,10 @@ $('bArch').onclick = async () => {
 
 function hostBrief(base) {
   return `คุณคือโฮสต์ RP "ท่านเรือเหล็ก 1771" ผู้เล่นคุยกับคุณผ่านแผนที่โดยตรง ข้อความของผู้เล่นคือสิ่งที่กัปตัน/ผู้เล่นทำหรือพูด
-ทุกคำตอบ: เล่าเรื่องหนึ่งตอนต่อจากข้อความล่าสุดเป็นภาษาไทย (สมจริง ยึดยุค พ.ศ. 2314) อย่าตัดสินใจแทนกัปตัน จบด้วยสถานการณ์ที่รอการตัดสินใจ แล้วต่อท้ายด้วย
+โลกนี้เดินตามเวลาจริงแบบเกมวางแผน: ผู้เล่นสั่งนโยบายและคำสั่งเป็นข้อความ แล้วเวลาเดินเองบนแผนที่ งานหลายอย่างเดินพร้อมกัน คุณไม่ต้องเล่าทีละฉากย่อย
+ทุกคำตอบ: ตอบเป็นภาษาไทย (สมจริง ยึดยุค พ.ศ. 2314) แบบรายงานภาพรวมกระชับ 80-180 คำ: ใครรับคำสั่ง ใช้เวลาและทรัพยากรเท่าไร มีความเสี่ยงหรือข้อทักท้วงอะไร ห้ามเล่าผลลัพธ์ของงานที่ยังไม่เสร็จ อย่าตัดสินใจแทนกัปตัน
+ถ้าข้อความของผู้เล่นขึ้นต้นด้วย 📯 แปลว่าเป็นเหตุการณ์ที่เพิ่งเกิดขึ้นจริงบนแผนที่: ให้เล่าฉากนั้นเต็มที่ 150-300 คำ แล้วจบด้วยสถานการณ์ที่รอการตัดสินใจ
+สิ่งใดที่ใช้เวลา (ก่อสร้าง ผลิต ฝึก เดินเรือ เดินทางของทูต การมาถึงของศัตรู) ต้องออกเป็น op "task" ตามกติกา ไม่ใช่เปลี่ยนแผนที่ทันที แล้วต่อท้ายด้วย
 1. บล็อก \`\`\`worldpatch หนึ่งบล็อกตามกติกาด้านล่าง (ใส่ ep อะไรก็ได้ แผนที่ตั้งเลขตอนให้เอง) และอัปเดต meta.pending เสมอ
 2. ถ้าตอนนี้มีเรื่องใหม่ที่ต้องจำระยะยาว (ตัวละครใหม่ คำสัญญา หนี้ ความลับ ความสัมพันธ์ที่เปลี่ยน ผู้เสียชีวิต) ให้ใส่บล็อก \`\`\`memory ที่มีเฉพาะ "ข้อความใหม่ที่จะต่อท้ายความจำเรื่อง" สั้นๆ 1-5 บรรทัด ห้ามคัดลอกของเดิมมา ถ้าไม่มีอะไรใหม่ไม่ต้องใส่${memory.length > MEM_MAX ? '\n   ความจำเรื่องยาวเกินแล้ว: ตอนนี้ให้ใส่บล็อก \`\`\`memory-full แทน เป็นความจำเรื่องฉบับเต็มที่เรียบเรียงและย่อใหม่ไม่เกิน 8000 ตัวอักษร โดยไม่ทิ้งชื่อคน คำสัญญา และเรื่องค้าง' : ''}
 3. บล็อก \`\`\`choices ทุกตอน: ตัวเลือกที่กัปตันทำได้ต่อ 3-4 ข้อ ข้อละบรรทัด ขึ้นต้นด้วยเลข เขียนเป็นคำสั่งของกัปตันที่ส่งได้ทันที ไม่เกิน 90 ตัวอักษร ให้ต่างกันจริง (เช่น ระวัง / กล้าได้กล้าเสีย / ทางการทูต / แก้เรื่องที่ค้าง) และสมเหตุสมผลกับทรัพยากรที่มี ห้ามเฉลยผลลัพธ์ ไม่ต้องเขียนรายการตัวเลือกซ้ำในเนื้อเรื่อง
@@ -987,7 +1045,8 @@ function fill(node, text) { // story text → nodes: **bold** and leading #'s re
 function renderChat() {
   const log = $('chatLog'), stick = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
   const nodes = chatMsgs.map(m => { const d = el('div', null, 'msg ' + m.role); fill(d, m.text); if (m.note) d.append(el('small', m.note)); return d; });
-  if (!nodes.length && !live) nodes.push(el('div', sample ? 'พิมพ์สิ่งที่กัปตันทำหรือสั่ง แล้วโฮสต์จะเล่าเรื่องต่อและขยับแผนที่ให้เอง ครั้งแรกให้กด "ความจำเรื่อง" เพื่อใส่เรื่องย่อก่อน' : 'ที่นี่คุยกับโฮสต์ไม่ได้ (ต้องเปิดผ่าน claude.ai) ใช้ปุ่ม 📜 วาง worldpatch จากแชทแทนได้', 'empty'));
+  if (!nodes.length && !live) nodes.push(el('div', sample ? 'พิมพ์คำสั่งหรือนโยบายของกัปตัน โฮสต์จะตั้งเป็นงานที่ใช้เวลา แล้วกด ▶ ให้เวลาเดิน ครั้งแรกให้กด "ความจำเรื่อง" เพื่อใส่เรื่องย่อก่อน' : 'ที่นี่คุยกับโฮสต์ไม่ได้ (ต้องเปิดผ่าน claude.ai) ใช้ปุ่ม 📜 วาง worldpatch จากแชทแทนได้', 'empty'));
+  if (!live && sample) for (const rp of reports) { const b = el('button', 'ฟังรายงาน ' + rp, 'ask report'); b.onclick = () => { reports = reports.filter(x => x !== rp); saveClock(); send(rp); }; nodes.push(b); }
   const lastM = chatMsgs.at(-1);
   const picks = lastM?.role === 'assistant' && Array.isArray(lastM.choices) ? lastM.choices : [];
   if (!live && lastM?.role === 'assistant' && !picks.length && sample && !lastM.local) {
@@ -1033,14 +1092,15 @@ ${String(m.text).slice(-6000)}`, { modelTier: hostTier });
   finally { m.asking = false; renderChat(); }
 }
 async function saveMsg(m) { chatMsgs.push(m); renderChat(); m._id = 'm-' + m.t + '-' + Math.random().toString(36).slice(2, 6); const { _id, ...doc } = m; try { await db.collection('chat').doc(_id).set(doc); } catch {} }
-async function send() {
+async function send(given) {
   if (chatCtl) { chatCtl.abort(); return; }
-  const text = $('chatIn').value.trim(); if (!text) return;
+  const text = (typeof given === 'string' ? given : $('chatIn').value).trim(); if (!text) return;
+  setRunning(false); // orders are given with the clock stopped; the player presses ▶ to let time run again
   if (replaying) return toast(['กำลังเล่นย้อน รอสักครู่']);
   let base; try { base = await rules(); } catch (e) { return toast(['✗ ' + e.message]); }
   const head = hostBrief(base); let budget = 240000 - bytes(head) - bytes(text); const hist = [];
   for (let i = chatMsgs.length - 1; i >= 0 && hist.length < 30; i--) { const m = chatMsgs[i], c = (String(m.text) + (m.note ? `\n[ระบบแผนที่: ${m.note}]` : '')).slice(0, 8000), b = bytes(c); if (b > budget) break; budget -= b; hist.unshift({ role: chatMsgs[i].role, content: c }); }
-  $('chatIn').value = ''; grow(); openDock(true);
+  if (typeof given !== 'string') { $('chatIn').value = ''; grow(); } openDock(true);
   const turnEp = state.meta.episode + 1; // the episode this turn will create; tags both messages for readEpisode
   saveMsg({ role: 'user', text, t: Date.now(), ep: turnEp });
   chatCtl = new AbortController(); $('bSend').textContent = 'หยุด';
@@ -1071,7 +1131,7 @@ async function send() {
 }
 $('peek').onclick = () => openDock(true);
 $('bDockClose').onclick = () => openDock(false);
-$('bSend').onclick = send;
+$('bSend').onclick = () => send();
 const grow = () => { const t = $('chatIn'); t.style.height = 'auto'; t.style.height = Math.min(120, t.scrollHeight + 2) + 'px'; };
 $('chatIn').addEventListener('input', grow);
 $('chatIn').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } });
@@ -1091,6 +1151,7 @@ Promise.all([window.claude?.use?.('sample'), window.claude?.use?.('db')]).then((
   if (d) {
     setTimeout(() => loadArchive(), 0);
     d.collection('chat').orderBy('t', 'desc').limit(80).onSnapshot(snap => { chatMsgs = [...snap.docs.map(x => ({ ...x.data(), _id: x.id })), ...chatMsgs.filter(m => m.local)].sort((a, b) => a.t - b.t); renderChat(); }, () => {});
+    d.doc('clock/main').onSnapshot(doc => { const dd = +doc.data()?.day; if (!running && dd > simDay) { simDay = dd; renderClock(); } }, () => {});
     d.doc('memory/main').onSnapshot(doc => { if ($('memBox').hidden) memory = doc.data()?.text || ''; }, () => {});
   }
   if (!sm || !d) return chatOff('คุยกับโฮสต์ไม่ได้ที่นี่ ใช้ 📜 วาง patch แทน');
@@ -1099,4 +1160,4 @@ Promise.all([window.claude?.use?.('sample'), window.claude?.use?.('db')]).then((
 }, () => chatOff('คุยกับโฮสต์ไม่ได้ที่นี่ ใช้ 📜 วาง patch แทน'));
 renderChat();
 
-window.__map = { applyText, cam, get state() { return state; } }; // console/test hook
+window.__map = { applyText, cam, get simDay() { return simDay; }, set simDay(v) { simDay = v; }, get state() { return state; } }; // console/test hook

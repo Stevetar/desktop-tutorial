@@ -35,7 +35,13 @@
   .flag { width: 9px; height: 22px; background: #8e2b2b; border-radius: 2px; box-shadow: 0 0 0 1px rgba(255,255,255,.25); flex: none; }
   #bar .name { font: 700 15px/1.1 Trirong, serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   #bar .name small { display: block; font: 400 11px Sarabun, sans-serif; color: var(--dim); }
-  #epn { font-weight: 700; white-space: nowrap; }
+  #bPlay, #bSpeed { min-width: 40px; height: 32px; padding: 0 8px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #bPlay.paused { background: linear-gradient(#e2be55, #b8902a); color: #2a1e05; border: 0; }
+  #tasks { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--gut)); padding: 0 var(--gut); } #tasks::-webkit-scrollbar { display: none; }
+  .task { flex: none; font-size: 12px; padding: 3px 10px; border-radius: 999px; white-space: nowrap; border-color: rgba(217,178,74,.35);
+    background: linear-gradient(90deg, rgba(217,178,74,.38) var(--p, 0%), rgba(16,19,25,.88) var(--p, 0%)); }
+  .task.major { border-color: rgba(224,87,74,.6); background: linear-gradient(90deg, rgba(224,87,74,.4) var(--p, 0%), rgba(16,19,25,.88) var(--p, 0%)); }
+  button.report { align-self: stretch; text-align: left; background: rgba(224,87,74,.16); border-color: rgba(224,87,74,.6); color: var(--fg); line-height: 1.4; padding: 9px 12px; }
   #sync { background: none; border: 0; padding: 2px 4px; font-size: 15px; } #sync[data-k="err"] { filter: drop-shadow(0 0 4px var(--red)); }
   #pending { align-self: flex-start; max-width: 100%; background: rgba(40,32,10,.82); border: 1px solid rgba(217,178,74,.4); color: var(--gold); border-radius: 999px; padding: 3px 12px; font-size: 13px;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -48,12 +54,12 @@
   .res.up { background: rgba(60,130,58,.75); transition: none; } .res.down { background: rgba(150,50,42,.8); transition: none; } .res.chg { background: rgba(140,110,30,.8); transition: none; }
 
   /* tools */
-  #tools { position: fixed; right: var(--gut); top: calc(132px + var(--st)); display: flex; flex-direction: column; gap: 6px; align-items: center; }
+  #tools { position: fixed; right: var(--gut); top: calc(164px + var(--st)); display: flex; flex-direction: column; gap: 6px; align-items: center; }
   #tools button { width: 42px; height: 42px; padding: 0; font-size: 18px; background: var(--bg); }
   #note { font-size: 10px; color: rgba(255,255,255,.6); text-shadow: 0 1px 2px #000; writing-mode: vertical-rl; pointer-events: none; margin-top: 2px; }
 
   /* banners: patch results and new events, under the header */
-  #toasts { position: fixed; left: var(--gut); right: 58px; top: calc(132px + var(--st)); display: flex; flex-direction: column; gap: 5px; pointer-events: none; z-index: 4; }
+  #toasts { position: fixed; left: var(--gut); right: 58px; top: calc(164px + var(--st)); display: flex; flex-direction: column; gap: 5px; pointer-events: none; z-index: 4; }
   .toast { pointer-events: auto; align-self: flex-start; max-width: min(100%, 460px); padding: 6px 12px; font-size: 13px; border-left: 3px solid var(--k, var(--dim)); cursor: pointer; animation: drop .35s ease-out; }
   .toast small { color: var(--dim); margin-right: 6px; } .toast div + div { margin-top: 2px; }
   .toast.diplo { border: 1px solid rgba(217,178,74,.6); border-left-width: 3px; background: rgba(34,28,12,.9); padding: 9px 12px; }
@@ -99,7 +105,7 @@
   .card small { color: var(--dim); margin-right: 6px; }
   #treaties { display: flex; gap: 4px; flex-wrap: wrap; }
   #treaties span { font-size: 12px; border-radius: 999px; padding: 2px 9px; border: 1px solid rgba(108,199,106,.45); }
-  #info { top: calc(132px + var(--st)); width: min(calc(100% - 70px), 380px); left: var(--gut); transform: none; z-index: 4; }
+  #info { top: calc(164px + var(--st)); width: min(calc(100% - 70px), 380px); left: var(--gut); transform: none; z-index: 4; }
   #info h3 { margin: 0 0 4px; font: 700 16px Trirong, serif; } #info p { margin: 2px 0; font-size: 13px; } #info .dim { color: var(--dim); }
   [hidden] { display: none !important; }
 
@@ -132,8 +138,9 @@
 <body>
 <canvas id="map" aria-label="แผนที่ท่านเรือเหล็ก"></canvas>
 <header id="top">
-  <div id="bar" class="panel"><span class="flag"></span><div class="name">ท่านเรือเหล็ก<small id="year"></small></div><span class="sp"></span><span id="epn"></span><button id="sync" aria-label="สถานะการเซฟ"></button></div>
+  <div id="bar" class="panel"><span class="flag"></span><div class="name">ท่านเรือเหล็ก<small id="year"></small></div><span class="sp"></span><button id="bPlay" class="paused" aria-label="เล่นหรือหยุดเวลา">▶</button><button id="bSpeed" aria-label="ความเร็วของเวลา">1×</button><button id="sync" aria-label="สถานะการเซฟ"></button></div>
   <div id="pending" role="status"></div>
+  <div id="tasks" aria-label="งานที่กำลังดำเนินการ" hidden></div>
   <div id="res" aria-label="ทรัพยากร"></div>
 </header>
 <nav id="tools">
