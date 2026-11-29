@@ -23,6 +23,7 @@
   #title { display: flex; gap: 8px; align-items: center; }
   #title b { display: block; font-size: 14px; } #title small { color: var(--dim); font-size: 11px; }
   .flag { width: 10px; height: 26px; background: #8e2b2b; border-radius: 2px; box-shadow: 0 0 0 1px rgba(255,255,255,.25); }
+  #sync { font-size: 11px; color: var(--dim); } #sync[data-k="err"] { color: var(--red); }
   #ep { text-align: right; max-width: 52vw; } #ep b { font-size: 13px; }
   .chip { display: inline-block; background: rgba(217,178,74,.18); color: var(--gold); border-radius: 999px; padding: 1px 8px; font-size: 12px; margin-top: 2px; }
   #tools { position: fixed; right: 8px; top: calc(76px + env(safe-area-inset-top)); display: flex; flex-direction: column; gap: 6px; }
@@ -79,7 +80,7 @@
 <canvas id="map" aria-label="แผนที่ท่านเรือเหล็ก"></canvas>
 <header id="top">
   <div class="panel" id="title"><span class="flag"></span><div><b>ท่านเรือเหล็ก · พระยาสมุทรฯ</b><small id="year"></small></div></div>
-  <div class="panel" id="ep"><b id="epn"></b><br><span id="pending" class="chip"></span></div>
+  <div class="panel" id="ep"><b id="epn"></b><br><span id="pending" class="chip"></span><br><small id="sync"></small></div>
 </header>
 <nav id="tools">
   <button id="bPatch" title="วาง worldpatch" aria-label="วาง worldpatch">📜</button>

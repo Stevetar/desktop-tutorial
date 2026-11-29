@@ -85,7 +85,10 @@ function buildPolitical() {
 const KEY = 'ironfort.patches.v1';
 let patches = [];
 try { patches = JSON.parse(localStorage.getItem(KEY) || '[]'); if (!Array.isArray(patches)) patches = []; } catch { patches = []; }
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(patches)); } catch {} };
+// pending = eps not yet confirmed by the shared db; first run after upgrade treats every local patch as pending (one-time migration)
+let pending = new Set();
+try { const v = JSON.parse(localStorage.getItem(KEY + '.pending') || 'null'); pending = new Set(Array.isArray(v) ? v : patches.map(p => p.ep)); } catch {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(patches)); localStorage.setItem(KEY + '.pending', JSON.stringify([...pending])); } catch {} };
 let state = replay(SEED, patches).state;
 const anim = { sites: {}, fleets: {} };
 let ghosts = [], pings = [], parts = [], tracers = [], splashes = [], flashes = [];
@@ -246,7 +249,7 @@ function applyText(text) {
     const r = applyPatch(state, p);
     lines.push(...r.warnings.map(w => (r.skipped ? '⏭ ' : '⚠ ') + w));
     if (r.skipped) continue;
-    const prev = state; patches.push(p); save(); commit(prev, r.state, true); lines.unshift(`✓ ใช้ ep ${p.ep} (${p.ops.length} ops)`);
+    const prev = state; patches.push(p); pending.add(p.ep); save(); push(p); commit(prev, r.state, true); lines.unshift(`✓ ใช้ ep ${p.ep} (${p.ops.length} ops)`);
     firstAt = r.state.events.slice(prev.events.length).map(e => r.state.sites.find(s => s.id === e.at)).find(Boolean) || firstAt;
   }
   if (!ps.length && !errors.length) lines.push('✗ ไม่พบบล็อก worldpatch');
@@ -263,7 +266,10 @@ $('bReset').onclick = () => {
   const b = $('bReset');
   if (!armT) { b.textContent = 'แตะอีกครั้งเพื่อล้าง'; armT = setTimeout(() => { armT = 0; b.textContent = 'ล้างประวัติ'; }, 3000); return; }
   clearTimeout(armT); armT = 0; b.textContent = 'ล้างประวัติ';
-  patches = []; save(); resetTo(structuredClone(SEED), false); toast(['ล้างประวัติแล้ว กลับไปตอนที่ 98']);
+  wipeRemote().then(ok => {
+    if (!ok) return toast(['✗ ล้างประวัติในคลาวด์ไม่สำเร็จ (สิทธิ์ดูอย่างเดียวหรือออฟไลน์) ยังไม่ได้ลบอะไร']);
+    patches = []; pending.clear(); save(); resetTo(structuredClone(SEED), false); toast(['ล้างประวัติแล้วทุกเครื่อง กลับไปตอนที่ 98']);
+  });
 };
 $('bHome').onclick = homeView;
 function resetTo(st, grow) { for (const k in anim.sites) delete anim.sites[k]; for (const k in anim.fleets) delete anim.fleets[k]; ghosts = []; pings = []; commit(null, st, grow); }
@@ -271,7 +277,7 @@ $('bReplay').onclick = async () => {
   if (replaying) return; replaying = true; $('patch').hidden = true;
   resetTo(structuredClone(SEED), true); flyTo(101, 12.8, 160, 1500);
   for (const p of patches) { await new Promise(r => setTimeout(r, RM.matches ? 300 : 1800)); const r = applyPatch(state, p); if (!r.skipped) commit(state, r.state, true); }
-  replaying = false; toast([`เล่นย้อนครบ ${patches.length} ตอน`]);
+  replaying = false; resetTo(replay(SEED, patches).state, false); toast([`เล่นย้อนครบ ${patches.length} ตอน`]); // resync in case another device added patches mid-replay
 };
 
 // ---------- input ----------
@@ -598,4 +604,44 @@ function frame(t) {
 commit(null, state, false);
 if (RM.matches) homeView(); else setTimeout(homeView, 900); // opening: start near the fort, pull out through the clouds like the reference clip
 requestAnimationFrame(frame);
+// ---------- sync: artifact db shared by every device; localStorage is only the offline cache ----------
+let db = null; const inflight = new Set();
+const SYNC = { local: '📱 เซฟเฉพาะเครื่องนี้', wait: '⏳ กำลังเชื่อมคลาวด์…', ok: '☁ เซฟอัตโนมัติ ตรงกันทุกเครื่อง', ro: '👁 ดูอย่างเดียว (เซฟเฉพาะเครื่องนี้)', err: '⚠ ยังซิงก์ไม่ได้ เซฟในเครื่องไว้ก่อน จะลองใหม่เอง' };
+const setSync = k => { $('sync').textContent = SYNC[k]; $('sync').dataset.k = k; };
+const docId = ep => 'ep-' + String(ep).replace(/[^0-9.-]/g, '').padStart(6, '0');
+async function push(p) {
+  if (!db || inflight.has(p.ep)) return; inflight.add(p.ep);
+  try { await db.collection('patches').doc(docId(p.ep)).set({ ep: p.ep, patch: p }); pending.delete(p.ep); save(); if (!pending.size) setSync('ok'); }
+  catch (e) { setSync(e?.code === 'invalid_argument' ? 'ro' : 'err'); }
+  finally { inflight.delete(p.ep); }
+}
+async function wipeRemote() {
+  if (!db) return true;
+  try { const snap = await db.collection('patches').get(); for (const d of snap.docs) await db.collection('patches').doc(d.id).delete(); return true; } catch { return false; }
+}
+function onRemote(snap) {
+  // remote rows were written by any viewer: untrusted data, applyPatch validates every op
+  const remote = snap.docs.map(d => d.data()?.patch).filter(p => p && typeof p === 'object' && Number.isFinite(p.ep));
+  const have = new Set(remote.map(p => p.ep));
+  const mine = patches.filter(p => pending.has(p.ep) && !have.has(p.ep));
+  const merged = [...remote, ...mine].sort((a, b) => a.ep - b.ep), J = x => JSON.stringify(x);
+  if (J(merged) !== J(patches)) {
+    const ext = patches.every((p, i) => J(p) === J(merged[i])), from = patches.length;
+    patches = merged; for (const p of patches) if (have.has(p.ep)) pending.delete(p.ep); save();
+    if (replaying) {} // replay finishes with a full rebuild
+    else if (ext) for (const p of merged.slice(from)) { const r = applyPatch(state, p); if (!r.skipped) commit(state, r.state, true); }
+    else resetTo(replay(SEED, merged).state, false); // another device reset or rewrote history
+  }
+  mine.forEach(push);
+  if (!snap.metadata.fromCache && !mine.length && $('sync').dataset.k !== 'ro') setSync('ok');
+}
+setSync('wait');
+const syncTimer = setTimeout(() => { if ($('sync').dataset.k === 'wait') setSync(db ? 'err' : 'local'); }, 10000);
+(window.claude?.use ? window.claude.use('db') : Promise.resolve(null)).then(d => {
+  db = d; if (!db) { clearTimeout(syncTimer); return setSync('local'); }
+  db.collection('patches').onSnapshot(snap => { if (!snap.metadata.fromCache) clearTimeout(syncTimer); onRemote(snap); },
+    e => { clearTimeout(syncTimer); setSync(e?.code === 'revoked' || e?.code === 'not_granted' ? 'local' : 'err'); });
+}, () => setSync('local'));
+setInterval(() => { if (db && pending.size) patches.filter(p => pending.has(p.ep)).forEach(push); }, 30000); // retry after offline / errors
+
 window.__map = { applyText, cam, get state() { return state; } }; // console/test hook
