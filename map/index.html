@@ -72,6 +72,9 @@
   .msg.user { align-self: flex-end; background: rgba(217,178,74,.2); border-bottom-right-radius: 4px; }
   .msg.assistant { align-self: flex-start; background: rgba(255,255,255,.06); border-bottom-left-radius: 4px; }
   .msg small { display: block; color: var(--dim); font-size: 11px; line-height: 1.4; margin-top: 5px; white-space: normal; } .msg.err { color: var(--red); }
+  .choices { display: flex; flex-direction: column; gap: 6px; align-self: stretch; }
+  .choices button { text-align: left; font-size: 14.5px; line-height: 1.4; padding: 9px 12px; border-radius: 12px; background: rgba(217,178,74,.1); border-color: rgba(217,178,74,.4); }
+  .choices button:active { background: rgba(217,178,74,.3); } .choices small { color: var(--dim); font-size: 11px; padding: 0 4px; }
   .empty { color: var(--dim); font-size: 13px; text-align: center; margin: auto; padding: 8px 16px; }
   #peek { text-align: left; background: none; border: 0; padding: 2px 4px; color: var(--fg); font-size: 14px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
   #peek.dim { color: var(--dim); }
