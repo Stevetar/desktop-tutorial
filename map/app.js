@@ -354,7 +354,7 @@ function completeTask(t) { // a due task becomes an ordinary patch: its `then` o
   applyText('```worldpatch\n' + JSON.stringify({ ep: state.meta.episode + 1, ops }) + '\n```', true, !t.major);
   if ((state.tasks || []).some(x => x.id === t.id)) { stuck.add(t.id); return; }
   if (t.major) { // the world stops and waits for the captain to hear the report (one tap: calling the host spends the player's Claude usage)
-    setRunning(false); reports.push(`📯 [${dateTH(day)}] ${text}`); saveClock(); renderChat(); openDock(true);
+    setRunning(false); reports = [...reports, `📯 [${dateTH(day)}] ${text}`].slice(-3); saveClock(); renderChat(); openDock(true);
     toast([`⏸ เวลาหยุด: ${text}`, 'เปิดแชทแล้วกด "ฟังรายงาน" เพื่อให้โฮสต์เล่า']);
   }
 }
@@ -435,12 +435,12 @@ $('bReset').onclick = () => {
   });
 };
 $('bHome').onclick = homeView; $('bWorld').onclick = worldView;
-function resetTo(st, grow) { simDay = st.clock?.day ?? 0; stuck.clear(); for (const k in anim.sites) delete anim.sites[k]; for (const k in anim.fleets) delete anim.fleets[k]; ghosts = []; pings = []; commit(null, st, grow); }
+function resetTo(st, grow, keepDay) { simDay = keepDay ? Math.max(simDay, st.clock?.day ?? 0) : st.clock?.day ?? 0; stuck.clear(); for (const k in anim.sites) delete anim.sites[k]; for (const k in anim.fleets) delete anim.fleets[k]; ghosts = []; pings = []; commit(null, st, grow); }
 $('bReplay').onclick = async () => {
   if (replaying) return; setRunning(false); replaying = true; $('patch').hidden = true;
   resetTo(structuredClone(SEED), true); flyTo(101, 12.8, 160, 1500);
   for (const p of patches) { await new Promise(r => setTimeout(r, RM.matches ? 300 : 1800)); const r = applyPatch(state, p); if (!r.skipped) commit(state, r.state, true); }
-  replaying = false; resetTo(replay(SEED, patches).state, false); toast([`เล่นย้อนครบ ${patches.length} ตอน`]); // resync in case another device added patches mid-replay
+  replaying = false; resetTo(replay(SEED, patches).state, false, true); toast([`เล่นย้อนครบ ${patches.length} ตอน`]); // resync in case another device added patches mid-replay
 };
 
 // ---------- input ----------
@@ -911,18 +911,19 @@ async function wipeRemote() {
   if (!db) return true;
   try { for (const c of ['patches', 'chat', 'clock']) { const snap = await db.collection(c).get(); for (const d of snap.docs) await db.collection(c).doc(d.id).delete(); } return true; } catch { return false; } // story memory is kept
 }
+const canon = x => JSON.stringify(x, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a < b ? -1 : 1)) : v);
 function onRemote(snap) {
   // remote rows were written by any viewer: untrusted data, applyPatch validates every op
   const remote = snap.docs.map(d => d.data()?.patch).filter(p => p && typeof p === 'object' && Number.isFinite(p.ep));
   const have = new Set(remote.map(p => p.ep));
   const mine = patches.filter(p => pending.has(p.ep) && !have.has(p.ep));
-  const merged = [...remote, ...mine].sort((a, b) => a.ep - b.ep), J = x => JSON.stringify(x);
+  const merged = [...remote, ...mine].sort((a, b) => a.ep - b.ep), J = canon; // the store re-orders keys, so compare canonically
   if (J(merged) !== J(patches)) {
     const ext = patches.every((p, i) => J(p) === J(merged[i])), from = patches.length;
     patches = merged; for (const p of patches) if (have.has(p.ep)) pending.delete(p.ep); save();
     if (replaying) {} // replay finishes with a full rebuild
     else if (ext) for (const p of merged.slice(from)) { const r = applyPatch(state, p); if (!r.skipped) commit(state, r.state, true); }
-    else resetTo(replay(SEED, merged).state, false); // another device reset or rewrote history
+    else resetTo(replay(SEED, merged).state, false, merged.length > 0); // another device reset or rewrote history
   }
   mine.forEach(push);
   if (!snap.metadata.fromCache && !mine.length && $('sync').dataset.k !== 'ro') setSync('ok');

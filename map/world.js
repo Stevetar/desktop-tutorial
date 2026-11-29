@@ -345,7 +345,8 @@ export function applyPatch(state0, patch) {
             Object.assign(f, { mode: 'goto', path: t.path.map(p => [p[0], p[1]]), dep: st.clock.day, days }); touched.add(f.id);
           }
           for (const [k, v] of cost) st.res[k] -= v;
-          const task = { id: String(t.id), label: String(t.label).slice(0, 200), days: Math.min(days, 3650), start: st.clock.day, major: !!t.major, hidden: !!t.hidden,
+          if (t.major && days < 3) warn(`${L}: งานสั้นกว่า 3 วันไม่หยุดเวลา (ไม่เป็น major) ผลจะขึ้นเป็นแถบแจ้งเตือน`);
+          const task = { id: String(t.id), label: String(t.label).slice(0, 200), days: Math.min(days, 3650), start: st.clock.day, major: !!t.major && days >= 3, // ponytail: short majors made time stop every 1-2 s hidden: !!t.hidden,
             kind: EVENT_KINDS.includes(t.kind) ? t.kind : 'build', at: t.at && site(t.at) ? String(t.at) : '', fleet: t.fleet ? String(t.fleet) : '', then: Array.isArray(t.then) ? t.then : [] };
           const k = st.tasks.findIndex(x => x.id === task.id); k < 0 ? st.tasks.push(task) : (st.tasks[k] = task); break;
         }
