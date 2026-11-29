@@ -37,7 +37,7 @@
 - `status`: ok burning ruined siege closed rebuilding (ไฟไหม้ให้ใส่ `burning` ก่อน แล้วตอนต่อไปค่อย `ruined`)
 - `walls` / `industry`: 0-3, `pop`: จำนวนคน, `reach`: รัศมีอาณาเขต (องศา) ถ้าอยากให้อาณาเขตกว้าง
 - fleet `kind`: destroyer paddle junk tanker warfleet fishing dutch frigate galleon eastindiaman steamer ironclad gunboat submarine boat fireraft helicopter plane
-- fleet `mode`: patrol (วนตาม path) transit (ไปกลับ) idle (จอด) battle (ยิง)
+- fleet `mode`: patrol (วนตาม path) transit (วิ่งไปกลับประจำ เช่นเรือสินค้า) goto (แล่นตาม path เที่ยวเดียวแล้วจอดที่ปลายทาง) idle (จอดที่จุดแรกของ path) battle (กำลังยิง ใช้เฉพาะตอนปะทะจริง)
 - ทรัพยากรเดิม: shells127 oilPerMonth steelKgPerMonth ironKgPerMonth partsPerMonth riflemen sailors sharpshooters crew inspectionTeam antibioticBatch rice
 
 ## กติกาแผนที่
@@ -46,6 +46,11 @@
 - path เรือต้องอยู่ในทะเล ห้ามลากตัดแผ่นดิน ใส่จุดผ่านเลี่ยงแหลม/ช่องแคบ (เฮลิคอปเตอร์/เครื่องบินบินผ่านแผ่นดินได้)
 - หมอก: พื้นที่เปิดเองเมื่อเรือ `fort` มี path ใหม่, `fort` ได้เมือง, หรือมี `event` ที่เมืองนั้น นอกนั้นใช้ `reveal`
 - อย่าเปลี่ยน id เดิม ถ้าไม่แน่ใจ id ให้ใช้ `addSite` ด้วย id ใหม่
+- `meta` และ `site`/`fleet` `set` เป็นการแก้เฉพาะฟิลด์ที่ส่งมา ฟิลด์อื่นคงเดิม (แต่ `treaties` ต้องส่งทั้งรายการ) ส่วน `arrow` ที่ id ซ้ำคือการแทนที่ลูกศรเดิม
+- `event` ที่ `at` เป็นเมืองที่ผู้เล่นยังไม่รู้จัก ใช้ได้ และจะเปิดหมอกรอบเมืองนั้นเอง
+- `build` มีผลทันที ถ้าในเรื่องยังสร้างไม่เสร็จ ให้ใส่แค่ `event` ก่อน แล้วค่อย `build` ในตอนที่สร้างเสร็จ
+- ถ้าผู้เล่นยังไม่ได้ตอบเรื่องที่ค้างใน `pending` ให้คงเรื่องนั้นไว้ต่อท้าย `pending` ใหม่
+- อย่าเพิ่มยานหรือเทคโนโลยีที่ไม่มีในสถานะโลกหรือความจำเรื่องเอง ถ้าผู้เล่นพูดถึงของที่ไม่มี ให้ถามหรือให้ตัวละครทักท้วงในเรื่อง
 - ไม่ต้องวาดศพหรือรายละเอียดรุนแรง ใช้ตัวเลขใน event และ status ของเมืองแทน
 
 ## id ที่มีอยู่แล้ว (ตอนที่ 98)

@@ -69,7 +69,7 @@ export const STATUSES = ['ok', 'burning', 'ruined', 'siege', 'closed', 'rebuildi
 export const FLEET_KINDS = ['destroyer', 'paddle', 'junk', 'tanker', 'warfleet', 'fishing', 'dutch', 'frigate', 'galleon', 'eastindiaman', 'steamer',
   'ironclad', 'gunboat', 'submarine', 'boat', 'fireraft', 'helicopter', 'plane'];
 export const AIR = ['helicopter', 'plane']; // fly over land: no sea check
-export const MODES = ['patrol', 'transit', 'idle', 'battle'];
+export const MODES = ['patrol', 'transit', 'idle', 'battle', 'goto']; // goto = sail the path once, then stay at the end
 export const EVENT_KINDS = ['war', 'trade', 'build', 'diplo', 'story', 'death'];
 export const ARROW_STYLES = ['threat', 'trade', 'plan'];
 const UNSAFE = new Set(['__proto__', 'constructor', 'prototype']);
