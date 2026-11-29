@@ -984,17 +984,15 @@ function fill(node, text) { // story text → nodes: **bold** and leading #'s re
   const parts = String(text).replace(/^#{1,4}\s+/gm, '').replace(/\n{3,}/g, '\n\n').split(/\*\*([^*\n]+)\*\*/);
   node.replaceChildren(...parts.map((p, i) => i % 2 ? el('b', p) : document.createTextNode(p)));
 }
-function listedChoices(text) { // older replies: turn the story's closing "ต้องตัดสินใจ" bullet list into buttons
-  const lines = String(text || '').split('\n'), at = lines.findLastIndex(l => /ตัดสินใจ|ทางเลือก|ตัวเลือก/.test(l)); if (at < 0) return [];
-  const out = []; for (const l of lines.slice(at + 1)) { const m = l.match(/^\s*(?:\d+[.)]|[-*•])\s*(.+)/); if (m) out.push(m[1].replace(/\*\*/g, '').trim().slice(0, 200)); else if (l.trim() && out.length) break; }
-  return out.slice(0, 5);
-}
 function renderChat() {
   const log = $('chatLog'), stick = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
   const nodes = chatMsgs.map(m => { const d = el('div', null, 'msg ' + m.role); fill(d, m.text); if (m.note) d.append(el('small', m.note)); return d; });
   if (!nodes.length && !live) nodes.push(el('div', sample ? 'พิมพ์สิ่งที่กัปตันทำหรือสั่ง แล้วโฮสต์จะเล่าเรื่องต่อและขยับแผนที่ให้เอง ครั้งแรกให้กด "ความจำเรื่อง" เพื่อใส่เรื่องย่อก่อน' : 'ที่นี่คุยกับโฮสต์ไม่ได้ (ต้องเปิดผ่าน claude.ai) ใช้ปุ่ม 📜 วาง worldpatch จากแชทแทนได้', 'empty'));
   const lastM = chatMsgs.at(-1);
-  const picks = lastM?.role === 'assistant' ? (Array.isArray(lastM.choices) && lastM.choices.length ? lastM.choices : listedChoices(lastM.text)) : [];
+  const picks = lastM?.role === 'assistant' && Array.isArray(lastM.choices) ? lastM.choices : [];
+  if (!live && lastM?.role === 'assistant' && !picks.length && sample && !lastM.local) {
+    const b = el('button', lastM.asking ? 'โฮสต์กำลังคิดตัวเลือก…' : '💡 ขอตัวเลือก', 'ask'); b.disabled = !!lastM.asking; b.onclick = () => askChoices(lastM); nodes.push(b);
+  }
   if (!live && picks.length) {
     const box = el('div', null, 'choices');
     for (const c of picks) { const b = el('button', c); b.onclick = () => { const t = $('chatIn'); t.value = String(c); grow(); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }; box.append(b); }
@@ -1008,7 +1006,33 @@ function renderChat() {
   pk.classList.toggle('dim', !last);
 }
 function openDock(on) { $('dock').classList.toggle('open', on); if (!on) closeMem(); renderChat(); if (on) $('chatLog').scrollTop = 1e9; }
-async function saveMsg(m) { chatMsgs.push(m); renderChat(); try { await db.collection('chat').doc('m-' + m.t + '-' + Math.random().toString(36).slice(2, 6)).set(m); } catch {} }
+async function askChoices(m) {
+  if (m.asking || chatCtl) return; m.asking = true; renderChat();
+  try {
+    const prevUser = [...chatMsgs].reverse().find(x => x.role === 'user' && x.t < m.t)?.text || '';
+    const list = await sample.json(`คุณคือโฮสต์ RP "ท่านเรือเหล็ก 1771" เสนอทางที่กัปตันทำได้ต่อจากสถานการณ์ล่าสุดด้านล่าง 3-4 ข้อ
+แต่ละข้อเป็น "คำสั่งของกัปตัน" ที่ส่งได้ทันที ไม่ใช่คำถาม ไม่เกิน 90 ตัวอักษร ต่างกันจริง (ระวัง / กล้าได้กล้าเสีย / การทูต / แก้เรื่องที่ค้าง) ทำได้จริงตามทรัพยากร ห้ามเฉลยผล
+ตอบเป็น JSON array ของสตริงเท่านั้น เช่น ["ส่งเรือกลไฟไปตรวจใบเรือที่ปากน้ำทันที", "..."]
+
+## ความจำเรื่อง
+${memory.slice(-6000) || '(ไม่มี)'}
+
+## สถานะโลก (ย่อ)
+${JSON.stringify({ meta: state.meta, res: state.res, recentEvents: state.events.slice(-8) })}
+
+## กัปตันสั่งล่าสุด
+${String(prevUser).slice(0, 2000)}
+
+## เรื่องตอนล่าสุด
+${String(m.text).slice(-6000)}`, { modelTier: hostTier });
+    const choices = (Array.isArray(list) ? list : []).map(c => String(c).trim()).filter(Boolean).slice(0, 5).map(c => c.slice(0, 200));
+    if (!choices.length) throw { code: 'empty' };
+    m.choices = choices;
+    if (m._id) try { await db.collection('chat').doc(m._id).update({ choices }); } catch {}
+  } catch (e) { toast(['✗ ขอตัวเลือกไม่สำเร็จ: ' + (CHAT_ERR[e?.code] || 'ลองอีกครั้ง')]); }
+  finally { m.asking = false; renderChat(); }
+}
+async function saveMsg(m) { chatMsgs.push(m); renderChat(); m._id = 'm-' + m.t + '-' + Math.random().toString(36).slice(2, 6); const { _id, ...doc } = m; try { await db.collection('chat').doc(_id).set(doc); } catch {} }
 async function send() {
   if (chatCtl) { chatCtl.abort(); return; }
   const text = $('chatIn').value.trim(); if (!text) return;
@@ -1066,7 +1090,7 @@ function chatOff(why) { $('chatIn').disabled = true; $('bSend').disabled = true;
 Promise.all([window.claude?.use?.('sample'), window.claude?.use?.('db')]).then(([sm, d]) => {
   if (d) {
     setTimeout(() => loadArchive(), 0);
-    d.collection('chat').orderBy('t', 'desc').limit(80).onSnapshot(snap => { chatMsgs = [...snap.docs.map(x => x.data()), ...chatMsgs.filter(m => m.local)].sort((a, b) => a.t - b.t); renderChat(); }, () => {});
+    d.collection('chat').orderBy('t', 'desc').limit(80).onSnapshot(snap => { chatMsgs = [...snap.docs.map(x => ({ ...x.data(), _id: x.id })), ...chatMsgs.filter(m => m.local)].sort((a, b) => a.t - b.t); renderChat(); }, () => {});
     d.doc('memory/main').onSnapshot(doc => { if ($('memBox').hidden) memory = doc.data()?.text || ''; }, () => {});
   }
   if (!sm || !d) return chatOff('คุยกับโฮสต์ไม่ได้ที่นี่ ใช้ 📜 วาง patch แทน');
