@@ -788,7 +788,7 @@ const syncTimer = setTimeout(() => { if ($('sync').dataset.k === 'wait') setSync
 setInterval(() => { if (db && pending.size) patches.filter(p => pending.has(p.ep)).forEach(push); }, 30000); // retry after offline / errors
 
 // ---------- in-map host: the page asks Claude (viewer's own account) to run the RP; chat + story memory live in the db ----------
-const HOST_MODEL = 'claude-fable-5-2'; // the user's pick; the platform falls back to the "complex" tier if this account can't use it
+let hostTier = 'default'; // 'inherit' (the model the viewer uses in their Claude app) when the viewer supports it
 let sample = null, chatMsgs = [], memory = '', chatCtl = null, rulesCache = null, live = null;
 const enc = new TextEncoder(), bytes = t => enc.encode(t).length;
 const known = s => (state.explored || []).some(([x, y, r]) => Math.hypot(x - s.lon, y - s.lat) < r);
@@ -843,8 +843,8 @@ async function send() {
   live = el('div', 'โฮสต์กำลังคิด…', 'msg assistant'); renderChat();
   try {
     const r = await sample([{ role: 'user', content: head }, ...hist, { role: 'user', content: text }],
-      { model: HOST_MODEL, modelTier: 'complex', cache: false, signal: chatCtl.signal, onText: ({ text: t }) => { live.textContent = storyOnly(t) || 'โฮสต์กำลังเขียน…'; renderChat(); } });
-    $('chatModel').textContent = r.modelApplied ? '· Fable 5.2' : `· โมเดลสำรอง (${r.modelTierApplied})`;
+      { modelTier: hostTier, cache: false, signal: chatCtl.signal, onText: ({ text: t }) => { live.textContent = storyOnly(t) || 'โฮสต์กำลังเขียน…'; renderChat(); } });
+    $('chatModel').textContent = hostTier === 'inherit' ? '· โมเดลเดียวกับในแอป Claude' : `· ${r.modelTierApplied}`;
     const notes = [], pm = r.text.match(PATCH_RE), mm = r.text.match(MEM_RE);
     if (pm) {
       try { const p = JSON.parse(pm[1]); if (!p || !Array.isArray(p.ops)) throw 0; p.ep = state.meta.episode + 1;
@@ -872,6 +872,7 @@ $('bMemSave').onclick = async () => { memory = $('memText').value.trim(); $('mem
 Promise.all([window.claude?.use?.('sample'), window.claude?.use?.('db')]).then(([sm, d]) => {
   if (!sm || !d) return;
   sample = sm; $('bChat').hidden = false;
+  sm.limits?.().then(l => { if (l?.modelTiers?.includes('inherit')) hostTier = 'inherit'; }, () => {});
   d.collection('chat').orderBy('t', 'desc').limit(80).onSnapshot(snap => { chatMsgs = [...snap.docs.map(x => x.data()), ...chatMsgs.filter(m => m.local)].sort((a, b) => a.t - b.t); renderChat(); }, () => {});
   d.doc('memory/main').onSnapshot(doc => { memory = doc.data()?.text || ''; }, () => {});
 }, () => {});
