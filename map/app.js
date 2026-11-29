@@ -984,14 +984,20 @@ function fill(node, text) { // story text → nodes: **bold** and leading #'s re
   const parts = String(text).replace(/^#{1,4}\s+/gm, '').replace(/\n{3,}/g, '\n\n').split(/\*\*([^*\n]+)\*\*/);
   node.replaceChildren(...parts.map((p, i) => i % 2 ? el('b', p) : document.createTextNode(p)));
 }
+function listedChoices(text) { // older replies: turn the story's closing "ต้องตัดสินใจ" bullet list into buttons
+  const lines = String(text || '').split('\n'), at = lines.findLastIndex(l => /ตัดสินใจ|ทางเลือก|ตัวเลือก/.test(l)); if (at < 0) return [];
+  const out = []; for (const l of lines.slice(at + 1)) { const m = l.match(/^\s*(?:\d+[.)]|[-*•])\s*(.+)/); if (m) out.push(m[1].replace(/\*\*/g, '').trim().slice(0, 200)); else if (l.trim() && out.length) break; }
+  return out.slice(0, 5);
+}
 function renderChat() {
   const log = $('chatLog'), stick = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
   const nodes = chatMsgs.map(m => { const d = el('div', null, 'msg ' + m.role); fill(d, m.text); if (m.note) d.append(el('small', m.note)); return d; });
   if (!nodes.length && !live) nodes.push(el('div', sample ? 'พิมพ์สิ่งที่กัปตันทำหรือสั่ง แล้วโฮสต์จะเล่าเรื่องต่อและขยับแผนที่ให้เอง ครั้งแรกให้กด "ความจำเรื่อง" เพื่อใส่เรื่องย่อก่อน' : 'ที่นี่คุยกับโฮสต์ไม่ได้ (ต้องเปิดผ่าน claude.ai) ใช้ปุ่ม 📜 วาง worldpatch จากแชทแทนได้', 'empty'));
   const lastM = chatMsgs.at(-1);
-  if (!live && lastM?.role === 'assistant' && Array.isArray(lastM.choices) && lastM.choices.length) {
+  const picks = lastM?.role === 'assistant' ? (Array.isArray(lastM.choices) && lastM.choices.length ? lastM.choices : listedChoices(lastM.text)) : [];
+  if (!live && picks.length) {
     const box = el('div', null, 'choices');
-    for (const c of lastM.choices) { const b = el('button', c); b.onclick = () => { const t = $('chatIn'); t.value = String(c); grow(); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }; box.append(b); }
+    for (const c of picks) { const b = el('button', c); b.onclick = () => { const t = $('chatIn'); t.value = String(c); grow(); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }; box.append(b); }
     box.append(el('small', 'แตะเพื่อใส่ในช่องพิมพ์ แก้ได้ก่อนกดส่ง หรือพิมพ์เองก็ได้')); nodes.push(box);
   }
   log.replaceChildren(...nodes, ...(live ? [live] : []));
