@@ -1,4 +1,4 @@
-import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, applyPatch, extractPatches, replay } from './world.js';
+import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, applyPatch, extractPatches, replay } from './world.js';
 
 // ---------- utils ----------
 const $ = id => document.getElementById(id);
@@ -387,6 +387,8 @@ function renderLog(fresh) {
   while (log.children.length > 30) log.lastChild.remove();
 }
 // ---------- Power Army sheet: our strength vs every faction we know, with the modifiers behind each number ----------
+const SHIP_TH = { destroyer: 'เรือพิฆาต', submarine: 'เรือดำน้ำ', plane: 'เครื่องบิน', helicopter: 'เฮลิคอปเตอร์', ironclad: 'เรือหุ้มเกราะ', gunboat: 'เรือปืน', steamer: 'เรือกลไฟ', paddle: 'เรือกลไฟล้อข้าง',
+  galleon: 'เรือกาเลียน', frigate: 'เรือฟริเกต', dutch: 'เรือ VOC', eastindiaman: 'เรือสินค้าติดปืน', warfleet: 'เรือรบ', junk: 'สำเภา', fireraft: 'แพเพลิง', boat: 'เรือพาย' };
 const knownFactions = () => [...new Set([PLAYER, ...state.sites.filter(s => (state.explored || []).some(([x, y, r]) => Math.hypot(x - s.lon, y - s.lat) < r)).map(s => s.owner)])].filter(f => f !== 'neutral' && state.factions[f]);
 function renderPower() {
   const me = power(state, PLAYER); $('pwChip').textContent = `⚔ ${fmt(me.total)}`;
@@ -403,6 +405,14 @@ function renderPower() {
       const line = el('div', null, 'prow'); line.append(el('small', lab), bar(v, max, col), el('b', fmt(v)), ...(f === PLAYER ? [] : [el('small', ratio(v, mine), v > mine ? 'worse' : 'better')])); card.append(line);
     }
     if (f === PLAYER) card.append(el('small', `ตั้งรับในป้อม ${fmt(p.defense)}`, 'pdef'));
+    // per-unit breakdown: the tech level of each unit's weapons is what decides its weight
+    const ul = el('div', null, 'punits');
+    for (const u of p.units.filter(u => u.power > 0).sort((a, b) => b.power - a.power)) {
+      const name = u.naval ? (SHIP_TH[u.id] || u.label) : u.label, row = el('div', null, 'punit');
+      row.append(el('span', `${u.naval ? '⚓' : '⚔'} ${name}${u.count ? ' ×' + fmt(u.count) : ''}`), el('span', `เทค ${u.tech}${u.naval ? '' : ' · ' + (LAND_TECH[u.tech] || '')}`, 'ptech t' + Math.min(10, Math.max(1, u.tech))), el('b', fmt(u.power)));
+      ul.append(row);
+    }
+    card.append(ul);
     if (p.mods.length) { const chips = el('div', null, 'pmods'); for (const m of p.mods) chips.append(el('span', `${m.pct > 0 ? '▲ +' : '▼ '}${m.pct}% ${({ land: 'บก', naval: 'ทะเล', all: 'ทุกด้าน', def: 'ตั้งรับ' })[m.type] || ''} · ${m.label}${m.until ? ` (ถึง ${dateTH(m.until)})` : ''}`, m.pct > 0 ? 'adv' : 'dis')); card.append(chips); }
     card.onclick = () => { const s = state.sites.filter(x => x.owner === f).sort((a, b) => b.pop - a.pop)[0]; if (s) { $('powerSheet').hidden = true; focus(s.lon, s.lat, 60); } };
     return card;
@@ -979,7 +989,7 @@ async function rules() {
 function worldBrief() {
   const ks = [], us = [];
   for (const s of state.sites) (known(s) ? ks : us).push(s);
-  return JSON.stringify({ date: dateTH(simDay), day: Math.floor(simDay), meta: state.meta, res: { ...state.res, ...stocksAt(state, Math.floor(simDay)) }, tasks: state.tasks || [], power: Object.fromEntries(knownFactions().map(f => { const p = power(state, f); return [f, { land: p.land, naval: p.naval, defense: p.defense, total: p.total, modifiers: p.mods.map(m => `${m.label} ${m.pct > 0 ? '+' : ''}${m.pct}% ${m.type}`) }]; })),
+  return JSON.stringify({ date: dateTH(simDay), day: Math.floor(simDay), meta: state.meta, res: { ...state.res, ...stocksAt(state, Math.floor(simDay)) }, tasks: state.tasks || [], power: Object.fromEntries(knownFactions().map(f => { const p = power(state, f); return [f, { land: p.land, naval: p.naval, defense: p.defense, total: p.total, units: p.units.map(u => `${u.naval ? SHIP_TH[u.id] || u.label : u.label} x${u.count} tech${u.tech}=${u.power}`), modifiers: p.mods.map(m => `${m.label} ${m.pct > 0 ? '+' : ''}${m.pct}% ${m.type}`) }]; })),
     knownSites: ks.map(({ id, name, lon, lat, owner, kind, pop, walls, industry, status, note, buildings }) => ({ id, name, lon, lat, owner, kind, pop, walls, industry, status, note, buildings })),
     unexploredSites: us.map(s => `${s.id}=${s.name}@${s.lon},${s.lat}`).join('; '), fleets: state.fleets, arrows: state.arrows, recentEvents: state.events.slice(-15) });
 }

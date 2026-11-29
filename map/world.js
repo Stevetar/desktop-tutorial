@@ -88,10 +88,10 @@ export const SEED = {
   mods: [{ id: 'ava-veterans', f: 'ava', label: 'ทหารผ่านศึกตีกรุง', pct: 15, type: 'land' }, { id: 'ava-paknam-loss', f: 'ava', label: 'เสียกองเรือที่ปากน้ำ', pct: -40, type: 'naval', until: 180 }],
   tasks: [{ id: 'ava3', label: 'กองทัพอังวะรอบสามมาถึงปากน้ำ', days: 270, start: 0, major: true, kind: 'war', at: 'pak', then: [] }],
   factions: {
-    fort: { name: 'ท่านเรือเหล็ก (พระยาสมุทรฯ)', color: '#8e2b2b' }, sin: { name: 'ผู้รักษาแผ่นดิน (นายสิน)', color: '#c9a227', army: { land: 12000, naval: 60 } },
-    nakhon: { name: 'ชุมนุมนครศรีธรรมราช', color: '#4f7f6a', army: { land: 6000, naval: 20 } }, krabi: { name: 'ผู้ปกครองกระบี่', color: '#a8743a', army: { land: 800, naval: 0 } },
-    ava: { name: 'อังวะ', color: '#6b4f8a', army: { land: 40000, naval: 150 } }, dutch: { name: 'บริษัทดัตช์ (VOC)', color: '#d07a2e', army: { land: 3000, naval: 300 } }, brunei: { name: 'บรูไน', color: '#5f8f4a', army: { land: 3000, naval: 40 } },
-    sulu: { name: 'สุลู', color: '#7a5a3a', army: { land: 2000, naval: 60 } }, mon: { name: 'มอญ', color: '#5a8ab0', army: { land: 1500, naval: 0 } }, neutral: { name: 'อิสระ', color: '#9a8f7a', army: { land: 0, naval: 0 } },
+    fort: { name: 'ท่านเรือเหล็ก (พระยาสมุทรฯ)', color: '#8e2b2b', units: { riflemen: { tech: 3 }, sharpshooters: { tech: 8 }, sailors: { tech: 3, weight: .3 } } }, sin: { name: 'ผู้รักษาแผ่นดิน (นายสิน)', color: '#c9a227', army: { land: 12000, naval: 60, tech: 2 } },
+    nakhon: { name: 'ชุมนุมนครศรีธรรมราช', color: '#4f7f6a', army: { land: 6000, naval: 20, tech: 2 } }, krabi: { name: 'ผู้ปกครองกระบี่', color: '#a8743a', army: { land: 800, naval: 0, tech: 2 } },
+    ava: { name: 'อังวะ', color: '#6b4f8a', army: { land: 40000, naval: 150, tech: 2 } }, dutch: { name: 'บริษัทดัตช์ (VOC)', color: '#d07a2e', army: { land: 3000, naval: 300, tech: 3, navalTech: 3 } }, brunei: { name: 'บรูไน', color: '#5f8f4a', army: { land: 3000, naval: 40, tech: 2 } },
+    sulu: { name: 'สุลู', color: '#7a5a3a', army: { land: 2000, naval: 60, tech: 2 } }, mon: { name: 'มอญ', color: '#5a8ab0', army: { land: 1500, naval: 0, tech: 2 } }, neutral: { name: 'อิสระ', color: '#9a8f7a', army: { land: 0, naval: 0 } },
   },
   sites: [
     { ...S('fort', 'ท่านเรือเหล็ก', 100.45, 13.55, 'fort', 'fort', 4000, 3, 2, 'ok', 'ป้อมหลัก โรงกลั่น เครื่องไอน้ำ ยา โรงเรียน'), buildings: ['refinery', 'factory', 'hospital', 'school'] },
@@ -204,7 +204,8 @@ const WS = [
   ['kumasi','คูมาซี',-1.62,6.69,'ashanti',40000,3],['oyo','โอโย',3.93,8.15,'oyo',50000,3],['mbanzakongo','อึมบันซาคองโก',14.24,-6.27,'kongo',20000,3],
   ['turkestan','เติร์กสถาน',68.25,43.3,'kazakh',20000,9],['bukhara','บูคารา',64.42,39.77,'bukhara',60000,5],
 ];
-for (const [id, [name, color]] of Object.entries(WF)) SEED.factions[id] = { name, color };
+const EUROPE = ['britain', 'france', 'prussia', 'habsburg', 'sweden', 'denmark', 'russia', 'spain', 'portugal', 'poland'];
+for (const [id, [name, color]] of Object.entries(WF)) SEED.factions[id] = { name, color, army: { tech: EUROPE.includes(id) ? 3 : 2, navalTech: EUROPE.includes(id) ? 3 : 2 } };
 for (const [id, name, lon, lat, owner, pop, reach, kind = 'city'] of WS)
   SEED.sites.push({ ...S(id, name, lon, lat, owner, kind, pop, pop >= 150000 ? 3 : pop >= 20000 ? 2 : 1, 0, 'ok'), reach });
 
@@ -230,9 +231,16 @@ export function stocksAt(st, day) {
 export const taskDue = t => t.start + t.days;
 
 // ---------- military power (Power Army) + advantage/disadvantage modifiers ----------
-// naval points per ship; land = fighting men (player: from res, others: faction.army.land or a levy guess from city sizes)
-export const SHIP_POWER = { destroyer: 400, submarine: 150, plane: 80, ironclad: 60, helicopter: 50, galleon: 30, frigate: 25, dutch: 25, gunboat: 20, eastindiaman: 15,
-  steamer: 10, warfleet: 8, paddle: 8, junk: 4, fireraft: 3, boat: 1, tanker: 0, fishing: 0 };
+// Military tech is per unit type: each unit's strength = count × weight × TECH_MULT^(tech − 2). Civil buildings don't count.
+export const TECH_MULT = 1.3;
+export const LAND_TECH = ['', 'ดาบ หอก ธนู', 'ปืนไฟ/ปืนคาบชุด', 'ปืนคาบศิลาแบบดีด + ดาบปลายปืน', 'ไรเฟิลบรรจุปาก (ลำกล้องเกลียว)', 'ไรเฟิลบรรจุท้าย',
+  'ไรเฟิลลูกเลื่อนซ้ำได้', 'ปืนกลหนัก/ปืนใหญ่ยิงเร็ว', 'ไรเฟิลจู่โจม/อาวุธอัตโนมัติ', 'อาวุธสมัยใหม่ + สื่อสารวิทยุ', 'อาวุธนำวิถี'];
+// ships: [base strength at tech 2, tech level]; strength = base × TECH_MULT^(tech − 2)
+export const SHIPS = { fishing: [0, 1], boat: [1, 1], fireraft: [3, 1], junk: [4, 2], warfleet: [6, 2], tanker: [0, 9], eastindiaman: [10, 3], galleon: [16, 3], frigate: [14, 3], dutch: [14, 3],
+  paddle: [6, 4], steamer: [6, 5], gunboat: [8, 6], ironclad: [20, 6], submarine: [30, 9], plane: [15, 9], helicopter: [10, 9], destroyer: [60, 10] }; // ponytail: bases tuned so one destroyer ≈ 4× Ava's whole navy, as in the story
+export const shipStrength = k => { const [b, t] = SHIPS[k] || [4, 2]; return Math.round(b * TECH_MULT ** (t - 2)); };
+const techK = t => TECH_MULT ** ((Number.isFinite(+t) ? +t : 2) - 2);
+const UNIT_TH = { riflemen: 'ทหารปืน', sharpshooters: 'พลแม่นปืน', sailors: 'ทหารเรือ (รบบนบก)' };
 export const MOD_TYPES = ['land', 'naval', 'all', 'def'];
 export function modifiers(st, fid) { // stored story modifiers that haven't expired + automatic ones read from the state
   const day = st.clock?.day ?? 0, out = (st.mods || []).filter(m => m.f === fid && !(m.until <= day)).map(m => ({ ...m, auto: false }));
@@ -251,12 +259,16 @@ export function modifiers(st, fid) { // stored story modifiers that haven't expi
 }
 export function power(st, fid) {
   const f = st.factions[fid] || {}, mods = modifiers(st, fid), pct = t => mods.filter(m => m.type === t || m.type === 'all').reduce((a, m) => a + m.pct, 0);
-  const r = st.res, num = v => typeof v === 'number' ? v : 0;
-  const baseLand = fid === PLAYER ? num(r.riflemen) + num(r.sharpshooters) * 3 + num(r.sailors) * .3
-    : num(f.army?.land) || Math.round(st.sites.filter(s => s.owner === fid).reduce((a, s) => a + s.pop, 0) * .05);
-  const baseNaval = num(f.army?.naval) + st.fleets.filter(x => x.owner === fid).reduce((a, x) => a + (SHIP_POWER[x.kind] ?? 4) * Math.max(1, x.count || 1), 0);
-  const k = p => Math.max(.1, 1 + p / 100), land = Math.round(baseLand * k(pct('land'))), naval = Math.round(baseNaval * k(pct('naval')));
-  return { land, naval, defense: Math.round(land * k(pct('def'))), total: Math.round(land / 10 + naval), mods };
+  const num = v => typeof v === 'number' ? v : 0, units = [];
+  if (fid === PLAYER) // each land unit is a res count with its own weapon tech: factions.fort.units = { riflemen: { tech, weight? } }
+    for (const [k, u] of Object.entries(f.units || {})) { const n = num(st.res[k]); if (!n) continue; units.push({ id: k, label: u.label || UNIT_TH[k] || k, count: n, tech: +u.tech || 2, power: Math.round(n * (u.weight ?? 1) * techK(u.tech)), naval: false }); }
+  else { const n = num(f.army?.land) || Math.round(st.sites.filter(s => s.owner === fid).reduce((a, s) => a + s.pop, 0) * .05); if (n) units.push({ id: 'army', label: 'กองทัพบก', count: n, tech: +f.army?.tech || 2, power: Math.round(n * techK(f.army?.tech)), naval: false }); }
+  const ships = {}; for (const x of st.fleets.filter(x => x.owner === fid)) ships[x.kind] = (ships[x.kind] || 0) + Math.max(1, x.count || 1);
+  for (const [k, n] of Object.entries(ships)) { const s = shipStrength(k); if (s) units.push({ id: k, label: k, count: n, tech: (SHIPS[k] || [0, 2])[1], power: s * n, naval: true }); }
+  if (num(f.army?.naval)) units.push({ id: 'navy', label: 'กองเรืออื่น ๆ', count: 0, tech: +f.army?.navalTech || 2, power: Math.round(num(f.army.naval) * techK(f.army?.navalTech)), naval: true });
+  const k = p => Math.max(.1, 1 + p / 100), sum = nv => units.filter(u => u.naval === nv).reduce((a, u) => a + u.power, 0);
+  const land = Math.round(sum(false) * k(pct('land'))), naval = Math.round(sum(true) * k(pct('naval')));
+  return { land, naval, defense: Math.round(land * k(pct('def'))), total: Math.round(land / 10 + naval), mods, units };
 }
 
 SEED.explored = [];

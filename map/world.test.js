@@ -69,11 +69,15 @@ const ddf = rt.state.fleets.find(x => x.id === 'dd'); assert.ok(ddf.mode === 'go
 assert.equal(applyPatch(rt.state, { ep: 100, ops: [{ op: 'clock', day: 10 }] }).state.clock.day, 65, 'clock never goes back');
 assert.equal(dateTH(0), '1 ม.ค. 2314'); assert.equal(dateTH(59), '1 มี.ค. 2314'); assert.equal(taskDue(SEED.tasks[0]), 270);
 // power + modifiers
-const p0 = power(SEED, 'fort'); assert.ok(p0.naval > 400 && p0.land === Math.round((4000 + 330 + 510) * .9), 'player power from fleets and res (rice -10%)');
+const p0 = power(SEED, 'fort'), u = id => p0.units.find(x => x.id === id);
+assert.equal(u('riflemen').power, Math.round(4000 * 1.3)); assert.equal(u('sharpshooters').power, Math.round(110 * 1.3 ** 6)); assert.equal(u('destroyer').power, Math.round(60 * 1.3 ** 8));
+assert.equal(p0.land, Math.round((u('riflemen').power + u('sharpshooters').power + u('sailors').power) * .9), 'land = per-unit tech power, rice -10%');
+const up = applyPatch(SEED, { ep: 99, ops: [{ op: 'set', path: 'factions.fort.units.riflemen.tech', value: 5 }] }).state;
+assert.equal(power(up, 'fort').units.find(x => x.id === 'riflemen').power, Math.round(4000 * 1.3 ** 3), 'upgrading one unit\'s weapons raises only that unit');
 assert.ok(p0.mods.some(m => m.id === 'rice') && p0.mods.some(m => m.id === 'forts') && p0.defense > p0.land);
 const pw = applyPatch(SEED, { ep: 99, ops: [{ op: 'set', path: 'res.shells127', value: 50 }, { op: 'modifier', mod: { id: 'morale', faction: 'fort', label: 'ขวัญดีหลังชนะ', pct: 10, type: 'all', days: 30 } },
   { op: 'modifier', mod: { id: 'bad', faction: 'nobody', label: 'x', pct: 5 } }] });
 const p1 = power(pw.state, 'fort'); assert.ok(p1.mods.some(m => m.id === 'lowshells') && p1.mods.some(m => m.id === 'morale') && pw.warnings.length === 1);
 assert.ok(!power(applyPatch(pw.state, { ep: 100, ops: [{ op: 'clock', day: 31 }] }).state, 'fort').mods.some(m => m.id === 'morale'), 'modifier expires');
-assert.ok(power(SEED, 'ava').land > 40000 && power(SEED, 'ava').naval < 150 + 13 * 8, 'ava: veterans +15% land, naval loss -40%');
+assert.equal(power(SEED, 'ava').land, Math.round(40000 * 1.15), 'ava land tech 2 = x1, veterans +15%');
 console.log('ok');
