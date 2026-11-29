@@ -5,16 +5,19 @@
     cd map && python3 -m http.server 8080   # แล้วเปิด http://localhost:8080
     node world.test.js                      # self-check: patch engine + ภูมิศาสตร์
 
-- `world.js`: seed state ตอน 98, แนวชายฝั่ง, patch engine (pure, ใช้ใน node ได้)
+- `world.js`: seed state ตอน 98 + โลกปี 1771 (~50 ฝ่าย, ~150 เมือง), patch engine, fog of war (pure, ใช้ใน node ได้)
+- `land.js`: ชายฝั่งทั้งโลกจาก Natural Earth 1:50m (public domain) สร้างด้วย `node build-land.mjs <world-atlas>/land-50m.json > land.js` (`npm pack world-atlas@2.0.2`)
 - `app.js`: Canvas2D renderer, กล้อง, HUD, แอนิเมชัน
 - กด 📜 แล้ววางบล็อก ```` ```worldpatch ```` หรือวาง log แชททั้งก้อนก็ได้ ระบบจะดึงทุกบล็อกให้เอง
-- op ที่เพิ่มจากสเปก: `addFleet`, `removeArrow`, `arrow.via` (จุดผ่าน), `meta.treaties` (ชิปสัญญา)
+- op ที่เพิ่มจากสเปก: `addFleet`, `removeArrow`, `arrow.via` (จุดผ่าน), `meta.treaties` (ชิปสัญญา), `site.reach` (รัศมีอาณาเขต°)
+- หมอก (fog of war): `state.explored` = วง [lon, lat, r°] เปิดเองเมื่อ ฝ่าย fort สร้าง/ได้เมือง, เรือ fort ได้ path ใหม่ (เปิดตามเส้นทาง), หรือมี event ที่เมืองนั้น
+  เปิดเองด้วย `{ "op": "reveal", "at": "edo", "r": 4 }` หรือ `{ "op": "reveal", "lon": 80, "lat": 7, "r": 3 }`
 - เซฟอัตโนมัติ: ใน artifact เก็บ patch ทีละตอนที่ฐานข้อมูล artifact (`patches/ep-000099`) ทุกเครื่องเห็นตรงกันแบบสด ส่วน localStorage เป็นแค่สำเนาไว้เปิดเร็วและใช้ตอนออฟไลน์
   เปิดนอก artifact (เช่น localhost) จะเซฟเฉพาะเครื่อง state คำนวณใหม่จาก seed + patch ทุกครั้ง
 
 ## เผยแพร่เป็น Artifact (เปิดจากมือถือ/iPad)
 
 ลิงก์: https://claude.ai/artifact/QRy6S6skXyAQF6dDc3GuyU
-หน้า artifact คือ index.html ที่ตัดโครงเอกสารออก (ตัวเผยแพร่ใส่โครงให้เอง) แล้วส่ง app.js กับ world.js ไปด้วย และประกาศ capability `{db:{}}`:
+หน้า artifact คือ index.html ที่ตัดโครงเอกสารออก (ตัวเผยแพร่ใส่โครงให้เอง) แล้วส่ง app.js, world.js, land.js ไปด้วย และประกาศ capability `{db:{}}`:
 
     sed -E '/^<!doctype html>|^<\/?html|^<\/?head>|^<\/?body>|<meta charset|<meta name="viewport"/d' index.html > ironfort.html

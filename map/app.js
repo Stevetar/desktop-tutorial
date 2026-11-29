@@ -1,4 +1,4 @@
-import { B, RES, COLS, ROWS, LAND, RIVERS, SEED, applyPatch, extractPatches, replay } from './world.js';
+import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER, applyPatch, extractPatches, replay } from './world.js';
 
 // ---------- utils ----------
 const $ = id => document.getElementById(id);
@@ -13,73 +13,139 @@ const h2 = (x, y) => { let n = Math.imul(x, 374761393) + Math.imul(y, 668265263)
 const vn = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), u = x - xi, v = y - yi, a = h2(xi, yi), b = h2(xi + 1, yi), c = h2(xi, yi + 1), d = h2(xi + 1, yi + 1), su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v); return a + (b - a) * su + (c - a) * sv + (a - b - c + d) * su * sv; };
 const fbm = (x, y) => vn(x, y) * .55 + vn(x * 2.1, y * 2.1) * .3 + vn(x * 4.3, y * 4.3) * .15;
 const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
-const segDist = (px, py, [ax, ay], [bx, by]) => { const dx = bx - ax, dy = by - ay, t = clamp(((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)); return Math.hypot(px - ax - t * dx, py - ay - t * dy); };
 
-// ---------- terrain (built once) ----------
+// ---------- terrain (built once): world raster 0.2° + detailed SE-Asia inset 0.05° ----------
 const RIDGES = [ // [from, to, width°, height]
   [[94.3, 21.5], [94, 17], .5, .8], [[98.4, 18], [99.2, 13.5], .45, .85], [[99.2, 13.5], [98.8, 10], .4, .7], [[97, 21.5], [104, 20.5], 1.6, .75],
   [[104.5, 19.5], [107.5, 15.5], .6, .85], [[107.5, 15.5], [108.3, 12.5], .5, .75], [[102.8, 12.4], [103.8, 11.4], .4, .6], [[101.3, 6.5], [102.6, 2.8], .4, .7],
   [[95.6, 4.6], [101.5, -1.5], .45, .85], [[115.3, 4.8], [116.6, 6.2], .35, .9], [[113, 1.5], [116.5, 3.5], .9, .7],
+  // world
+  [[73, 35], [95, 28], 1.2, 1], [[80, 33], [98, 32.5], 3, .72], [[70, 41], [88, 43], 1, .85], [[85, 50], [98, 48], 1.2, .75], [[67, 35], [74, 36.5], 1, .9],
+  [[45, 36], [56, 28], 1.2, .75], [[39, 43.5], [49, 41.5], .7, .9], [[6, 45.5], [14, 47], .8, .9], [[-1.5, 42.8], [3, 42.5], .5, .75], [[18, 49.5], [26, 46], .8, .7],
+  [[59, 50], [63, 68], .8, .6], [[6, 59], [20, 69], 1.3, .7], [[-9, 30.5], [9, 35.5], 1, .75], [[37, 8], [39.5, 14], 1.5, .78], [[29, -3], [37, 3], 1.2, .7],
+  [[27, -31], [31, -26], .8, .7], [[-125, 60], [-105, 35], 2.5, .85], [[-108, 28], [-97, 17], 1.2, .75], [[-84, 34], [-70, 45], 1, .6], [[-79, 8], [-70, -20], 1.3, 1],
+  [[-70, -20], [-72, -55], 1, .9], [[136, 34], [140, 39], .8, .75], [[168, -45], [172, -42], .7, .8], [[146, -38], [145, -15], 1, .6], [[156, 51], [162, 58], 1, .75],
+  [[125, 62], [140, 70], 2, .65], [[100, 26], [103, 33], 1.2, .8], [[-45, 64], [-30, 75], 6, .9],
 ];
-const cellLon = c => B.lon0 + (c + .5) * RES, cellLat = r => B.lat1 - (r + .5) * RES;
-const terrain = document.createElement('canvas'); terrain.width = COLS; terrain.height = ROWS;
-const land = new Uint8Array(COLS * ROWS), treeCells = [];
-(function buildTerrain() {
-  const g = terrain.getContext('2d');
-  g.setTransform(1 / RES, 0, 0, -1 / RES, -B.lon0 / RES, B.lat1 / RES); // native polygon fill = land mask
-  g.fillStyle = '#fff'; for (const p of LAND) { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.fill(); }
-  const mask = g.getImageData(0, 0, COLS, ROWS).data;
+const DESERT = [[-17, 32, 15, 31], [34, 58, 14, 31], [55, 64, 26, 34], [69, 75, 24, 29], [75, 112, 37, 46], [118, 145, -32, -19], [12, 25, -28, -18], [-71, -69, -27, -18], [-117, -103, 28, 37]];
+const STEPPE = [[46, 88, 42, 52], [-105, -95, 32, 49], [-68, -60, -45, -35], [-5, 40, 10, 15]];
+const RAIN = [[-75, -48, -12, 5], [10, 30, -5, 5], [95, 150, -10, 8]];
+const flat = L => Float64Array.from(L.flat());
+const DES = flat(DESERT), STP = flat(STEPPE), RN = flat(RAIN);
+const inBox = (lon, lat, F) => { for (let k = 0; k < F.length; k += 4) if (lon >= F[k] && lon <= F[k + 1] && lat >= F[k + 2] && lat <= F[k + 3]) return true; return false; };
+// ridges flattened: ax ay bx by w amp x0 x1 y0 y1 (hot loop: ~400k land cells × 44 ridges)
+const RG = Float64Array.from(RIDGES.flatMap(([a, b, w, amp]) => [a[0], a[1], b[0], b[1], w, amp, Math.min(a[0], b[0]) - 2.5 * w, Math.max(a[0], b[0]) + 2.5 * w, Math.min(a[1], b[1]) - 2.5 * w, Math.max(a[1], b[1]) + 2.5 * w]));
+function ridgeElev(lon, lat, e0) {
+  let e = e0, n3 = 2;
+  for (let k = 0; k < RG.length; k += 10) {
+    if (lon <= RG[k + 6] || lon >= RG[k + 7] || lat <= RG[k + 8] || lat >= RG[k + 9]) continue;
+    const ax = RG[k], ay = RG[k + 1], dx = RG[k + 2] - ax, dy = RG[k + 3] - ay, t = clamp(((lon - ax) * dx + (lat - ay) * dy) / (dx * dx + dy * dy));
+    const dd = Math.hypot(lon - ax - t * dx, lat - ay - t * dy) / RG[k + 4];
+    if (n3 === 2) n3 = (fbm(lon * 3, lat * 3) - .5) * .25;
+    e = Math.max(e, RG[k + 5] * Math.exp(-dd * dd) + n3);
+  }
+  return e;
+}
+function makeRaster(lon0, lat1, res, cols, rows, density) {
+  const canvas = document.createElement('canvas'); canvas.width = cols; canvas.height = rows;
+  const R = { lon0, lat1, res, cols, rows, canvas, land: new Uint8Array(cols * rows), trees: [], density };
+  const g = canvas.getContext('2d'), land = R.land, cellLon = c => lon0 + (c + .5) * res, cellLat = r => lat1 - (r + .5) * res;
+  g.setTransform(1 / res, 0, 0, -1 / res, -lon0 / res, lat1 / res); // native polygon fill = land mask
+  g.fillStyle = '#fff'; g.beginPath();
+  for (const r of LAND) { g.moveTo(r[0], r[1]); for (let i = 2; i < r.length; i += 2) g.lineTo(r[i], r[i + 1]); g.closePath(); }
+  g.fill('evenodd');
+  const mask = g.getImageData(0, 0, cols, rows).data;
   for (let i = 0; i < land.length; i++) land[i] = mask[i * 4 + 3] > 127 ? 1 : 0;
   for (const rv of RIVERS) for (let k = 0; k < rv.length - 1; k++) { // rivers: mark land cells 2
-    const [a, b] = [rv[k], rv[k + 1]], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / (RES / 2));
-    for (let j = 0; j <= n; j++) { const c = Math.floor((lerp(a[0], b[0], j / n) - B.lon0) / RES), r = Math.floor((B.lat1 - lerp(a[1], b[1], j / n)) / RES), i = r * COLS + c; if (c >= 0 && c < COLS && r >= 0 && r < ROWS && land[i]) land[i] = 2; }
+    const [a, b] = [rv[k], rv[k + 1]], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / (res / 2));
+    for (let j = 0; j <= n; j++) { const c = Math.floor((lerp(a[0], b[0], j / n) - lon0) / res), r = Math.floor((lat1 - lerp(a[1], b[1], j / n)) / res), i = r * cols + c; if (c >= 0 && c < cols && r >= 0 && r < rows && land[i]) land[i] = 2; }
   }
-  const dist = new Int16Array(land.length).fill(-1), q = []; // BFS water depth
-  for (let i = 0; i < land.length; i++) if (land[i]) { dist[i] = 0; q.push(i); }
-  for (let h = 0; h < q.length; h++) { const i = q[h], c = i % COLS; for (const j of [i - 1, i + 1, i - COLS, i + COLS]) if (j >= 0 && j < land.length && dist[j] < 0 && Math.abs((j % COLS) - c) <= 1) { dist[j] = dist[i] + 1; q.push(j); } }
-  const img = g.createImageData(COLS, ROWS), d = img.data;
+  const N = land.length, dist = new Int16Array(N).fill(-1), q = new Int32Array(N); let qt = 0; // BFS water depth in cells
+  for (let i = 0; i < N; i++) if (land[i]) { dist[i] = 0; q[qt++] = i; }
+  const step = (j, v) => { if (dist[j] < 0) { dist[j] = v; q[qt++] = j; } };
+  for (let h = 0; h < qt; h++) { const i = q[h], c = i % cols, v = dist[i] + 1; if (c > 0) step(i - 1, v); if (c < cols - 1) step(i + 1, v); if (i >= cols) step(i - cols, v); if (i + cols < N) step(i + cols, v); }
+  const img = g.createImageData(cols, rows), d = img.data;
   const WATER = [[90, 169, 207], [74, 149, 192], [61, 130, 176], [51, 111, 156], [43, 95, 138]];
-  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
-    const i = r * COLS + c, lon = cellLon(c), lat = cellLat(r), j = (h2(c, r) - .5) * 14;
+  const put = (i, col, j) => { const o = i * 4; d[o] = col[0] + j; d[o + 1] = col[1] + j; d[o + 2] = col[2] + j; d[o + 3] = 255; }; // no per-cell allocation
+  const C = { ice: [250, 252, 255], ice2: [232, 238, 242], peak: [216, 212, 204], rock: [154, 148, 138], hill: [138, 154, 91], tundra: [168, 168, 144], dune: [214, 186, 120],
+    sand: [226, 201, 138], beach: [232, 217, 160], field: [200, 200, 120], field2: [176, 196, 106], steppe: [190, 190, 120], taiga: [47, 95, 58], forest: [63, 122, 58],
+    grass: [166, 196, 106], river: [79, 150, 190], pack: [196, 214, 224] };
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const i = r * cols + c, j = (h2(c, r) - .5) * 14;
+    if (!land[i]) { const k = dist[i] * (res / .05), lat = cellLat(r); put(i, Math.abs(lat) > 68 && dist[i] * res < 3 ? C.pack : WATER[k <= 1 ? 0 : k <= 3 ? 1 : k <= 8 ? 2 : k <= 16 ? 3 : 4], j); continue; }
+    if (land[i] === 2) { put(i, C.river, j); continue; }
+    const lon = cellLon(c), lat = cellLat(r), al = Math.abs(lat);
+    let e = ridgeElev(lon, lat, .12 + (fbm(lon * 1.3, lat * 1.3) - .5) * .4);
+    const plain = lon > 99.5 && lon < 101 && lat > 13.4 && lat < 16.3; if (plain) e *= .3;
     let col;
-    if (!land[i]) { const k = dist[i]; col = WATER[k <= 1 ? 0 : k <= 3 ? 1 : k <= 8 ? 2 : k <= 16 ? 3 : 4]; }
-    else if (land[i] === 2) col = [79, 150, 190];
+    if (al > 72 || (lon > -55 && lon < -20 && lat > 62)) col = e > .6 ? C.ice : C.ice2;
+    else if (e > .85) col = C.peak; else if (e > .68) col = C.rock; else if (e > .5) col = C.hill;
+    else if (al > 66) col = C.tundra;
+    else if (inBox(lon, lat, DES)) col = h2(c * 3, r) < .3 ? C.dune : C.sand;
+    else if ((c > 0 && !land[i - 1]) || (c < cols - 1 && !land[i + 1]) || (r > 0 && !land[i - cols]) || (r < rows - 1 && !land[i + cols])) col = C.beach;
+    else if (plain) col = (c + r) % 3 ? C.field : C.field2;
+    else if (inBox(lon, lat, STP)) col = C.steppe;
     else {
-      let e = .12 + (fbm(lon * 1.3, lat * 1.3) - .5) * .4; for (const [a, b, w, amp] of RIDGES) e = Math.max(e, amp * Math.exp(-((segDist(lon, lat, a, b) / w) ** 2)) + (fbm(lon * 3, lat * 3) - .5) * .25);
-      const plain = lon > 99.5 && lon < 101 && lat > 13.4 && lat < 16.3; if (plain) e *= .3;
-      const m = fbm(lon * .6 + 50, lat * .6) + (lon > 108 || lat < 7 ? .15 : 0);
-      const coast = [i - 1, i + 1, i - COLS, i + COLS].some(n => n >= 0 && n < land.length && !land[n]);
-      if (e > .85) col = [216, 212, 204]; else if (e > .68) col = [154, 148, 138]; else if (e > .5) col = [138, 154, 91];
-      else if (coast) col = [232, 217, 160]; else if (plain) col = (c + r) % 3 ? [200, 200, 120] : [176, 196, 106];
-      else if (m > .55) { col = [63, 122, 58]; treeCells.push(i, 4); } else { col = [166, 196, 106]; if (h2(r, c) < .25) treeCells.push(i, 1); }
+      const taiga = al > 50 && al < 66, m = fbm(lon * .6 + 50, lat * .6) + (inBox(lon, lat, RN) ? .25 : 0) + (taiga ? .2 : 0) + (lon > 108 && lon < 125 && lat > -10 && lat < 25 ? .15 : 0);
+      if (m > .55) { col = taiga ? C.taiga : C.forest; R.trees.push(i, 4); } else { col = C.grass; if (h2(r, c) < .25) R.trees.push(i, 1); }
     }
-    d.set([col[0] + j, col[1] + j, col[2] + j, 255], i * 4);
+    put(i, col, j);
   }
   g.setTransform(1, 0, 0, 1, 0, 0); g.putImageData(img, 0, 0);
-})();
+  return R;
+}
+const WR = makeRaster(WB.lon0, WB.lat1, RES_W, WCOLS, WROWS, 16), IR = makeRaster(B.lon0, B.lat1, RES, COLS, ROWS, 1);
+const inInset = (lon, lat) => lon > B.lon0 && lon < B.lon1 && lat > B.lat0 && lat < B.lat1;
 
-// ---------- political layer (rebuilt per commit) ----------
-const pol = document.createElement('canvas'); pol.width = COLS; pol.height = ROWS;
+// ---------- political layer on the world grid (rebuilt per commit) ----------
+const pol = document.createElement('canvas'); pol.width = WCOLS; pol.height = WROWS;
 let factionLabels = [];
+const siteReach = s => s.reach ?? Math.min(6, .45 + Math.sqrt(s.pop) / 55);
 function buildPolitical() {
-  const g = pol.getContext('2d'), img = g.createImageData(COLS, ROWS), d = img.data, own = new Int16Array(land.length).fill(-1);
-  const ss = state.sites.filter(s => s.pop > 0), cols = ss.map(s => rgb(state.factions[s.owner]?.color || '#9a8f7a'));
-  const rad = ss.map(s => .45 + Math.sqrt(s.pop) / 55), acc = ss.map(() => [0, 0, 0]);
-  for (let i = 0; i < land.length; i++) {
-    if (!land[i]) continue;
-    const lon = cellLon(i % COLS), lat = cellLat(i / COLS | 0); let best = 1, bi = -1;
-    for (let k = 0; k < ss.length; k++) { const v = Math.hypot(lon - ss[k].lon, lat - ss[k].lat) / rad[k]; if (v < best) { best = v; bi = k; } }
-    own[i] = bi; if (bi >= 0) { acc[bi][0] += lon; acc[bi][1] += lat; acc[bi][2]++; }
-  }
-  for (let i = 0; i < land.length; i++) {
+  const g = pol.getContext('2d'), img = g.createImageData(WCOLS, WROWS), d = img.data, n = WCOLS * WROWS, land = WR.land;
+  const best = new Float32Array(n).fill(1), own = new Int16Array(n).fill(-1);
+  const ss = state.sites.filter(s => s.pop > 0), cols = ss.map(s => rgb(state.factions[s.owner]?.color || '#9a8f7a')), acc = ss.map(() => [0, 0, 0]);
+  ss.forEach((s, k) => { // stamp each site's reach disc (cos-lat corrected) and keep the nearest by d/reach
+    const R = siteReach(s), cl = Math.max(.2, Math.cos(s.lat * Math.PI / 180)), rx = R / cl;
+    const c0 = Math.max(0, Math.floor((s.lon - rx - WB.lon0) / RES_W)), c1 = Math.min(WCOLS - 1, Math.ceil((s.lon + rx - WB.lon0) / RES_W));
+    const r0 = Math.max(0, Math.floor((WB.lat1 - s.lat - R) / RES_W)), r1 = Math.min(WROWS - 1, Math.ceil((WB.lat1 - s.lat + R) / RES_W));
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+      const i = r * WCOLS + c; if (!land[i]) continue;
+      const v = Math.hypot((WB.lon0 + (c + .5) * RES_W - s.lon) * cl, WB.lat1 - (r + .5) * RES_W - s.lat) / R;
+      if (v < best[i]) { best[i] = v; own[i] = k; }
+    }
+  });
+  for (let i = 0; i < n; i++) {
     const k = own[i]; if (k < 0) continue;
-    const fo = ss[k].owner, border = [i - 1, i + 1, i - COLS, i + COLS].some(n => n >= 0 && n < land.length && land[n] && (own[n] < 0 || ss[own[n]].owner !== fo));
+    acc[k][0] += WB.lon0 + (i % WCOLS + .5) * RES_W; acc[k][1] += WB.lat1 - ((i / WCOLS | 0) + .5) * RES_W; acc[k][2]++;
+    const fo = ss[k].owner, border = [i - 1, i + 1, i - WCOLS, i + WCOLS].some(m => m >= 0 && m < n && land[m] && (own[m] < 0 || ss[own[m]].owner !== fo));
     const [r, gg, b] = cols[k], f = border ? .55 : 1; d.set([r * f, gg * f, b * f, border ? 255 : 205], i * 4);
   }
   g.putImageData(img, 0, 0);
-  const best = {}; ss.forEach((s, k) => { if (acc[k][2] && (!best[s.owner] || s.pop > best[s.owner].s.pop)) best[s.owner] = { s, k }; });
-  factionLabels = Object.entries(best).filter(([fid]) => fid !== 'neutral').sort((a, b) => acc[b[1].k][2] - acc[a[1].k][2]).map(([fid, { k }]) => ({ fid, lon: acc[k][0] / acc[k][2], lat: acc[k][1] / acc[k][2], text: (state.factions[fid]?.name || fid).replace(/\s*\(.*\)/, '') }));
+  const top = {}; ss.forEach((s, k) => { if (acc[k][2] && (!top[s.owner] || s.pop > top[s.owner].s.pop)) top[s.owner] = { s, k }; });
+  factionLabels = Object.entries(top).filter(([fid]) => fid !== 'neutral').sort((a, b) => acc[b[1].k][2] - acc[a[1].k][2]).map(([fid, { k }]) => ({ fid, lon: acc[k][0] / acc[k][2], lat: acc[k][1] / acc[k][2], text: (state.factions[fid]?.name || fid).replace(/\s*\(.*\)/, '') }));
 }
+
+// ---------- fog of war on the world grid ----------
+const fog = document.createElement('canvas'); fog.width = WCOLS; fog.height = WROWS;
+const fogBase = document.createElement('canvas'); fogBase.width = WCOLS; fogBase.height = WROWS;
+(() => { const g = fogBase.getContext('2d'), img = g.createImageData(WCOLS, WROWS), d = img.data;
+  for (let r = 0; r < WROWS; r++) for (let c = 0; c < WCOLS; c++) { const v = fbm(c / 18, r / 18) * 40 - 20; d.set([30 + v, 36 + v, 48 + v, 238], (r * WCOLS + c) * 4); }
+  g.putImageData(img, 0, 0); })();
+let fogMask = null, fogAnim = []; // fogAnim: discs still opening {x, y, r, t0}
+function buildFog() {
+  const g = fog.getContext('2d');
+  g.globalCompositeOperation = 'copy'; g.drawImage(fogBase, 0, 0); g.globalCompositeOperation = 'destination-out';
+  const hole = (lon, lat, r) => { if (r <= 0) return; const x = (lon - WB.lon0) / RES_W, y = (WB.lat1 - lat) / RES_W, R = r / RES_W, gr = g.createRadialGradient(x, y, R * .55, x, y, R);
+    gr.addColorStop(0, '#000'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.beginPath(); g.arc(x, y, R, 0, 7); g.fill(); };
+  const opening = new Set(fogAnim.map(a => a.key));
+  for (const [lon, lat, r] of state.explored || []) if (!opening.has(lon + ',' + lat + ',' + r)) hole(lon, lat, r);
+  for (const a of fogAnim) hole(a.lon, a.lat, a.r * ease(clamp((now - a.t0) / 2200)));
+  g.globalCompositeOperation = 'source-over';
+  fogAnim = fogAnim.filter(a => now - a.t0 < 2200);
+  if (!fogAnim.length) fogMask = g.getImageData(0, 0, WCOLS, WROWS).data;
+}
+const fogged = (lon, lat) => { if (!fogMask) return false; const c = Math.floor((lon - WB.lon0) / RES_W), r = Math.floor((WB.lat1 - lat) / RES_W); return c < 0 || r < 0 || c >= WCOLS || r >= WROWS || fogMask[(r * WCOLS + c) * 4 + 3] > 150; };
 
 // ---------- state ----------
 const KEY = 'ironfort.patches.v1';
@@ -102,9 +168,10 @@ function resize() { W = innerWidth; H = innerHeight; DPR = Math.min(2, devicePix
 addEventListener('resize', resize); visualViewport?.addEventListener('resize', resize); resize();
 for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, e => e.preventDefault()); // iOS Safari: stop page zoom fighting our pinch
 const X = lon => (lon - cam.lon) * cam.s + W / 2, Y = lat => (cam.lat - lat) * cam.s + H / 2;
-const S_MIN = 10, S_MAX = 9000;
-function clampCam() { cam.s = clamp(cam.s, S_MIN, S_MAX); cam.lon = clamp(cam.lon, B.lon0, B.lon1); cam.lat = clamp(cam.lat, B.lat0, B.lat1); }
+const S_MIN = 1, S_MAX = 9000; // ponytail: no wrap at the date line; the Pacific edge just stops
+function clampCam() { cam.s = clamp(cam.s, S_MIN, S_MAX); cam.lon = clamp(cam.lon, WB.lon0, WB.lon1); cam.lat = clamp(cam.lat, WB.lat0, WB.lat1); }
 function flyTo(lon, lat, s, dur = 1600) { cam.fly = RM.matches ? null : { a: { lon: cam.lon, lat: cam.lat, s: cam.s }, b: { lon, lat, s }, t0: now, dur }; if (RM.matches) Object.assign(cam, { lon, lat, s }); }
+const worldView = () => W > H * 2.2 ? flyTo(0, 15, W / 360, 2200) : flyTo(100, 15, Math.max(W / 360, H / 150), 2200); // portrait: whole height, centred on the player's side of the world
 const homeView = () => flyTo(W < H ? 103.5 : 107, 11, W < H ? H / 24.5 * .85 : Math.min(W / 30, H / 24.5) * 1.1, 2200);
 
 // ---------- site / fleet animation bookkeeping ----------
@@ -179,7 +246,9 @@ function commit(prev, next, animate) {
     if (s) pings.push({ lon: s.lon, lat: s.lat, t0: now, col: KCOL[ev.kind] });
     if (ev.kind === 'diplo') showDiplo(ev);
   }
-  buildPolitical();
+  const had = new Set((prev?.explored || []).map(e => e.join(',')));
+  if (animate && prev) for (const [lon, lat, r] of next.explored || []) if (!had.has([lon, lat, r].join(','))) fogAnim.push({ lon, lat, r, t0: now, key: lon + ',' + lat + ',' + r });
+  buildPolitical(); buildFog();
 }
 
 // ---------- HUD (DOM, textContent only) ----------
@@ -271,7 +340,7 @@ $('bReset').onclick = () => {
     patches = []; pending.clear(); save(); resetTo(structuredClone(SEED), false); toast(['ล้างประวัติแล้วทุกเครื่อง กลับไปตอนที่ 98']);
   });
 };
-$('bHome').onclick = homeView;
+$('bHome').onclick = homeView; $('bWorld').onclick = worldView;
 function resetTo(st, grow) { for (const k in anim.sites) delete anim.sites[k]; for (const k in anim.fleets) delete anim.fleets[k]; ghosts = []; pings = []; commit(null, st, grow); }
 $('bReplay').onclick = async () => {
   if (replaying) return; replaying = true; $('patch').hidden = true;
@@ -299,8 +368,8 @@ cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', e => 
 cv.addEventListener('wheel', e => { e.preventDefault(); cam.fly = null; zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * .0015)); }, { passive: false });
 function tap(x, y) {
   const info = $('info'); let best = null, bd = 22;
-  for (const s of state.sites) { const a = anim.sites[s.id]; if (!a) continue; const [lo, la] = sitePos(a), d = Math.hypot(X(lo) - x, Y(la) - y) - (cam.s > 700 ? cityR(a.n) * cam.s : 0); if (d < bd) { bd = d; best = ['s', s]; } }
-  for (const f of state.fleets) { const fa = anim.fleets[f.id]; if (!fa) continue; const [lo, la] = fleetPos(f, fa), d = Math.hypot(X(lo) - x, Y(la) - y); if (d < bd) { bd = d; best = ['f', f]; } }
+  for (const s of state.sites) { const a = anim.sites[s.id]; if (!a) continue; const [lo, la] = sitePos(a); if (fogged(lo, la)) continue; const d = Math.hypot(X(lo) - x, Y(la) - y) - (cam.s > 700 ? cityR(a.n) * cam.s : 0); if (d < bd) { bd = d; best = ['s', s]; } }
+  for (const f of state.fleets) { const fa = anim.fleets[f.id]; if (!fa) continue; const [lo, la] = fleetPos(f, fa); if (f.owner !== PLAYER && fogged(lo, la)) continue; const d = Math.hypot(X(lo) - x, Y(la) - y); if (d < bd) { bd = d; best = ['f', f]; } }
   if (!best) { info.hidden = true; return; }
   const [t, o] = best, fac = state.factions[o.owner]?.name || o.owner;
   info.replaceChildren(el('h3', t === 's' ? o.name : (o.note || o.id)), el('p', fac, 'dim'),
@@ -311,30 +380,31 @@ function tap(x, y) {
 }
 
 // ---------- drawing ----------
-function drawRaster(img, alpha) {
+function drawRaster(R, img, alpha, smooth = false) {
   if (alpha <= .01) return;
   const s = cam.s, lonL = cam.lon - W / 2 / s, latT = cam.lat + H / 2 / s;
-  const c0 = Math.max(0, Math.floor((lonL - B.lon0) / RES)), r0 = Math.max(0, Math.floor((B.lat1 - latT) / RES));
-  const c1 = Math.min(COLS, Math.ceil((lonL + W / s - B.lon0) / RES) + 1), r1 = Math.min(ROWS, Math.ceil((B.lat1 - latT + H / s) / RES) + 1);
+  const c0 = Math.max(0, Math.floor((lonL - R.lon0) / R.res) - 1), r0 = Math.max(0, Math.floor((R.lat1 - latT) / R.res) - 1);
+  const c1 = Math.min(R.cols, Math.ceil((lonL + W / s - R.lon0) / R.res) + 1), r1 = Math.min(R.rows, Math.ceil((R.lat1 - latT + H / s) / R.res) + 1);
   if (c1 <= c0 || r1 <= r0) return;
-  ctx.globalAlpha = alpha; ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(img, c0, r0, c1 - c0, r1 - r0, X(B.lon0 + c0 * RES), Y(B.lat1 - r0 * RES), (c1 - c0) * RES * s, (r1 - r0) * RES * s);
+  ctx.globalAlpha = alpha; ctx.imageSmoothingEnabled = smooth;
+  ctx.drawImage(img, c0, r0, c1 - c0, r1 - r0, X(R.lon0 + c0 * R.res), Y(R.lat1 - r0 * R.res), (c1 - c0) * R.res * s, (r1 - r0) * R.res * s);
   ctx.globalAlpha = 1;
 }
 const onScreen = (x, y, m = 60) => x > -m && x < W + m && y > -m && y < H + m;
 
-function drawTrees(alpha) {
+function drawTrees(R, alpha) {
   if (alpha <= .01) return;
-  const s = cam.s, c0 = Math.max(0, Math.floor((cam.lon - W / 2 / s - B.lon0) / RES)), c1 = Math.min(COLS - 1, Math.ceil((cam.lon + W / 2 / s - B.lon0) / RES));
-  const r0 = Math.max(0, Math.floor((B.lat1 - cam.lat - H / 2 / s) / RES)), r1 = Math.min(ROWS - 1, Math.ceil((B.lat1 - cam.lat + H / 2 / s) / RES));
+  const s = cam.s, c0 = Math.max(0, Math.floor((cam.lon - W / 2 / s - R.lon0) / R.res)), c1 = Math.min(R.cols - 1, Math.ceil((cam.lon + W / 2 / s - R.lon0) / R.res));
+  const r0 = Math.max(0, Math.floor((R.lat1 - cam.lat - H / 2 / s) / R.res)), r1 = Math.min(R.rows - 1, Math.ceil((R.lat1 - cam.lat + H / 2 / s) / R.res));
   const near = state.sites.map(x => anim.sites[x.id]).filter(a => a && onScreen(X(a.lon), Y(a.lat), 400)), ts = clamp(.0045 * s, 3, 22);
   ctx.globalAlpha = alpha;
-  for (let q = 0; q < treeCells.length; q += 2) {
-    const i = treeCells[q], dense = treeCells[q + 1], c = i % COLS, r = i / COLS | 0; if (c < c0 || c > c1 || r < r0 || r > r1) continue;
+  for (let q = 0; q < R.trees.length; q += 2) {
+    const i = R.trees[q], dense = R.trees[q + 1] * R.density, c = i % R.cols, r = i / R.cols | 0; if (c < c0 || c > c1 || r < r0 || r > r1) continue;
     for (let k = 0; k < dense; k++) {
-      const lon = B.lon0 + (c + h2(c * 7 + k, r)) * RES, lat = B.lat1 - (r + h2(c, r * 7 + k)) * RES;
+      const lon = R.lon0 + (c + h2(c * 7 + k, r + k * 13)) * R.res, lat = R.lat1 - (r + h2(c + k * 17, r * 7 + k)) * R.res;
+      if (R === WR && inInset(lon, lat)) continue; // the detailed inset draws its own
       if (near.some(a => Math.hypot(lon - a.lon, lat - a.lat) < cityR(a.n) + .006)) continue;
-      const x = X(lon), y = Y(lat);
+      const x = X(lon), y = Y(lat); if (!onScreen(x, y, 20)) continue;
       ctx.fillStyle = '#5a3d22'; ctx.fillRect(x - ts * .08, y, ts * .16, ts * .35);
       ctx.fillStyle = k % 2 ? '#2f6a32' : '#3d7d3a'; ctx.beginPath(); ctx.arc(x, y - ts * .15, ts * .38, 0, 7); ctx.fill();
       ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.fillRect(x - ts * .2, y - ts * .4, ts * .15, ts * .15);
@@ -351,7 +421,7 @@ function emit(lon, lat, type) {
 
 function drawCity(s, a, alpha) {
   const [lon, lat] = sitePos(a), x0 = X(lon), y0 = Y(lat), sc = cam.s, R = cityR(a.n) * sc;
-  if (!onScreen(x0, y0, R + 80)) return;
+  if (!onScreen(x0, y0, R + 80) || fogged(lon, lat)) return;
   ctx.globalAlpha = alpha;
   const burning = s.status === 'burning', ruinK = s.status === 'ruined' ? clamp((now - a.ruinT0) / 3000) : 0, hs = Math.max(2, .0024 * sc);
   if (s.status === 'siege') for (let k = 0; k < 28; k++) { // siege camp ring
@@ -416,7 +486,7 @@ function drawCity(s, a, alpha) {
 function xMark(x, y, r) { ctx.strokeStyle = '#e0574a'; ctx.lineWidth = Math.max(2, r * .35); ctx.beginPath(); ctx.moveTo(x - r, y - r); ctx.lineTo(x + r, y + r); ctx.moveTo(x + r, y - r); ctx.lineTo(x - r, y + r); ctx.stroke(); }
 
 function drawPin(s, a, alpha) {
-  const [lon, lat] = sitePos(a), x = X(lon), y = Y(lat); if (!onScreen(x, y) || alpha <= .01) return;
+  const [lon, lat] = sitePos(a), x = X(lon), y = Y(lat); if (!onScreen(x, y) || alpha <= .01 || fogged(lon, lat)) return;
   ctx.globalAlpha = alpha;
   if (s.pop <= 0) { ctx.globalAlpha = 1; return; }
   const r = 2.5 + Math.log10(s.pop + 10) * 1.2, fc = state.factions[s.owner]?.color || '#999';
@@ -439,7 +509,7 @@ function drawLabels(alpha) {
   for (const s of [...state.sites].sort((a, b) => b.pop - a.pop)) {
     const a = anim.sites[s.id]; if (!a) continue;
     const [lon, lat] = sitePos(a), x = X(lon), y = Y(lat) - (near > .5 ? cityR(a.n) * cam.s + 16 : 10), w = ctx.measureText(s.name).width + 6;
-    if (!onScreen(x, y)) continue;
+    if (!onScreen(x, y) || fogged(lon, lat)) continue;
     const b = [x - w / 2, y - 12, x + w / 2, y + 3];
     if (boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) continue;
     boxes.push(b); ctx.globalAlpha = alpha;
@@ -455,7 +525,7 @@ function drawFactionLabels(alpha) {
   try { ctx.letterSpacing = size * .12 + 'px'; } catch {}
   const boxes = [];
   for (const l of factionLabels) { // biggest territory first, skip overlaps
-    const x = X(l.lon), y = Y(l.lat) + size * .35, w = ctx.measureText(l.text).width / 2 + 4; if (!onScreen(x, y)) continue;
+    const x = X(l.lon), y = Y(l.lat) + size * .35, w = ctx.measureText(l.text).width / 2 + 4; if (!onScreen(x, y) || fogged(l.lon, l.lat)) continue;
     if (boxes.some(([bx, by, bw]) => Math.abs(bx - x) < bw + w && Math.abs(by - y) < size)) continue; boxes.push([x, y, w]);
     ctx.strokeStyle = 'rgba(255,245,225,.55)'; ctx.lineWidth = 3; ctx.strokeText(l.text, x, y);
     ctx.fillStyle = 'rgba(30,20,12,.85)'; ctx.fillText(l.text, x, y);
@@ -513,7 +583,7 @@ function drawFleets() {
     const n = f.kind === 'fishing' ? Math.min(12, f.count) : 1, form = f.kind === 'fishing' ? 1 : Math.min(9, f.count);
     for (let j = 0; j < n; j++) {
       const [lon, lat, an] = fleetPos(f, fa, j / n), x0 = X(lon), y0 = Y(lat);
-      if (!onScreen(x0, y0, 150)) continue;
+      if (!onScreen(x0, y0, 150) || (f.owner !== PLAYER && fogged(lon, lat))) continue;
       for (let m = 0; m < form; m++) {
         const row = Math.ceil(m / 2), side = m % 2 ? 1 : -1, sp = len * 1.1, bx = -row * sp * .9, by = m ? side * row * sp * .5 : 0;
         const x = x0 + Math.cos(an) * bx - Math.sin(an) * by, y = y0 + Math.sin(an) * bx + Math.cos(an) * by;
@@ -571,11 +641,12 @@ function drawFx(dt) {
   pings = pings.filter(p => now - p.t0 < 2500);
 }
 
-const clouds = Array.from({ length: 9 }, (_, i) => ({ lon: B.lon0 + h2(i, 1) * 30, lat: B.lat0 + h2(i, 2) * 24, r: .8 + h2(i, 3) * 1.4 }));
+const clouds = Array.from({ length: 90 }, (_, i) => ({ lon: WB.lon0 + h2(i, 1) * 360, lat: WB.lat0 + 5 + h2(i, 2) * 130, r: .8 + h2(i, 3) * 2.5 }));
 function drawClouds(alpha, dt) {
   if (alpha <= .01) return;
   for (const c of clouds) {
-    if (!RM.matches) { c.lon += dt * .05; if (c.lon > B.lon1 + 3) c.lon = B.lon0 - 3; }
+    if (!RM.matches) { c.lon += dt * .05; if (c.lon > WB.lon1 + 3) c.lon = WB.lon0 - 3; }
+    if (!onScreen(X(c.lon), Y(c.lat), c.r * cam.s + 50) || fogged(c.lon, c.lat)) continue;
     ctx.fillStyle = `rgba(250,250,255,${alpha})`;
     for (let j = 0; j < 5; j++) { ctx.beginPath(); ctx.arc(X(c.lon + (j - 2) * c.r * .45), Y(c.lat + Math.sin(j * 2.1) * c.r * .15), c.r * cam.s * (.35 + .12 * (j % 3)), 0, 7); ctx.fill(); }
   }
@@ -590,12 +661,14 @@ function frame(t) {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.fillStyle = '#1d2a33'; ctx.fillRect(0, 0, W, H);
   const s = cam.s, farA = 1 - sstep(18, 45, s), nearA = sstep(700, 1300, s), cloudA = .5 * (1 - sstep(14, 32, s));
-  drawRaster(terrain, 1);
-  drawRaster(pol, farA * .8);
-  drawTrees(sstep(900, 1400, s));
+  drawRaster(WR, WR.canvas, 1); drawRaster(IR, IR.canvas, 1);
+  drawRaster(WR, pol, farA * .8);
+  const tA = sstep(900, 1400, s); drawTrees(IR, tA); drawTrees(WR, tA);
   drawArrows(1 - sstep(500, 1200, s));
   for (const st of state.sites) { const a = anim.sites[st.id]; if (!a) continue; if (nearA > .01) drawCity(st, a, nearA); drawPin(st, a, 1 - nearA); }
   drawFleets(); drawFx(dt);
+  if (fogAnim.length) buildFog();
+  drawRaster(WR, fog, 1, s * RES_W > 2); // smoothing only matters once a fog cell is bigger than ~2px
   drawLabels(sstep(14, 30, s)); drawFactionLabels(farA);
   drawClouds(cloudA, dt);
   requestAnimationFrame(frame);

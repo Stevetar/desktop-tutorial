@@ -7,6 +7,11 @@ for (const s of SEED.sites) if (s.pop > 0 && s.id !== 'pak') assert.ok(isLand(s.
 for (const f of SEED.fleets) assert.deepEqual(checkPath(f.path, f.mode === 'patrol'), [], `fleet ${f.id} crosses land`);
 assert.ok(checkPath([[100.5, 13.3], [104.5, 13.3]]).length, 'Gulf→Cambodia overland must warn');
 assert.ok(checkPath([[99, 4.2], [103.5, 4.5]]).length, 'cutting across the Malay peninsula must warn');
+assert.ok(isLand(2.35, 48.86) && isLand(-99.1, 19.4) && !isLand(-30, 30) && !isLand(51, 42), 'world coastlines: Paris/Mexico land, Atlantic/Caspian water');
+for (const s of SEED.sites) assert.ok(SEED.factions[s.owner], `site ${s.id} owner ${s.owner} has a faction`);
+// fog: seed reveals the story region only
+const fogged = (st, lon, lat) => !st.explored.some(([x, y, r]) => Math.hypot(x - lon, y - lat) < r);
+assert.ok(!fogged(SEED, 100.45, 13.55) && fogged(SEED, 2.35, 48.86) && fogged(SEED, 139.7, 35.7), 'fort explored, Paris/Edo fogged');
 
 const log = `กัปตันสั่งยิง...
 \`\`\`worldpatch
@@ -42,4 +47,8 @@ assert.equal(s.meta.episode, 99); assert.equal(SEED.meta.episode, 98, 'seed not 
 assert.ok(applyPatch(s, patches[0]).skipped, 'same ep twice is skipped');
 assert.equal(replay(SEED, [patches[0], patches[0]]).state.events.length, SEED.events.length + 1);
 assert.ok(applyPatch(SEED, { ops: [] }).skipped);
+const f = applyPatch(SEED, { ep: 99, ops: [{ op: 'reveal', at: 'edo', r: 4 }, { op: 'event', text: 'พบเรือฝรั่งเศส', at: 'pondicherry', kind: 'diplo' },
+  { op: 'addFleet', fleet: { id: 'scout', owner: 'fort', kind: 'destroyer', mode: 'transit', path: [[97.9, 5.2], [92, 5.8], [81.9, 6.2]] } }] }).state;
+assert.ok(!fogged(f, 139.7, 35.7) && !fogged(f, 79.83, 11.93) && !fogged(f, 88, 6), 'reveal op, event contact and player fleet path lift the fog');
+assert.ok(fogged(f, 2.35, 48.86), 'Paris still fogged');
 console.log('ok');
