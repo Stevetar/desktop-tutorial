@@ -263,4 +263,12 @@ console.log(`war soak: ${a.s.wars.length} wars open, battle-days ${a.seen.battle
   assert.match(applyOrders(g, geo, '```orders\n[{"type":"declare","target":"ava"}]\n```')[0].reason, /สงบศึก/); const o = opinion(g, 'nakhon', 'fort');
   assert.ok(applyOrders(g, geo, '```orders\n[{"type":"declare","target":"ava","confirm":true}]\n```')[0].ok); assert.ok(opinion(g, 'nakhon', 'fort') <= o - 30, 'breaking a truce costs trust everywhere');
   assert.deepEqual(invariants(g, geo), []); }
+// supply and materials: an army abroad wastes away and costs double; building without the material costs the import price
+{ const g = newGame(geo, SEED.factions, { player: 'fort' }); Object.values(g.countries).forEach(c => c.auto = false); const fo = g.countries.fort; fo.treasury = 1e4;
+  const a = g.armies.find(x => x.owner === 'fort'), home = armyMen(a), port = g.provinces.findIndex((p, i) => p.controller === 'fort' && geo.seats[i].coast);
+  for (let d = 0; d < RULES.monthDays; d++) step(g, geo); assert.equal(armyMen(a), home, 'no attrition at home');
+  a.prov = g.provinces.findIndex(p => p.controller === 'ava'); a.path = null; const t0 = fo.treasury; for (let d = 0; d < RULES.monthDays; d++) step(g, geo);
+  assert.ok(armyMen(a) < home && armyMen(a) >= home * (1 - RULES.attrition * 2) - 1, `abroad the army wastes away (${home} → ${armyMen(a)})`);
+  fo.goods = ['rice']; const dearShips = command(g, geo, { type: 'ships', by: 'fort', prov: port, n: 10 }).cost; fo.goods = ['rice', 'teak']; const ships = command(g, geo, { type: 'ships', by: 'fort', prov: port, n: 10 }).cost;
+  assert.deepEqual([ships, dearShips], [10 * RULES.shipCost, 10 * RULES.shipCost * RULES.importCost], 'no teak, dearer ships'); assert.deepEqual(invariants(g, geo), []); }
 console.log('ok');

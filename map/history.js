@@ -485,7 +485,7 @@ const MODERN = [ // พ.ศ. 2325 → ปัจจุบัน
   { id: 'mandela', at: D(1994, 5, 10), until: D(1995, 5, 1), run(st) { if (!free(st, 'southafrica')) return false; Object.assign(st.countries.southafrica, { name: 'แอฟริกาใต้', ruler: 'เนลสัน แมนเดลา', born: 1918 }); return 'สิ้นสุดนโยบายแบ่งแยกสีผิว เนลสัน แมนเดลาเป็นประธานาธิบดีผิวดำคนแรกของแอฟริกาใต้'; } },
   { id: 'today', at: D(2026, 1, 1), until: D(2027, 1, 1), run() { return 'มาถึงปัจจุบันแล้ว ต่อจากนี้ไม่มีพงศาวดารให้เดินตาม โลกเดินตามการกระทำของท่านล้วนๆ'; } },
   { id: 'tech-floor', at: D(1690, 1, 1), until: D(2040, 1, 1), every: 365, run(st) { // ทั่วโลกไต่เทคตามปี: ตะวันตกนำ เอเชียตามหลัง (ญี่ปุ่นทันหลังเมจิ)
-    const y = 1764 + (st.day + REL) / 365; for (const [id, co] of Object.entries(st.countries)) if (id !== st.player) co.tech.land = Math.max(co.tech.land, techAt(WEST.has(id) || id === 'japan' && y > 1890 ? y : y - (y < 1900 ? 60 : y < 1970 ? 30 : 15)));
+    const y = 1764 + (st.day + REL) / 365; for (const [id, co] of Object.entries(st.countries)) co.tech.land = Math.max(co.tech.land, techAt(WEST.has(id) || id === 'japan' && y > 1890 ? y : y - (y < 1900 ? 60 : y < 1970 ? 30 : 15)));
     return null;
   } },
 ];
@@ -493,6 +493,8 @@ EVENTS.push(...MODERN); EVENTS_1657.push(...BRIDGE, { ...EVENTS[0], id: 'setup-1
 
 export function chronicle(st, geo) {
   const done = st.done ??= [], ev = [];
+  // the player's Ayutthaya of 2200 is not scripted, so its kings die by the dice: the heirs are still the chronicle's (ponytail: one list, set once, also for older saves)
+  if (st.year0 === 1657 && st.player === 'ayutthaya' && st.countries.ayutthaya && !st.countries.ayutthaya.heirs) st.countries.ayutthaya.heirs = [['สมเด็จพระเพทราชา', 1632], ['สมเด็จพระเจ้าเสือ', 1661], ['สมเด็จพระเจ้าอยู่หัวท้ายสระ', 1678], ['สมเด็จพระเจ้าอยู่หัวบรมโกศ', 1680], ['สมเด็จพระเจ้าอุทุมพร', 1722], ['สมเด็จพระเจ้าเอกทัศ', 1718]].map(([name, born]) => ({ name, born }));
   for (const w of [...st.wars]) if (w[4] && st.day >= w[3] && !w.includes(st.player)) { // scripted campaigns close on their date
     const nm = [w[0], w[1]].map(x => st.countries[x].name), annex = w[4] === 'annex' && command(st, geo, { type: 'peace', by: w[0], target: w[1], annex: true }).ok; // names first: a realm that loses its last town is removed
     const side = x => [x, ...allies(st, x)], a = side(w[0]), b = side(w[1]);

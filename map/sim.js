@@ -120,8 +120,14 @@ export const RULES = { truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays:
   // navy: a crossing past a bigger enemy fleet loses up to seaLoss of the army; warring fleets in reach fight monthly, the loser is blockaded (tax × blockadeTax)
   seaLoss: .3, fleetClash: .05, blockadeTax: .7,
   goodTrade: 4, goodFood: .25, ironDiscount: .3,
+  // supply: an army outside our and our friends' land costs double upkeep and loses attrition a month (twice that when no land of ours is next door, half when we hold a food good)
+  // building without the material (BUILD_NEEDS) means importing it: cost × importCost. autoDays: how far the player's automation marches on its own
+  attrition: .02, importCost: 1.5, autoDays: 30,
   // AI (monthly): war chance when at peace, peace after warMinDays, recruit when it can afford it; world events per realm per month
   warChance: .03, warMinDays: 180, offerDays: 60, vassalTax: .1, generalCost: 20, aiRecruit: 3000, harvest: .02, plague: .01 };
+// what a build takes: a good's id, or a kind of good ('food', 'trade'); a realm without it pays RULES.importCost
+export const BUILD_NEEDS = { ships: 'teak', fort: 'iron', barracks: 'iron', farm: 'food', market: 'trade' };
+const dear = (co, what) => { const g = BUILD_NEEDS[what]; return !co.goods || co.goods.some(x => x === g || GOODS[x][2] === g) ? 1 : RULES.importCost; }; // goods unknown before the first month: no surcharge
 // buildings live in a settlement; level 1-3; effects are per level
 export const BUILDINGS = {
   farm: { name: 'ไร่นา', cost: 15, days: 60, cap: 5000, growth: 1 },
@@ -358,7 +364,7 @@ export function command(st, geo, c) {
       const co = st.countries[c.by], n = Math.round(c.n);
       if (!co || !geo.seats[c.prov] || !(n >= 1)) return no('คำสั่งต่อเรือไม่ครบ');
       if (st.provinces[c.prov].controller !== c.by || !geo.seats[c.prov].coast) return no('ต่อเรือได้เฉพาะเมืองท่าที่เราควบคุม');
-      const cost = n * RULES.shipCost; if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost})`);
+      const cost = Math.ceil(n * RULES.shipCost * dear(co, 'ships')); if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost})`);
       co.treasury -= cost; st.queue.push({ kind: 'ships', by: c.by, n, start: st.day, due: st.day + RULES.shipDays }); return { ok: true, days: RULES.shipDays, cost };
     }
     case 'project': { // { by, id, name, tech, needs?: [unit or building ids] } research a new unit type
@@ -380,7 +386,7 @@ export function command(st, geo, c) {
       if (st.provinces[s.prov].controller !== c.by) return no('สร้างได้เฉพาะในเมืองที่เราควบคุม');
       if ((s.b[c.building] || 0) >= RULES.maxLevel) return no('สร้างถึงระดับสูงสุดแล้ว');
       if (st.queue.some(q => q.kind === 'build' && q.settlement === s.id)) return no('เมืองนี้กำลังก่อสร้างอยู่');
-      const cost = B.cost * ((s.b[c.building] || 0) + 1); if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost})`);
+      const cost = Math.ceil(B.cost * ((s.b[c.building] || 0) + 1) * dear(co, c.building)); if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost})`);
       co.treasury -= cost; st.queue.push({ kind: 'build', by: c.by, settlement: s.id, building: c.building, start: st.day, due: st.day + B.days });
       return { ok: true, days: B.days, cost };
     }
@@ -424,7 +430,10 @@ export function step(st, geo) {
   const fought = battles(st, geo, ev); sieges(st, ev, fought);
   for (const a of st.armies) if (!fought.has(a.id)) a.morale = Math.min(1, a.morale + RULES.moraleRegen);
   if (st.day % RULES.monthDays === 0) { // monthly economy
-    const men = {}; for (const a of st.armies) men[a.owner] = (men[a.owner] || 0) + armyMen(a);
+    const men = {}, home = (id, i) => { const c = st.provinces[i].controller; return c === id || allies(st, id).includes(c); };
+    for (const a of st.armies) { const away = a.goal == null && !home(a.owner, a.prov); // ponytail: scripted campaigns carry their own supply
+      if (away) { const cut = !geo.adj[a.prov].some(([j]) => home(a.owner, j)), f = 1 - RULES.attrition * (cut ? 2 : 1) * (st.countries[a.owner].goods?.some(g => GOODS[g][2] === 'food') ? .5 : 1); for (const u in a.units) a.units[u] = Math.max(1, Math.round(a.units[u] * f)); }
+      men[a.owner] = (men[a.owner] || 0) + armyMen(a) * (away ? 2 : 1); }
     for (const p of st.provinces) p.pop = Math.round(p.pop * (1 + RULES.popGrowth));
     for (let i = st.settlements.length - 1; i >= 0; i--) { // towns grow toward their cap (farms, markets raise it), shrink when the realm is broke, die out under 50
       const s = st.settlements[i], o = st.provinces[s.prov].controller, broke = o && st.countries[o].treasury <= 0;
@@ -542,6 +551,9 @@ function ai(st, geo, ev) {
       const unit = ['armor', 'infantry', 'rifles', 'musket', 'levy'].find(u => UNIT_TYPES[u].tech <= co.tech.land && !lacks(co, UNIT_TYPES[u].tech).length), men = Math.min(RULES.aiRecruit, Math.floor(co.manpower / 2), Math.floor(co.treasury / 2 / UNIT_TYPES[unit].cost * 1000));
       const open = held.filter(i => !st.provinces[i].siege); if (open.length) command(st, geo, { type: 'recruit', by: id, prov: open.includes(co.capital) ? co.capital : open[0], unit, men });
     }
+    co.fleet = Math.max(co.fleet || 0, co.ships); // the biggest fleet it ever had is what it rebuilds to, 20 hulls at a time
+    const lost = co.fleet - co.ships - st.queue.reduce((n, q) => n + (q.kind === 'ships' && q.by === id ? q.n : 0), 0), port = held.find(i => geo.seats[i].coast && !st.provinces[i].siege);
+    if (lost > 0 && port != null && co.treasury > 100) command(st, geo, { type: 'ships', by: id, prov: port, n: Math.min(20, lost) });
     march(st, geo, id);
   }
 }
@@ -565,6 +577,7 @@ function march(st, geo, id) {
     if (!a.path && incoming.has(a.prov)) continue; // hold and meet them here; two armies chasing each other just swap provinces. ponytail: armies crossing mid-road don't fight
     if (a.path && (id === st.player || !invaded.length || invaded.includes(a.path.at(-1)))) continue;
     const ok = i => canPass(st, id, i), p = (invaded.length && route(geo, a.prov, i => invaded.includes(i), false, ok)) || route(geo, a.prov, i => foeAt.has(i) || fs.includes(st.provinces[i].controller), false, ok);
+    if (id === st.player && p && pathDays(geo, a.prov, p.slice(1)) > RULES.autoDays) continue; // the player's automation stays near home; a far campaign is the player's own order
     if (p && p.length > 1 && p.at(-1) !== a.path?.at(-1)) command(st, geo, { type: 'move', army: a.id, to: p.at(-1), by: id });
   }
 }
@@ -577,6 +590,8 @@ function rulers(st, ev) {
     const old = co.ruler, h = co.heirs?.shift() || { name: 'รัชทายาทของ' + old, born: Math.round(year) - 20 };
     co.ruler = h.name; co.born = h.born; ev.push({ t: 'succession', by: id, old, ruler: h.name });
   }
+  for (const a of st.armies) { const g = a.general; if (!g || a.goal != null) continue; g.since ??= st.day; // generals serve ~15-30 years, then retire or die
+    if (rnd(st) < .0008 * 1.15 ** Math.max(0, (st.day - g.since) / 365 - 10)) { delete a.general; ev.push({ t: 'retired', by: a.owner, army: a.id, general: g.name }); } }
 }
 // world events, a monthly roll per realm: a good harvest fills the treasury, plague hits one town
 function events(st, ev) {
@@ -587,7 +602,7 @@ function events(st, ev) {
 }
 
 // ---------- history: notable events and the player's orders, newest last, capped ----------
-const LOGGED = new Set(['naval', 'offer', 'succession', 'history', 'war', 'peace', 'occupied', 'shattered', 'destroyed', 'founded', 'built', 'project', 'ships', 'event', 'bankrupt', 'abandoned']);
+const LOGGED = new Set(['retired', 'naval', 'offer', 'succession', 'history', 'war', 'peace', 'occupied', 'shattered', 'destroyed', 'founded', 'built', 'project', 'ships', 'event', 'bankrupt', 'abandoned']);
 export const record = (st, list) => { if (!list.length) return; st.log.push(...list.map(e => ({ day: st.day, ...e }))); if (st.log.length > RULES.logMax) st.log.splice(0, st.log.length - RULES.logMax); };
 
 // a realm leaves the world (scripted collapse): everything that points at it goes; its land and armies must already be handed on
@@ -630,6 +645,8 @@ export function orderGuide(st, geo) {
     'การทูต (อีกฝ่ายอาจปฏิเสธ ระบบจะบอกเหตุผล): {"type":"alliance","target":"ฝ่าย"} · {"type":"vassal","target":"ฝ่าย"} (ให้เขาเป็นประเทศราชเรา) · {"type":"submit","target":"ฝ่าย"} (เรายอมเป็นประเทศราช) · {"type":"break","target":"ฝ่าย"} (ยกเลิกพันธมิตร/สิทธิ์ผ่านแดน) · {"type":"access","target":"ฝ่าย"} (ขอทางผ่านแดนเขา) · {"type":"access","target":"ฝ่าย","give":true} (ให้เขาผ่านแดนเรา) · {"type":"gift","target":"ฝ่าย","gold":N} · {"type":"general","army":ID,"name":"ชื่อแม่ทัพ"}',
     `วัน ${st.day} · กำลังทัพเรา ${Math.round(might(st, me))} · เงิน ${Math.floor(co.treasury)} · กำลังพล ${co.manpower} · เรือ ${co.ships} · เทค ${co.tech.land} · สงคราม: ${st.wars.filter(w => w.includes(me)).map(w => w[0] === me ? w[1] : w[0]).map(f => `${f} (เรือ ${st.countries[f].ships} · เรายึดเขา ${st.provinces.filter(p => p.owner === f && p.controller === me).length} เขายึดเรา ${st.provinces.filter(p => p.owner === me && p.controller === f).length} จังหวัด)`).join(', ') || '-'}${co.blockade > st.day ? ' · ⚓ ถูกปิดอ่าว ภาษีลด' : ''}`,
     'ทัพเรือ: ข้ามทะเลขณะศัตรูมีเรือมากกว่าและมีท่าในระยะ จะถูกสกัดจมทหารได้ถึง 30% · กองเรือของคู่สงครามที่อยู่ในระยะรบกันทุกเดือน ฝ่ายแพ้ถูกปิดอ่าว (ต่อเรือเพิ่มด้วย ships)',
+    `เสบียง: ทัพที่อยู่นอกแดนเราและแดนพันธมิตร ค่าบำรุง 2 เท่า และล้มตายเดือนละ ${RULES.attrition * 100}% (2 เท่าถ้าไม่มีแดนเราติดกัน · ครึ่งเดียวถ้าเรามีแหล่งอาหาร) · ระบบอัตโนมัติจะไม่ยกทัพไปไกลเกิน ${RULES.autoDays} วันเดิน ศึกไกลต้องสั่ง move เอง`,
+    'วัสดุก่อสร้าง (ไม่มีในแดน = ต้องนำเข้า ราคา ×' + RULES.importCost + '): ' + Object.entries(BUILD_NEEDS).map(([k, g]) => `${BUILDINGS[k]?.name || 'เรือ'} ใช้${GOODS[g]?.[0] || (g === 'food' ? 'แหล่งอาหาร' : 'สินค้าการค้า')}${dear(co, k) > 1 ? ' ✗' : ' ✓'}`).join(' · '),
     'กองทัพ: ' + st.armies.filter(a => a.owner === me).map(a => `${a.id}@${name(a.prov)} ${armyMen(a)} นาย`).join(' · '),
     'แหล่งใต้ดินที่เทคเราเห็นแล้วแต่ยังไม่ได้คุม (ใกล้สุด): ' + (geo.seats.map((x, i) => i).filter(i => seesDeep(co, geo.seats[i].deep) && st.provinces[i].controller !== me).sort((i, j) => dist(geo.seats[i], geo.seats[co.capital]) - dist(geo.seats[j], geo.seats[co.capital])).slice(0, 6).map(i => `${GOODS[geo.seats[i].deep][0]}@${i} ${name(i)} (${st.provinces[i].controller || 'ว่าง'})`).join(' · ') || '-'),
     'ทรัพยากรที่เราคุม: ' + ((co.goods || []).map(g => `${GOODS[g][0]} (${goodEffect(g)})`).join(', ') || '-') + ' · แย่งเมืองที่มีทรัพยากรที่เราไม่มีได้ ช้าง/ม้าเพิ่มกำลังทัพ เหล็กทำให้ทหารปืนถูกลง',

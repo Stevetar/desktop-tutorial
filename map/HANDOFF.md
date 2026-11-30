@@ -165,3 +165,9 @@ Branch: `ccr-d6153f1d-if0nqc` · ทดสอบ: `cd map && npm test` (ต้�
 - `{type:'access', target, give?}`; `break` also ends access; declaring war ends it.
 - Every peace adds `st.truces` `[a, b, untilDay]` (RULES.truceDays = 5 years). AI never declares in a truce; the player must `confirm`, and every realm's opinion of them drops 30.
 - `{type:'peace', provs:[...]}` keeps only those occupied towns; the AI accepts up to the net count we hold (warScore).
+
+## Supply, materials, automation limits
+- Supply (monthly): an army outside its own/allies' land pays double upkeep and loses RULES.attrition (×2 when cut off from our land, ×½ with a food good). Scripted armies (`a.goal`) are exempt.
+- BUILD_NEEDS: ships→teak, fort/barracks→iron, farm→any food, market→any trade good; without it cost × RULES.importCost.
+- Player automation marches at most RULES.autoDays from where the army stands; every realm rebuilds ships toward `co.fleet` (its biggest fleet so far).
+- The yearly tech floor now includes the player. Generals retire/die (`retired` event). Player-Ayutthaya (1657) gets the chronicle's heirs.
