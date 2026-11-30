@@ -421,7 +421,7 @@ function ai(st, geo, ev) {
           if (st.day - w[2] >= 60 && !offerFrom(st, id, f) && rnd(st) < (losing ? .4 : .05)) { (st.offers ??= []).push({ by: id, to: f, day: st.day }); ev.push({ t: 'offer', by: id, target: f }); }
           continue;
         }
-        const w = st.wars.find(w => w.includes(id) && w.includes(f)); if (st.day - w[2] < RULES.warMinDays || w[3] > st.day) continue; // w[3]: a scripted war the AI won't end before that day
+        const w = st.wars.find(w => w.includes(id) && w.includes(f)); if (st.day - w[2] < RULES.warMinDays || w[3] > st.day || w[4]) continue; // w[3]: a scripted war the AI won't end before that day; w[4]: the script ends it
         if (rnd(st) < .3 && command(st, geo, { type: 'peace', by: id, target: f, annex: true }).ok) ev.push({ t: 'peace', by: id, target: f, annex: true });
         else if (rnd(st) < .05 && command(st, geo, { type: 'peace', by: id, target: f }).ok) ev.push({ t: 'peace', by: id, target: f });
       }

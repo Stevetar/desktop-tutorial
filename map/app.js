@@ -1,5 +1,5 @@
 import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER as P0, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, marchPos, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
-import { eraWorld, ERA } from './era.js';
+import { eraWorld, ERAS } from './era.js';
 import { chronicle } from './history.js';
 import { landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB } from './sim.js';
 let PLAYER = P0; // the sim mode plays whichever realm the save chose
@@ -214,10 +214,13 @@ function saveSim(remote = true) {
   simSaved = sim.day; const json = JSON.stringify(sim); try { localStorage.setItem(SKEY, json); } catch {}
   if (remote && db) db.doc('sim/main').set({ json, day: sim.day, t: Date.now() }).then(() => setSync('ok'), e => setSync(e?.code === 'invalid_argument' ? 'ro' : 'err'));
 }
-function newWorld() { return newGame(geo, WORLD_FACTIONS, { seed: Math.floor(Math.random() * 1e9), player: null }); }
+function newWorld(era = sim?.era || NEW_ERA, seed = Math.floor(Math.random() * 1e9)) { return Object.assign(newGame(geo, worldOf(era).factions, { seed, player: null }), { era, year0: era }); }
 // setup: the player writes who they are in their own words; the host conjures it once, at creation (no god mode afterwards)
 let picking = null;
-function simSetup() { $('newRealm').hidden = false; $('toasts').replaceChildren(); }
+function simSetup() { $('newRealm').hidden = false; $('toasts').replaceChildren(); eraText(); }
+// the era select starts the empty world over in another year (only while no realm is created yet)
+const eraText = () => { const E = eraOf(); $('nrEra').value = E.year; $('nrWhen').textContent = E.label; $('nrStory').placeholder = $('nrStory').placeholder.replace(/หรือ: .*$/, E.example); };
+$('nrEra').onchange = () => { if (sim.player) return; geo = makeGeo([], +$('nrEra').value); polProv = seenR = null; polSig = ''; sim = newWorld(+$('nrEra').value); saveSim(); commitSim(false); eraText(); };
 const clampN = (v, lo, hi, d) => Number.isFinite(+v) ? Math.min(hi, Math.max(lo, Math.round(+v))) : d;
 const realmList = () => Object.entries(sim.countries).filter(([id]) => sim.provinces.some(p => p.owner === id)).map(([id, c]) => `${id}: ${c.name} @ ${geo.seats[c.capital]?.name || ''} (${geo.seats[c.capital]?.lon.toFixed(1)},${geo.seats[c.capital]?.lat.toFixed(1)})`).join('\n');
 $('nrGo').onclick = async () => {
@@ -225,13 +228,13 @@ $('nrGo').onclick = async () => {
   if (!sample) return toast(['ต้องเปิดในหน้า artifact บน claude.ai']);
   const b = $('nrGo'); b.disabled = true; b.textContent = '✨ โฮสต์กำลังเสก…'; $('nrInfo').textContent = '';
   try {
-    const spec = await sample.json(`คุณคือผู้สร้างโลกของเกมวางแผนประวัติศาสตร์ เริ่ม 1 ม.ค. พ.ศ. 2307 (ค.ศ. 1764) ก่อนสงครามคราวเสียกรุงศรีอยุธยาครั้งที่ 2
+    const spec = await sample.json(`คุณคือผู้สร้างโลกของเกมวางแผนประวัติศาสตร์ เริ่ม ${eraOf().short}
 ผู้เล่นเขียนเรื่องราวตัวละครและอาณาจักรของตัวเองด้านล่าง ให้สร้างตามที่เขาต้องการให้มากที่สุด (นี่คือการเสกตอนเริ่มเกมครั้งเดียว ทำตามคำขอได้อิสระ) แล้วตอบเป็น JSON object เท่านั้น:
 {"ruler":"ชื่อผู้ปกครอง","age":อายุผู้ปกครอง,"name":"ชื่ออาณาจักร/ฝ่าย","color":"#rrggbb","takeover":"id ของฝ่ายที่มีอยู่ ถ้าผู้เล่นอยากเป็นฝ่ายนั้น ไม่งั้น null",
 "lon":เลข,"lat":เลข (ที่ตั้งเมืองหลวง บนบก ถ้าเรื่องไม่ระบุที่ให้ null),"pop":ประชากรเมืองหลวง,"treasury":เงิน,"manpower":กำลังพลสำรอง,"ships":จำนวนเรือ (ลำละ 100 คน),
 "tech":ระดับเทคทหาร 2-10 (2 = ทหารเกณฑ์ดาบหอก, 3 = ปืนคาบศิลา),"units":[{"name":"ชื่อหน่วย","tech":2-10,"men":จำนวน}],"buildings":{"farm":0-3,"market":0-3,"barracks":0-3,"fort":0-3},
 "story":"สรุปเรื่องตัวละครและสิ่งที่มี 2-5 ประโยค สำหรับให้โฮสต์จำ"}
-ค่าที่ไม่ได้ขอให้ใช้ค่าพอดีกับยุค (เช่น เงิน 100-300, ทหาร 2000-5000) อ้างอิงขนาด: อยุธยามีทหารราว 50000 เงินหน่วยละ 1 ≈ รายได้ประชากร 500 คนต่อเดือน
+ค่าที่ไม่ได้ขอให้ใช้ค่าพอดีกับยุค (เช่น เงิน 100-300, ทหาร 2000-5000) อ้างอิงขนาด: ${eraOf().size} เงินหน่วยละ 1 ≈ รายได้ประชากร 500 คนต่อเดือน
 ฝ่ายที่มีอยู่ตอนนี้ (id: ชื่อ @ เมืองหลวง (lon,lat)):
 ${realmList()}
 
@@ -265,12 +268,12 @@ function found(lon, lat) {
     if (s0 && d < MIN) { const k = MIN / (d || 1), nl = s0.lon + (d ? lon - s0.lon : .7) * k, nt = s0.lat + (d ? lat - s0.lat : -.7) * k; if (geo.provAt(nl, nt) >= 0) { lon = nl; lat = nt; } }
     // the capital becomes a new town and province of its own; neighbours keep their cities (the world is still at day 0, so it is rebuilt around it)
     const site = { id: 'me', name, lon: +(+lon).toFixed(3), lat: +(+lat).toFixed(3), owner: 'neutral', pop: clampN(spec.pop, 200, 1e6, 2000), walls: 0, reach: 1 };
-    geo = makeGeo([site]); polProv = seenR = null; polSig = '';
-    sim = newGame(geo, WORLD_FACTIONS, { seed: sim.rng, player: null }); sim.extraSites = [site];
+    geo = makeGeo([site], sim.era); polProv = seenR = null; polSig = '';
+    sim = newWorld(sim.era, sim.rng); sim.extraSites = [site];
     const color = /^#[0-9a-f]{6}$/i.test(spec.color) ? spec.color : '#c23b3b'; addRealm(sim, geo, { id: 'me', name, color, prov: geo.index.me, men: 1 }); id = 'me'; sim.armies = sim.armies.filter(a => a.owner !== 'me');
   }
   const co = sim.countries[id], capP = co.capital, town = sim.settlements.find(t => t.prov === capP);
-  co.ruler = String(spec.ruler || 'ผู้ปกครอง').slice(0, 40); co.born = ERA.year - clampN(spec.age, 12, 90, 30); delete co.scripted; delete co.passive; co.story = String(spec.story || story).slice(0, 1500);
+  co.ruler = String(spec.ruler || 'ผู้ปกครอง').slice(0, 40); co.born = eraOf().year - clampN(spec.age, 12, 90, 30); delete co.scripted; delete co.passive; co.story = String(spec.story || story).slice(0, 1500);
   co.treasury = clampN(spec.treasury, 0, 1e5, co.treasury); co.manpower = clampN(spec.manpower, 0, 1e6, co.manpower); co.ships = clampN(spec.ships, 0, 5000, co.ships);
   co.tech.land = clampN(spec.tech, 2, 10, co.tech.land);
   if (town) { town.pop = clampN(spec.pop, 200, 1e6, town.pop); for (const [k, l] of Object.entries(spec.buildings || {})) if (SB[k]) { const v = clampN(l, 0, 3, 0); if (v) town.b[k] = v; else delete town.b[k]; } sim.provinces[capP].fort = town.b.fort || 0; }
@@ -289,9 +292,9 @@ function found(lon, lat) {
 }
 function simBrief() {
   const recent = state.events.slice(-15).map(e => `- ${e.ep}: ${e.text}`).join('\n') || '(ยังไม่มี)';
-  return `คุณคือโฮสต์ของเกมวางแผนประวัติศาสตร์ เริ่ม พ.ศ. 2307 (ค.ศ. 1764) ก่อนสงครามคราวเสียกรุงครั้งที่ 2 วันนี้ ${dTH(sim.day)} แบบ Europa Universalis ผสม WorldBox ผู้เล่นคือ ${sim.countries[sim.player]?.ruler || 'ผู้ปกครอง'} ผู้ปกครองฝ่าย "${cname(sim.player)}" (id ${sim.player}) · เรื่องตัวละคร: ${sim.countries[sim.player]?.story || '-'}
+  return `คุณคือโฮสต์ของเกมวางแผนประวัติศาสตร์ เริ่ม ${eraOf().short} วันนี้ ${dTH(sim.day)} แบบ Europa Universalis ผสม WorldBox ผู้เล่นคือ ${sim.countries[sim.player]?.ruler || 'ผู้ปกครอง'} ผู้ปกครองฝ่าย "${cname(sim.player)}" (id ${sim.player}) · เรื่องตัวละคร: ${sim.countries[sim.player]?.story || '-'}
 โลกเดินเองตามกฎของแผนที่ (เศรษฐกิจ การรบลูกเต๋า ล้อมเมือง AI ทุกฝ่าย) คุณเปลี่ยนโลกเองไม่ได้ ไม่มีโหมดพระเจ้า สิ่งที่ผู้เล่นสั่งให้แปลงเป็นคำสั่งของฝ่ายผู้เล่นในบล็อก \`\`\`orders (JSON array) ระบบจะตรวจและรันให้ อาจถูกปฏิเสธได้ (เงินไม่พอ เทคไม่ถึง ไม่มีทาง ฯลฯ) ผลจะแจ้งในตาถัดไปเป็น [ระบบแผนที่: …]
-ประวัติศาสตร์เดินตามจริงเอง (พม่าตีหลวงพระบาง 2308, ยกมาล้อมกรุง 2308-2310, กรุงแตก 7 เม.ย. 2310 แตกเป็นชุมนุม, พระยาตากกู้กรุง) เว้นแต่การกระทำของผู้เล่นเปลี่ยนเงื่อนไข อย่าเฉลยล่วงหน้า แต่เล่าข่าวลือ/ลางร้ายได้
+${eraOf().hist} เว้นแต่การกระทำของผู้เล่นเปลี่ยนเงื่อนไข อย่าเฉลยล่วงหน้า แต่เล่าข่าวลือ/ลางร้ายได้
 การทูต: ฝ่ายอื่นอาจปฏิเสธ (ระบบบอกเหตุผล) ถ้าประกาศสงครามแล้วระบบตอบ ⚖ เทียบกำลัง ให้บอกผู้เล่นตรงๆ ว่าเสียเปรียบแค่ไหน แล้วถามว่าจะยืนยันไหม ห้ามใส่ confirm เองถ้าผู้เล่นยังไม่ยืนยัน
 ถ้าผู้เล่นขอสิ่งที่ยุคนี้ทำไม่ได้ (เช่นรถถัง) ให้เสนอเป็นโครงการ project ที่ไต่เทคทีละขั้น อย่าเล่าว่าได้มาทันที
 ตอบภาษาไทย 60-150 คำ แบบรายงานของขุนนาง: รับคำสั่งอะไร ใช้เวลา/เงินเท่าไร ความเสี่ยง แล้วต่อท้ายด้วย
@@ -348,20 +351,20 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(patches)); l
 let state = replay(SEED, patches).state;
 // ---------- world simulation (sim.js) is the default; the old patch story stays reachable from the menu ----------
 const SIM = (localStorage.getItem('ironfort.mode') || 'sim') === 'sim', SKEY = 'ironfort.sim.v3';
-// a new world starts in 1764, before the Burmese-Siamese war (era.js); the old story's realm and places are not in it
-const { sites: WORLD_SITES, factions: WORLD_FACTIONS } = eraWorld(SEED);
-// sim dates count from 1 Jan 1764; dateTH counts from 1771
+// a new world starts in an era of era.js (1657 Narai by default, or 1764 before the Burmese-Siamese war); saves without sim.era are 1764
+const NEW_ERA = 1657, WORLDS = {}, worldOf = y => WORLDS[y] ??= eraWorld(SEED, y), eraOf = () => ERAS[sim?.era || 1764];
+// sim dates count from 1 Jan of the era's year; dateTH counts from 1771
 // the map's provinces: the era's towns plus the capitals players founded (sim.extraSites), so a new realm gets its own province
 let LANDR = null;
-const makeGeo = (extra = []) => buildGeo([...WORLD_SITES, ...extra], LANDR ??= landRaster(LAND));
-const dTH = d => dateTH(SIM ? d - ERA.shift : d);
+const makeGeo = (extra = [], era = 1764) => buildGeo([...worldOf(era).sites, ...extra], LANDR ??= landRaster(LAND));
+const dTH = d => dateTH(SIM ? d - eraOf().shift : d);
 const CHAT = SIM ? 'simchat' : 'chat', MEMDOC = SIM ? 'sim/memory' : 'memory/main';
 let geo = null, sim = null, simSaved = 0;
 if (SIM) {
   try { sim = JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch { sim = null; }
-  geo = makeGeo(sim?.extraSites);
+  geo = makeGeo(sim?.extraSites, sim?.era);
   // a fresh world waits for the player to create a realm (sim.player null = setup); saves on another map layout are dropped
-  if (sim?.provinces?.length !== geo.seats.length) { geo = makeGeo(); sim = newWorld(); }
+  if (sim?.provinces?.length !== geo.seats.length) { geo = makeGeo([], NEW_ERA); sim = newWorld(NEW_ERA); }
   if (sim.player) { PLAYER = sim.player; chronicle(sim, geo); } // older saves pick up the era's rulers and pacts
   state = simView();
 }
@@ -1230,7 +1233,7 @@ if (SIM) {
   $('bNewWorld').onclick = () => {
     const b = $('bNewWorld'); if (!armW) { b.textContent = 'แตะอีกครั้งเพื่อเริ่มโลกใหม่'; armW = setTimeout(() => { armW = 0; b.textContent = '🔄 เริ่มโลกใหม่'; }, 3000); return; }
     clearTimeout(armW); armW = 0; b.textContent = '🔄 เริ่มโลกใหม่'; setRunning(false);
-    sim = newWorld(); PLAYER = P0; saveSim(); resetTo(simView(), false); $('menu').hidden = true; simSetup(); worldView();
+    geo = makeGeo([], NEW_ERA); polProv = seenR = null; polSig = ''; sim = newWorld(NEW_ERA); PLAYER = P0; saveSim(); resetTo(simView(), false); $('menu').hidden = true; simSetup(); worldView();
   };
 } else $('bNewWorld').hidden = true;
 $('bMode').onclick = () => { try { localStorage.setItem('ironfort.mode', SIM ? 'patch' : 'sim'); } catch {} location.reload(); };
@@ -1278,7 +1281,7 @@ const syncTimer = setTimeout(() => { if ($('sync').dataset.k === 'wait') setSync
   // sim: the shared save wins when it is further along (another device played on); it must pass the invariants to be loaded
   if (SIM) { clearTimeout(syncTimer); setSync('ok'); db.doc('sim/main').get().then(doc => {
     const r = doc.data(); if (!r?.json || (sim.player && !(r.day > sim.day))) return;
-    let n; try { n = JSON.parse(r.json); } catch { return; } const g = makeGeo(n?.extraSites); if (n?.provinces?.length !== g.seats.length || invariants(n, g).length) return;
+    let n; try { n = JSON.parse(r.json); } catch { return; } const g = makeGeo(n?.extraSites, n?.era); if (n?.provinces?.length !== g.seats.length || invariants(n, g).length) return;
     sim = n; geo = g; polProv = seenR = null; polSig = ''; PLAYER = sim.player || P0; $('toasts').replaceChildren(); resetTo(simView(), false); if (!sim.player) simSetup(); else toast([`โหลดเซฟจากคลาวด์: ${dTH(sim.day)}`]);
   }, () => {}); }
   db.collection('patches').onSnapshot(snap => { if (!snap.metadata.fromCache) clearTimeout(syncTimer); onRemote(snap); },

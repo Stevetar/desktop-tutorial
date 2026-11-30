@@ -129,3 +129,9 @@ Branch: `ccr-d6153f1d-if0nqc` · ทดสอบ: `cd map && npm test` (ต้�
 - `app.js`: renderer, หมอก, ป้ายหน่วย EU, นาฬิกา, โฮสต์แชท (`sample`), ซิงก์ db
 - db ของ artifact: `patches/ep-*` (ล่าสุด ep-000160, วันเกม ~392), `chat/*`, `memory/main`, `archive/*`, `clock/main`
 - `HOST_PROMPT.md`: กติกาโฮสต์ RP ของระบบเดิม
+
+## Eras (era.js ERAS, sim.era)
+- New worlds default to 1657 (พ.ศ. 2200, Narai); the setup panel's ยุค select switches to 1764. Saves without `sim.era` are 1764.
+- `sim.era`/`sim.year0` pick the world (eraWorld(SEED, year)), the date shift, the host texts and the history list (history.js EVENTS vs EVENTS_1657).
+- 1657 script: rulers, Yongli flees (2202), Wu Sangui in Burma, Narai's Chiang Mai and Martaban campaigns, VOC blockade 2207, Lopburi, Songkhla 2223, Phaulkon, French embassy, Makassar revolt, Mergui war, Desfarges at Bangkok, the 2231 revolution.
+- When the player is the campaigning realm, the event only tells them ("ตามพงศาวดาร ช่วงนี้…"). Wars with an end tag (w[4]) are closed only by the script, and the allies they called in make peace with them.

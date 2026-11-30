@@ -1,24 +1,22 @@
-// Starting world for new sim saves: Siam and its neighbours in early 1764 (พ.ศ. 2307), before the Burmese–Siamese war of 1765-67.
-// Built from the old story's SEED: its own realm and places are dropped, post-1767 realms (the "ชุมนุม", Tây Sơn) folded back,
-// and Ayutthaya stands as a kingdom. ponytail: hand-picked Siamese towns only; the rest of the world keeps the SEED's 1771 sites.
-export const ERA = { year: 1764, shift: 2557 }; // shift = days from 1 Jan 1764 to 1 Jan 1771 (dateTH counts from 1771)
+// Starting worlds for new sim saves, one per era: Siam and its neighbours in 1764 (พ.ศ. 2307, before the war of 1765-67)
+// or 1657 (พ.ศ. 2200, King Narai's prosperous reign). Built from the old story's SEED: its own realm and places are dropped,
+// realms of other times folded back. ponytail: hand-picked Siamese towns only; the rest of the world keeps the SEED's 1771 sites.
 
-const DROP = new Set(['fort', 'sin', 'nakhon', 'krabi', 'tayson', 'lanxang']);
-const FACTIONS = {
+const E1764 = { DROP: new Set(['fort', 'sin', 'nakhon', 'krabi', 'tayson', 'lanxang']),
+FACTIONS: {
   ayutthaya: { name: 'กรุงศรีอยุธยา (พระเจ้าเอกทัศ)', color: '#c9a227', army: { land: 50000, naval: 100, tech: 2 } },
   vientiane: { name: 'อาณาจักรเวียงจันทน์', color: '#7f6fb0', army: { land: 8000, naval: 0, tech: 2 } },
   luangprabang: { name: 'อาณาจักรหลวงพระบาง', color: '#5d8fa8', army: { land: 6000, naval: 0, tech: 2 } },
   champasak: { name: 'อาณาจักรจำปาศักดิ์', color: '#a87b5d', army: { land: 4000, naval: 0, tech: 2 } },
-};
-const RENAME = { ava: 'พม่า (ราชวงศ์คองบอง)' };
+},
+RENAME: { ava: 'พม่า (ราชวงศ์คองบอง)' },
 // [owner, name?, pop?, walls?] per SEED site id
-const SITES = {
+SITES: {
   chan: ['ayutthaya', 'จันทบุรี', 12000, 2], chon: ['ayutthaya'], rayong: ['ayutthaya'], phet: ['ayutthaya', null, 8000],
   nakhon: ['ayutthaya', null, 20000], krabi: ['ayutthaya', 'กระบี่', 2000], quynhon: ['nguyen'],
   vientiane: ['vientiane'], luangprabang: ['luangprabang'], champasak: ['champasak'], sulu: ['sulu', 'โจโล (สุลู)', 20000, 1],
-};
-const DROP_SITES = new Set(['krung']); // the ruin; the living capital is added below
-const ADD = [ // id, name, lon, lat, owner, pop, walls
+},
+ADD: [ // id, name, lon, lat, owner, pop, walls
   ['ayutthaya', 'กรุงศรีอยุธยา', 100.57, 14.35, 'ayutthaya', 150000, 3], ['bangkok', 'บางกอก (ธนบุรี)', 100.49, 13.73, 'ayutthaya', 10000, 2],
   ['phitsanulok', 'พิษณุโลก', 100.26, 16.82, 'ayutthaya', 20000, 2], ['korat', 'นครราชสีมา', 102.1, 14.97, 'ayutthaya', 15000, 2],
   ['phimai', 'พิมาย', 102.49, 15.22, 'ayutthaya', 6000, 1], ['lopburi', 'ลพบุรี', 100.65, 14.8, 'ayutthaya', 10000, 2],
@@ -28,11 +26,12 @@ const ADD = [ // id, name, lon, lat, owner, pop, walls
   ['chumphon', 'ชุมพร', 99.18, 10.49, 'ayutthaya', 4000, 1], ['thalang', 'ถลาง', 98.39, 7.95, 'ayutthaya', 6000, 1],
   ['songkhla', 'สงขลา', 100.6, 7.2, 'ayutthaya', 6000, 1], ['pattani', 'ปัตตานี', 101.25, 6.87, 'ayutthaya', 15000, 1],
   ['tavoy', 'ทวาย', 98.19, 14.08, 'ava', 8000, 1], ['mergui', 'มะริด', 98.6, 12.44, 'ayutthaya', 5000, 1],
-];
+] };
+const DROP_SITES = new Set(['krung']); // the ruin; the living capital is added
 
-export function eraWorld(SEED) {
+function build(SEED, { DROP, FACTIONS, RENAME, SITES, ADD }) {
   const factions = Object.fromEntries(Object.entries(SEED.factions).filter(([id]) => !DROP.has(id)).map(([id, f]) => [id, { ...f, ...(RENAME[id] ? { name: RENAME[id] } : {}) }]));
-  Object.assign(factions, FACTIONS);
+  Object.assign(factions, FACTIONS); for (const k in factions) if (!factions[k]) delete factions[k];
   const sites = SEED.sites.filter(x => !DROP_SITES.has(x.id) && (SITES[x.id] || !DROP.has(x.owner))).map(x => {
     const [owner, name, pop, walls] = SITES[x.id] || [];
     return { ...x, name: name || x.name.split(' · ')[0], ...(owner ? { owner } : {}), ...(pop ? { pop, kind: 'city' } : {}), ...(walls ? { walls } : {}), note: '' };
@@ -40,3 +39,30 @@ export function eraWorld(SEED) {
   for (const [id, name, lon, lat, owner, pop, walls] of ADD) sites.push({ id, name, lon, lat, owner, pop, walls, kind: pop >= 10000 ? 'city' : 'town', reach: 1.2 });
   return { sites, factions };
 }
+
+// 1657: Narai's Ayutthaya at its height; Lan Xang united, Lan Na under Toungoo Burma, the Southern Ming in Yunnan, Songkhla a sultanate
+const E1657 = {
+  DROP: new Set([...E1764.DROP, 'hatien', 'durrani', 'sikh', 'awadh']),
+  FACTIONS: { ...E1764.FACTIONS, ayutthaya: { name: 'กรุงศรีอยุธยา (สมเด็จพระนารายณ์)', color: '#c9a227', army: { land: 60000, naval: 150, tech: 2 } },
+    vientiane: undefined, luangprabang: undefined, champasak: undefined,
+    lanxang: { name: 'ล้านช้าง (พระเจ้าสุริยวงศาธรรมิกราช)', color: '#7f6fb0', army: { land: 15000, naval: 0, tech: 2 } },
+    lanna: { name: 'ล้านนา (เชียงใหม่)', color: '#5d8fa8', army: { land: 6000, naval: 0, tech: 2 } },
+    ming: { name: 'หมิงใต้ (จักรพรรดิหย่งลี่)', color: '#b03a2e', army: { land: 20000, naval: 0, tech: 2 } },
+    songkhla: { name: 'สุลต่านสงขลา (สุลัยมาน)', color: '#3b8a6d', army: { land: 3000, naval: 20, tech: 2 } },
+    pattani: { name: 'ปัตตานี (รายากูนิง)', color: '#8a3b6d', army: { land: 3000, naval: 20, tech: 2 } } },
+  RENAME: { ava: 'พม่า (ราชวงศ์ตองอู)', zand: 'เปอร์เซีย (ซาฟาวิด)', nizam: 'โกลกนดา (กุฏบ์ชาฮี)', maratha: 'มราฐา (ศิวาจี)', prussia: 'บรันเดินบวร์ค-ปรัสเซีย',
+    britain: 'อังกฤษ (ครอมเวลล์)', bugis: 'มากัสซาร์ (โกวา)', ashanti: 'เดนกีรา' },
+  SITES: { ...E1764.SITES, vientiane: ['lanxang'], luangprabang: ['lanxang'], champasak: ['lanxang'], chiangmai: ['lanna'], hatien: ['khmer', 'เปียม (ฮาเตียน)', 3000],
+    kunming: ['ming'], tainan: ['dutch', 'ป้อมเซลันเดีย (ไต้หวัน)'], kashgar: ['neutral'], urga: ['neutral'], kandahar: ['zand'], kabul: ['mughal'],
+    lahore: ['mughal'], lucknow: ['mughal'] },
+  ADD: E1764.ADD.map(a => a[0] === 'bangkok' ? [a[0], 'บางกอก', ...a.slice(2)] : a[0] === 'songkhla' ? [...a.slice(0, 4), 'songkhla', 8000, 1] : a[0] === 'pattani' ? [...a.slice(0, 4), 'pattani', 20000, 1] : a),
+};
+const days = y => (Date.UTC(1771, 0, 1) - Date.UTC(y, 0, 1)) / 864e5; // dateTH counts from 1 Jan 1771
+export const ERAS = {
+  1657: { year: 1657, shift: days(1657), label: '1 ม.ค. พ.ศ. 2200 · สมัยสมเด็จพระนารายณ์มหาราช ยุครุ่งเรืองของกรุงศรีอยุธยา', short: 'พ.ศ. 2200 (ค.ศ. 1657) สมัยสมเด็จพระนารายณ์ ยุครุ่งเรืองของกรุงศรีอยุธยา', size: 'อยุธยามีทหารราว 60000',
+    hist: 'ประวัติศาสตร์เดินตามจริงเอง (หย่งลี่หนีเข้าพม่า 2202, นารายณ์ตีเชียงใหม่ 2204-2205, ตีพม่าถึงเมาะตะมะ 2206, ดัตช์ปิดปากน้ำ 2207, สร้างลพบุรี 2209, ปราบสงขลา 2223, ราชทูตฝรั่งเศส 2228, กบฏมักกะสัน 2229, ศึกมะริดกับอังกฤษ 2230, ผลัดแผ่นดินพระเพทราชา ล้อมป้อมฝรั่งเศสบางกอก 2231)', example: 'หรือ: ข้าคือสมเด็จพระนารายณ์' },
+  1764: { year: 1764, shift: days(1764), label: '1 ม.ค. พ.ศ. 2307 · ก่อนสงครามคราวเสียกรุงศรีอยุธยาครั้งที่ 2', short: 'พ.ศ. 2307 (ค.ศ. 1764) ก่อนสงครามคราวเสียกรุงครั้งที่ 2', size: 'อยุธยามีทหารราว 50000',
+    hist: 'ประวัติศาสตร์เดินตามจริงเอง (พม่าตีหลวงพระบาง 2308, ยกมาล้อมกรุง 2308-2310, กรุงแตก 7 เม.ย. 2310 แตกเป็นชุมนุม, พระยาตากกู้กรุง)', example: 'หรือ: ข้าคือพระเจ้าเอกทัศ' },
+};
+const cfg = { 1657: E1657, 1764: E1764 };
+export const eraWorld = (SEED, year = 1764) => build(SEED, cfg[year]);

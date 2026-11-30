@@ -107,6 +107,7 @@
   #newRealm { top: 50%; transform: translate(-50%, -50%); background: #11141a; display: grid; gap: 10px; z-index: 9; }
   #newRealm label { display: grid; gap: 4px; font-size: 14px; } #newRealm label.inline { display: flex; align-items: center; gap: 10px; }
   #newRealm textarea { background: #0c0e12; color: var(--fg); border: 1px solid #2c313a; border-radius: 10px; font: 16px Sarabun, sans-serif; padding: 8px 10px; }
+  #newRealm select { background: #0c0e12; color: var(--fg); border: 1px solid #2c313a; border-radius: 8px; font: 15px Sarabun, sans-serif; padding: 6px; min-height: 40px; }
   #newRealm input[type=color] { width: 48px; height: 34px; border: 0; background: none; } #newRealm .gold { flex: 1; min-height: 44px; }
   #powerSheet { bottom: calc(var(--gut) + var(--sb) + var(--kb)); display: flex; flex-direction: column; gap: 6px; max-height: 72vh; }
   #powerSheet .pnote { color: var(--dim); font-size: 11px; }
@@ -212,8 +213,9 @@
 </div>
 <div id="newRealm" class="sheet panel" hidden>
   <div class="row"><b>สร้างตัวละครและอาณาจักร</b></div>
-  <small>1 ม.ค. พ.ศ. 2307 · ก่อนสงครามคราวเสียกรุงศรีอยุธยาครั้งที่ 2 · เขียนอะไรก็ได้ว่าอยากเป็นใคร อยู่ที่ไหน มีอะไรบ้าง โฮสต์จะเสกให้ตามนั้นตอนเริ่มเกม (หลังจากนั้นโลกเดินตามกฎ)</small>
-  <textarea id="nrStory" rows="7" maxlength="6000" placeholder="เช่น ข้าคือพระยาเดชะ เจ้าเมืองตากผู้ไม่ยอมขึ้นกับใคร มีทหารปืนคาบศิลา 3,000 นายที่ฝึกแบบฝรั่ง เรือสำเภา 20 ลำ เมืองมีป้อมแข็งแรง... หรือ: ข้าคือพระเจ้าเอกทัศ"></textarea>
+  <label class="inline">ยุค <select id="nrEra"><option value="1657">พ.ศ. 2200 สมัยพระนารายณ์</option><option value="1764">พ.ศ. 2307 ก่อนเสียกรุงครั้งที่ 2</option></select></label>
+  <small><span id="nrWhen"></span> · เขียนอะไรก็ได้ว่าอยากเป็นใคร อยู่ที่ไหน มีอะไรบ้าง โฮสต์จะเสกให้ตามนั้นตอนเริ่มเกม (หลังจากนั้นโลกเดินตามกฎ)</small>
+  <textarea id="nrStory" rows="7" maxlength="6000" placeholder="เช่น ข้าคือพระยาเดชะ เจ้าเมืองตากผู้ไม่ยอมขึ้นกับใคร มีทหารปืนคาบศิลา 3,000 นายที่ฝึกแบบฝรั่ง เรือสำเภา 20 ลำ เมืองมีป้อมแข็งแรง... หรือ: ข้าคือสมเด็จพระนารายณ์"></textarea>
   <div class="row"><button class="gold" id="nrGo">✨ สร้างตัวละครจากเรื่องนี้</button></div>
   <small id="nrInfo"></small>
 </div>
