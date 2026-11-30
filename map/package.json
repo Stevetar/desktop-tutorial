@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node world.test.js && node sim.test.js",
+    "test": "node world.test.js && node sim.test.js && node history.test.js",
     "start": "python3 -m http.server 8080"
   }
 }

@@ -185,8 +185,18 @@ assert.equal(st.armies.filter(a => a.owner === 'fort').reduce((n, a) => n + army
   assert.deepEqual(res.map(r => r.ok), [true, false, true, false], 'own orders run; other realms\' armies and broken JSON are refused');
   assert.equal(res[1].reason, 'ไม่ใช่กองทัพของฝ่ายนี้', 'no god mode even if the text claims another realm');
   assert.deepEqual(applyOrders(g, geo, '{"type":"declare","target":"ava"}'), [], 'orders only count inside an orders block');
-  assert.ok(applyOrders(g, geo, '```orders\n{"type":"declare","target":"ava"}\n```')[0].ok && atWar(g, 'me', 'ava'));
-  assert.equal(g.log.filter(e => e.t === 'order').length, 4);
+  const first = applyOrders(g, geo, '```orders\n{"type":"declare","target":"อังวะ"}\n```')[0]; assert.ok(!first.ok && first.reason.startsWith('⚖') && !atWar(g, 'me', 'ava'), 'a losing war needs a second yes; realm names resolve');
+  assert.ok(applyOrders(g, geo, '```orders\n{"type":"declare","target":"ava","confirm":true}\n```')[0].ok && atWar(g, 'me', 'ava'));
+  assert.equal(g.log.filter(e => e.t === 'order').length, 5);
+  { // diplomacy: a strong enemy refuses a white peace, takes our submission, and honours its own offer
+    const o = s => '```orders\n' + JSON.stringify(s) + '\n```', c = structuredClone(g), ask = applyOrders(c, geo, o({ type: 'peace', target: 'ava' }))[0];
+    assert.ok(!ask.ok && ask.reason.includes('ปฏิเสธ'), ask.reason);
+    assert.ok(applyOrders(c, geo, o({ type: 'submit', target: 'ava' }))[0].ok && c.countries.me.overlord === 'ava' && !atWar(c, 'me', 'ava'), 'submitting ends the war');
+    assert.equal(applyOrders(c, geo, o({ type: 'declare', target: 'ava', confirm: true }))[0].ok && c.countries.me.overlord, undefined, 'declaring on the overlord is a war of independence');
+    const d = structuredClone(g); (d.offers ??= []).push({ by: 'ava', to: 'me', day: d.day });
+    assert.ok(applyOrders(d, geo, o({ type: 'peace', target: 'ava' }))[0].ok && !atWar(d, 'me', 'ava'), 'their own offer is accepted');
+    assert.deepEqual(invariants(c, geo), []);
+  }
   { // the enemy answers within days, not at the next month: an invader in their land draws their armies
     const c = structuredClone(g), inv = c.armies.find(a => a.owner === 'me'), home = c.provinces.findIndex(p => p.owner === 'ava' && p.controller === 'ava');
     inv.prov = home; inv.path = null; c.armies.filter(a => a.owner === 'ava').forEach(a => { a.path = null; });
@@ -209,6 +219,7 @@ function soak(seed) {
   for (let d = 0; d < 3650; d++) {
     // wars break out and end at random; armies at war head for enemy land half the time
     if (d % 30 === 0) { const x = ids[rand(ids.length)], y = ids[rand(ids.length)]; if (!command(s, geo, { type: atWar(s, x, y) && rand(3) === 0 ? 'peace' : 'declare', by: x, target: y }).ok) rej++; }
+    if (d % 45 === 0) { const x = ids[rand(ids.length)], y = ids[rand(ids.length)]; if (!command(s, geo, { type: ['alliance', 'vassal', 'submit', 'break', 'gift'][rand(5)], by: x, target: y, gold: rand(50) }).ok) rej++; }
     if (d % 7 === 0 && s.armies.length) for (let k = 0; k < 6; k++) {
       const a = s.armies[rand(s.armies.length)], foe = s.provinces.map((p, i) => i).filter(i => atWar(s, a.owner, s.provinces[i].controller)), to = foe.length && rand(2) ? foe[rand(foe.length)] : rand(N);
       const c = rand(5) === 0 ? { type: 'retreat', army: a.id, by: a.owner } : rand(3) ? { type: 'move', army: a.id, to, by: a.owner } : { type: 'recruit', by: a.owner, prov: rand(N), unit: rand(2) ? 'levy' : 'musket', men: 100 + rand(3000) };

@@ -82,11 +82,11 @@ export const RULES = { armySpeed: 20, monthDays: 30, marchDays: 5, taxPerPop: .0
   projectCost: 100, projectDays: 60, logMax: 500,
   rural: 2000, settlers: 200, foundCost: 20, foundDays: 60, spacingKm: 15, villageCap: 3000, maxLevel: 3, townGrowth: .02, settleChance: .06,
   // combat (EU-style): daily casualties = strength × killRate × luck (die 0-9 → ×0.7…1.3) ÷ fort; morale falls with losses, 0 = army breaks and retreats
-  killRate: .03, moraleHit: 3, moraleDaily: .02, moraleRegen: .05, fortDefense: .25, occupyDays: 5, siegeDaysPerFort: 30,
+  killRate: .03, minMen: 50, moraleHit: 3, moraleDaily: .02, moraleRegen: .05, fortDefense: .25, occupyDays: 5, siegeDaysPerFort: 30,
   // sea: a ship carries shipMen; sailing is shipSpeed km/day between ports up to seaKm apart
   shipMen: 100, shipCost: 2, shipDays: 60, shipSpeed: 80, seaKm: 600,
   // AI (monthly): war chance when at peace, peace after warMinDays, recruit when it can afford it; world events per realm per month
-  warChance: .03, warMinDays: 180, aiRecruit: 3000, harvest: .02, plague: .01 };
+  warChance: .03, warMinDays: 180, offerDays: 60, vassalTax: .1, generalCost: 20, aiRecruit: 3000, harvest: .02, plague: .01 };
 // buildings live in a settlement; level 1-3; effects are per level
 export const BUILDINGS = {
   farm: { name: 'ไร่นา', cost: 15, days: 60, cap: 5000, growth: 1 },
@@ -119,7 +119,28 @@ export const armyMen = a => Object.values(a.units).reduce((n, v) => n + v, 0);
 export const atWar = (st, a, b) => !!a && !!b && a !== b && (st.wars || []).some(w => w.includes(a) && w.includes(b));
 const engaged = (st, a) => !a.retreat && st.armies.some(o => o.prov === a.prov && !o.retreat && atWar(st, a.owner, o.owner));
 // fighting power: each unit type counts with its own weapon tech (×1.3 per level, same scale as the old power sheet)
-export const strength = (st, side) => side.reduce((n, a) => n + Object.entries(a.units).reduce((m, [u, v]) => m + v * 1.3 ** (unitOf(st, u).tech - 2), 0), 0);
+export const strength = (st, side) => side.reduce((n, a) => n + (1 + .1 * (a.general?.skill || 0)) * Object.entries(a.units).reduce((m, [u, v]) => m + v * 1.3 ** (unitOf(st, u).tech - 2), 0), 0); // a general adds 10% per skill level
+// ---------- diplomacy: opinion −100…100 per pair, alliances (both ways), vassals (co.overlord), peace offers waiting for the player ----------
+const pairKey = (a, b) => a < b ? a + '|' + b : b + '|' + a;
+export const opinion = (st, a, b) => st.rel?.[pairKey(a, b)] || 0;
+export const like = (st, a, b, d) => { const k = pairKey(a, b); (st.rel ??= {})[k] = Math.max(-100, Math.min(100, (st.rel[k] || 0) + d)); };
+// friends who fight at our side: allies, our overlord, our vassals
+export const allies = (st, id) => { const co = st.countries[id]; if (!co) return []; return [...new Set([...(co.allies || []), ...(co.overlord ? [co.overlord] : []), ...Object.keys(st.countries).filter(k => st.countries[k].overlord === id)])].filter(k => k !== id && st.countries[k]); };
+export const might = (st, id) => strength(st, st.armies.filter(a => a.owner === id));
+export const blocMight = (st, id) => [id, ...allies(st, id)].reduce((n, k) => n + might(st, k), 0);
+// war score from who's side against foe: foe's provinces we hold minus ours they hold
+export const warScore = (st, who, foe) => st.provinces.reduce((n, p) => n + (p.owner === foe && p.controller === who) - (p.owner === who && p.controller === foe), 0);
+export const offerFrom = (st, from, to) => (st.offers || []).find(o => o.by === from && o.to === to && st.day - o.day <= RULES.offerDays);
+// would an AI realm (who) agree to what `from` asks? the reason is shown to the player when it says no
+export function accepts(st, who, from, kind) {
+  const r = blocMight(st, from) / Math.max(1, blocMight(st, who)), o = opinion(st, who, from), sc = warScore(st, who, from), name = st.countries[who].name;
+  const yes = { ok: true }, no = why => ({ ok: false, reason: `${name}ปฏิเสธ: ${why} (กำลังเรา:เขา ${r.toFixed(2)} · ความสัมพันธ์ ${o})` });
+  if (kind === 'peace') return offerFrom(st, who, from) || o >= 30 || (sc <= 0 && r >= .5) ? yes : no(sc > 0 ? `เขากำลังได้เปรียบ ยึดของเราได้ ${sc} จังหวัด` : 'เขาแข็งกว่ามาก ส่งบรรณาการ (gift) หรือยอมเป็นประเทศราช (submit) ก่อน');
+  if (kind === 'annex') return sc < 0 && r >= 1 ? yes : no('ยังไม่แพ้ขนาดยอมยกดินแดนให้');
+  if (kind === 'alliance') return o >= 25 || Object.keys(st.countries).some(x => atWar(st, who, x) && atWar(st, from, x)) && r >= .3 ? yes : no('ยังไม่สนิทพอ (ต้องการความสัมพันธ์ 25 หรือมีศัตรูร่วมกัน)');
+  if (kind === 'vassal') return (r >= 3 && o >= -10) || (atWar(st, who, from) && sc <= -2 && r >= 1.5) ? yes : no('ยังไม่ยอมก้มหัวให้ ต้องแข็งกว่า 3 เท่า หรือชนะสงครามจนยึดได้ 2 จังหวัด');
+  return yes;
+}
 // map colour: fill by controller, stripe by owner when occupied
 export const mapColor = (st, i) => { const p = st.provinces[i], c = st.countries[p.controller]?.color ?? null, o = st.countries[p.owner]?.color ?? null; return { fill: c, stripe: o !== c ? o : null }; };
 const pathDays = (geo, from, path) => Math.ceil(path.reduce((s, v, i) => s + edge(geo, i ? path[i - 1] : from, v)[1], 0) / RULES.armySpeed);
@@ -159,14 +180,48 @@ export function command(st, geo, c) {
       if (!engaged(st, a)) return no('ไม่ได้อยู่ในการรบ');
       return fallBack(st, geo, a) ? { ok: true, days: pathDays(geo, a.prov, a.path) } : no('ไม่มีที่ให้ถอย');
     }
-    case 'declare': { // { by, target }
-      if (!st.countries[c.by] || !st.countries[c.target] || c.by === c.target) return no('ไม่พบฝ่ายคู่สงคราม');
+    case 'declare': { // { by, target } the target's allies, overlord and vassals join it; our vassals join us. Declaring on our overlord is a war of independence
+      const co = st.countries[c.by]; if (!co || !st.countries[c.target] || c.by === c.target) return no('ไม่พบฝ่ายคู่สงคราม');
       if (atWar(st, c.by, c.target)) return no('อยู่ในสงครามกันอยู่แล้ว');
-      (st.wars ??= []).push([c.by, c.target, st.day]); return { ok: true };
+      if (co.overlord === c.target) delete co.overlord; else if (allies(st, c.by).includes(c.target)) return no('เป็นพันธมิตร/ประเทศราชกันอยู่ ต้องยกเลิก (break) ก่อน');
+      const join = (a, b) => { if (a !== b && !atWar(st, a, b) && !allies(st, a).includes(b)) st.wars.push([a, b, st.day]); };
+      (st.wars ??= []).push([c.by, c.target, st.day]); like(st, c.by, c.target, -50);
+      for (const x of allies(st, c.target)) { join(x, c.by); like(st, c.by, x, -20); }
+      for (const x of Object.keys(st.countries)) if (st.countries[x].overlord === c.by && !st.countries[x].passive) join(x, c.target);
+      return { ok: true, joined: allies(st, c.target) };
+    }
+    case 'alliance': case 'vassal': case 'submit': { // { by, target } ask for an alliance / make target our vassal / become target's vassal; the player needs the AI's yes
+      const co = st.countries[c.by], t = st.countries[c.target]; if (!co || !t || c.by === c.target) return no('ไม่พบอีกฝ่าย');
+      if (c.type === 'alliance' && (atWar(st, c.by, c.target) || allies(st, c.by).includes(c.target))) return no('อยู่ในสงคราม หรือเป็นพันธมิตรกันอยู่แล้ว');
+      const [lord, sub] = c.type === 'vassal' ? [c.by, c.target] : [c.target, c.by];
+      if (c.type !== 'alliance' && (st.countries[lord].overlord === sub || st.countries[sub].overlord)) return no(st.countries[sub].overlord ? 'ฝ่ายนั้นเป็นประเทศราชของคนอื่นอยู่แล้ว' : 'กลับข้างกันไม่ได้');
+      const kind = c.type, ask = c.by === st.player ? accepts(st, c.target, c.by, kind) : { ok: true }; if (!ask.ok) return ask;
+      const pair = [c.by, c.target]; st.wars = (st.wars || []).filter(w => !(pair.includes(w[0]) && pair.includes(w[1])));
+      for (const p of st.provinces) if (pair.includes(p.owner) && pair.includes(p.controller)) { p.controller = p.owner; delete p.siege; }
+      if (c.type === 'alliance') { (co.allies ??= []).push(c.target); (t.allies ??= []).push(c.by); like(st, c.by, c.target, 20); }
+      else { st.countries[sub].overlord = lord; st.countries[sub].allies = (st.countries[sub].allies || []).filter(x => x !== lord); like(st, lord, sub, 10); }
+      return { ok: true };
+    }
+    case 'break': { // { by, target } end an alliance, or release a vassal; a vassal breaks free only by war
+      const co = st.countries[c.by], t = st.countries[c.target]; if (!co || !t) return no('ไม่พบอีกฝ่าย');
+      if (co.allies?.includes(c.target)) { co.allies = co.allies.filter(x => x !== c.target); t.allies = (t.allies || []).filter(x => x !== c.by); like(st, c.by, c.target, -20); return { ok: true }; }
+      if (t.overlord === c.by) { delete t.overlord; return { ok: true }; }
+      return no(co.overlord === c.target ? 'ประเทศราชจะเป็นอิสระได้ด้วยสงครามเท่านั้น (declare)' : 'ไม่ได้เป็นพันธมิตรกัน');
+    }
+    case 'gift': { // { by, target, gold } tribute buys goodwill
+      const co = st.countries[c.by], gold = Math.round(c.gold); if (!co || !st.countries[c.target] || c.by === c.target || !(gold >= 1)) return no('คำสั่งบรรณาการไม่ครบ');
+      if (co.treasury < gold) return no(`เงินไม่พอ (มี ${Math.floor(co.treasury)})`);
+      co.treasury -= gold; st.countries[c.target].treasury += gold; like(st, c.by, c.target, Math.min(40, Math.round(gold / 3))); return { ok: true, cost: gold, opinion: opinion(st, c.by, c.target) };
+    }
+    case 'general': { // { by, army, name } appoint a general: skill 0-3 is the luck of the draw
+      const co = st.countries[c.by], a = st.armies.find(x => x.id === c.army); if (!co || !a) return no('ไม่พบกองทัพ');
+      if (a.owner !== c.by) return no('ไม่ใช่กองทัพของฝ่ายนี้'); if (co.treasury < RULES.generalCost) return no(`เงินไม่พอ (ต้องใช้ ${RULES.generalCost})`);
+      co.treasury -= RULES.generalCost; a.general = { name: String(c.name || 'แม่ทัพ').slice(0, 40), skill: Math.floor(rnd(st) * 4) }; return { ok: true, cost: RULES.generalCost, skill: a.general.skill };
     }
     case 'peace': { // { by, target, annex? } white peace hands occupied land back; annex keeps the target's land we hold, only while it holds none of ours
       const i = (st.wars || []).findIndex(w => w.includes(c.by) && w.includes(c.target));
       if (c.by === c.target || i < 0) return no('ไม่ได้อยู่ในสงครามกัน');
+      if (c.by === st.player) { const ask = accepts(st, c.target, c.by, c.annex ? 'annex' : 'peace'); if (!ask.ok) return ask; st.offers = (st.offers || []).filter(o => !(o.by === c.target && o.to === c.by)); }
       if (c.annex && !st.provinces.some(p => p.owner === c.target && p.controller === c.by)) return no('ไม่ได้ยึดดินแดนของอีกฝ่ายไว้');
       if (c.annex && st.provinces.some(p => p.owner === c.by && p.controller === c.target)) return no('อีกฝ่ายยังยึดดินแดนเราอยู่ ผนวกไม่ได้');
       st.wars.splice(i, 1); const pair = [c.by, c.target];
@@ -181,7 +236,7 @@ export function command(st, geo, c) {
       const co = st.countries[c.by], u = unitOf(st, c.unit), p = st.provinces[c.prov], men = Math.round(c.men);
       if (!co || !u || !p) return no('คำสั่งเกณฑ์ไม่ครบ');
       if (u.by && u.by !== c.by) return no('ยูนิตนี้เป็นของฝ่ายอื่น');
-      if (p.controller !== c.by) return no('เกณฑ์ได้เฉพาะในจังหวัดที่เราควบคุม');
+      if (p.controller !== c.by) return no('เกณฑ์ได้เฉพาะในจังหวัดที่เราควบคุม'); if (p.siege) return no('เมืองถูกล้อมอยู่ เกณฑ์คนไม่ได้');
       if (!(men >= 100)) return no('เกณฑ์ขั้นต่ำ 100 นาย');
       if (u.tech > co.tech.land) return no(`เทคอาวุธยังไม่ถึงระดับ ${u.tech}`);
       const cost = Math.ceil(men / 1000 * u.cost);
@@ -275,10 +330,12 @@ export function step(st, geo) {
     for (const [id, co] of Object.entries(st.countries)) {
       const P = pop[id] || { pop: 0, tax: 0, mp: 0 }; co.treasury += P.tax * RULES.taxPerPop - (men[id] || 0) / 1000 * RULES.upkeepPer1000;
       co.manpower = Math.min(Math.max(Math.round(P.mp * RULES.manpowerCapPerPop), co.manpower), co.manpower + Math.round(P.mp * RULES.manpowerPerPop)); // ponytail: above the cap it just stops growing, so a fresh realm keeps its starting draft
+      if (co.overlord && st.countries[co.overlord]) { const t = P.tax * RULES.taxPerPop * RULES.vassalTax; co.treasury -= t; st.countries[co.overlord].treasury += t; }
       if (co.treasury < 0) { co.treasury = 0; ev.push({ t: 'bankrupt', by: id }); } // ponytail: unpaid armies just zero the treasury for now; desertion comes with combat
     }
   }
-  if (st.day % RULES.monthDays === 0) { colonize(st, geo); ai(st, geo, ev); events(st, ev); }
+  if (st.day % RULES.monthDays === 0) { colonize(st, geo); ai(st, geo, ev); events(st, ev); rulers(st, ev);
+    for (const k in st.rel) st.rel[k] -= Math.sign(st.rel[k]); st.offers = (st.offers || []).filter(o => st.day - o.day <= RULES.offerDays && atWar(st, o.by, o.to)); }
   else if (st.day % RULES.marchDays === 0) for (const [id, co] of Object.entries(st.countries)) if (co.auto !== false) march(st, geo, id);
   record(st, ev.filter(e => LOGGED.has(e.t)));
   return ev;
@@ -303,8 +360,8 @@ function battles(st, geo, ev) {
   }
   for (let i = st.armies.length - 1; i >= 0; i--) {
     const a = st.armies[i]; if (!fought.has(a.id)) continue;
-    if (armyMen(a) > 0 && (a.morale > 0 || fallBack(st, geo, a))) { if (a.morale <= 0) ev.push({ t: 'shattered', army: a.id, by: a.owner, prov: a.prov }); continue; }
-    st.armies.splice(i, 1); ev.push({ t: 'destroyed', army: a.id, by: a.owner, prov: a.prov });
+    if (armyMen(a) >= RULES.minMen && (a.morale > 0 || fallBack(st, geo, a))) { if (a.morale <= 0) ev.push({ t: 'shattered', army: a.id, by: a.owner, prov: a.prov }); continue; }
+    st.armies.splice(i, 1); ev.push({ t: 'destroyed', army: a.id, by: a.owner, prov: a.prov, ...(a.general ? { general: a.general.name } : {}) });
   }
   return fought;
 }
@@ -353,19 +410,24 @@ function ai(st, geo, ev) {
     const foes = () => st.wars.filter(w => w.includes(id)).map(w => w[0] === id ? w[1] : w[0]);
     if (id !== st.player) {
       for (const f of foes()) {
-        if (f === st.player || st.day - st.wars.find(w => w.includes(id) && w.includes(f))[2] < RULES.warMinDays) continue;
+        if (f === st.player) { // the AI can't sign for the player: it offers, and the player's peace order takes it
+          const w = st.wars.find(w => w.includes(id) && w.includes(f)), losing = warScore(st, id, f) < 0 || might(st, id) < might(st, f) * .7;
+          if (st.day - w[2] >= 60 && !offerFrom(st, id, f) && rnd(st) < (losing ? .4 : .05)) { (st.offers ??= []).push({ by: id, to: f, day: st.day }); ev.push({ t: 'offer', by: id, target: f }); }
+          continue;
+        }
+        const w = st.wars.find(w => w.includes(id) && w.includes(f)); if (st.day - w[2] < RULES.warMinDays || w[3] > st.day) continue; // w[3]: a scripted war the AI won't end before that day
         if (rnd(st) < .3 && command(st, geo, { type: 'peace', by: id, target: f, annex: true }).ok) ev.push({ t: 'peace', by: id, target: f, annex: true });
         else if (rnd(st) < .05 && command(st, geo, { type: 'peace', by: id, target: f }).ok) ev.push({ t: 'peace', by: id, target: f });
       }
-      if (!foes().length && rnd(st) < RULES.warChance) {
-        const near = new Set(held.flatMap(i => geo.adj[i].map(([j]) => st.provinces[j].controller)));
-        const prey = [...near].filter(n => n && n !== id && (power[n] || 0) < (power[id] || 0) * .8).sort()[0];
+      if (!foes().length && !co.overlord && !co.passive && rnd(st) < RULES.warChance) { // vassals leave war to their overlord; friends and their friends are off limits
+        const near = new Set(held.flatMap(i => geo.adj[i].map(([j]) => st.provinces[j].controller))), friends = allies(st, id);
+        const prey = [...near].filter(n => n && n !== id && !friends.includes(n) && !(st.countries[n].shield > st.day) && blocMight(st, n) < blocMight(st, id) * .8 && opinion(st, id, n) < 20).sort()[0];
         if (prey && command(st, geo, { type: 'declare', by: id, target: prey }).ok) ev.push({ t: 'war', by: id, target: prey });
       }
     }
     if (co.treasury > 50 && co.manpower > 1000) {
       const unit = co.tech.land >= 3 ? 'musket' : 'levy', men = Math.min(RULES.aiRecruit, Math.floor(co.manpower / 2), Math.floor(co.treasury / 2 / UNIT_TYPES[unit].cost * 1000));
-      command(st, geo, { type: 'recruit', by: id, prov: held.includes(co.capital) ? co.capital : held[0], unit, men });
+      const open = held.filter(i => !st.provinces[i].siege); if (open.length) command(st, geo, { type: 'recruit', by: id, prov: open.includes(co.capital) ? co.capital : open[0], unit, men });
     }
     march(st, geo, id);
   }
@@ -373,15 +435,34 @@ function ai(st, geo, ev) {
 // war marching, every few days for every realm with auto on: drive invaders out of our land first, then go after enemy armies or enemy land.
 // AI realms drop a march to answer an invasion; the player's armies only move when idle. ponytail: no strength check, a small army still answers the call
 function march(st, geo, id) {
-  const fs = st.wars.filter(w => w.includes(id)).map(w => w[0] === id ? w[1] : w[0]); if (!fs.length) return;
+  const co = st.countries[id], fs = st.wars.filter(w => w.includes(id)).map(w => w[0] === id ? w[1] : w[0]); if (!fs.length) return;
   const foeAt = new Set(st.armies.filter(a => fs.includes(a.owner) && !a.retreat).map(a => a.prov)), invaded = [...foeAt].filter(i => st.provinces[i].owner === id);
   const incoming = new Set(st.armies.filter(o => fs.includes(o.owner) && o.path && !o.retreat).map(o => o.path[0]));
   for (const a of st.armies) {
     if (a.owner !== id || a.retreat || engaged(st, a)) continue;
+    if (a.goal != null) { // a scripted campaign marches on its goal until the goal is no longer enemy land; while the garrison is stronger it camps next door
+      if (fs.includes(st.provinces[a.goal].controller)) {
+        const there = strength(st, st.armies.filter(o => o.prov === a.goal && fs.includes(o.owner))), ours = strength(st, st.armies.filter(o => o.owner === id && o.goal === a.goal));
+        const p = route(geo, a.prov, a.goal), to = there * 1.5 > ours && p?.length > 1 ? p.at(-2) : a.goal;
+        if (a.prov !== to && a.path?.at(-1) !== to) command(st, geo, { type: 'move', army: a.id, to, by: id }); continue;
+      }
+      delete a.goal;
+    }
+    if (co.defensive) { if (a.prov !== co.capital && a.path?.at(-1) !== co.capital) command(st, geo, { type: 'move', army: a.id, to: co.capital, by: id }); continue; } // holds the capital behind its walls
     if (!a.path && incoming.has(a.prov)) continue; // hold and meet them here; two armies chasing each other just swap provinces. ponytail: armies crossing mid-road don't fight
     if (a.path && (id === st.player || !invaded.length || invaded.includes(a.path.at(-1)))) continue;
     const p = (invaded.length && route(geo, a.prov, i => invaded.includes(i))) || route(geo, a.prov, i => foeAt.has(i) || fs.includes(st.provinces[i].controller));
     if (p && p.length > 1 && p.at(-1) !== a.path?.at(-1)) command(st, geo, { type: 'move', army: a.id, to: p.at(-1), by: id });
+  }
+}
+// rulers age and die (co.ruler + co.born, year of birth); the heir is next in co.heirs, else a generic one
+function rulers(st, ev) {
+  const year = (st.year0 || 1764) + st.day / 365;
+  for (const [id, co] of Object.entries(st.countries)) {
+    if (!co.ruler || !co.born || co.scripted) continue; const age = year - co.born;
+    if (rnd(st) > .0004 * 1.1 ** Math.max(0, age - 45)) continue; // ponytail: one curve for everyone, ~0.5%/yr at 45, ~10%/yr at 75
+    const old = co.ruler, h = co.heirs?.shift() || { name: 'รัชทายาทของ' + old, born: Math.round(year) - 20 };
+    co.ruler = h.name; co.born = h.born; ev.push({ t: 'succession', by: id, old, ruler: h.name });
   }
 }
 // world events, a monthly roll per realm: a good harvest fills the treasury, plague hits one town
@@ -393,8 +474,17 @@ function events(st, ev) {
 }
 
 // ---------- history: notable events and the player's orders, newest last, capped ----------
-const LOGGED = new Set(['war', 'peace', 'occupied', 'shattered', 'destroyed', 'founded', 'built', 'project', 'ships', 'event', 'bankrupt', 'abandoned']);
-const record = (st, list) => { if (!list.length) return; st.log.push(...list.map(e => ({ day: st.day, ...e }))); if (st.log.length > RULES.logMax) st.log.splice(0, st.log.length - RULES.logMax); };
+const LOGGED = new Set(['offer', 'succession', 'history', 'war', 'peace', 'occupied', 'shattered', 'destroyed', 'founded', 'built', 'project', 'ships', 'event', 'bankrupt', 'abandoned']);
+export const record = (st, list) => { if (!list.length) return; st.log.push(...list.map(e => ({ day: st.day, ...e }))); if (st.log.length > RULES.logMax) st.log.splice(0, st.log.length - RULES.logMax); };
+
+// a realm leaves the world (scripted collapse): everything that points at it goes; its land and armies must already be handed on
+export function removeRealm(st, id) {
+  st.wars = st.wars.filter(w => !w.includes(id)); st.queue = st.queue.filter(q => q.by !== id); st.offers = (st.offers || []).filter(o => o.by !== id && o.to !== id);
+  st.armies = st.armies.filter(a => a.owner !== id);
+  for (const p of st.provinces) { if (p.siege?.by === id) delete p.siege; }
+  for (const co of Object.values(st.countries)) { if (co.overlord === id) delete co.overlord; if (co.allies) co.allies = co.allies.filter(x => x !== id); }
+  (st.gone ??= {})[id] = st.countries[id].name; delete st.countries[id]; // the name stays for the history log
+}
 
 // ---------- new save: the player founds a realm of their own on unclaimed land ----------
 // force: carve the province out of whoever holds it (only at world creation, never in play)
@@ -413,15 +503,19 @@ export function addRealm(st, geo, { id, name, color = '#8e2b2b', prov, men = 200
 // our provinces, where our armies stand, and two rings of neighbours (capped)
 const near = (st, geo, me) => { const set = new Set(); st.provinces.forEach((p, i) => { if (p.controller === me) set.add(i); }); for (const a of st.armies) if (a.owner === me) set.add(a.prov);
   for (let k = 0; k < 2; k++) for (const i of [...set]) for (const [j] of geo.adj[i]) set.add(j); return [...set].slice(0, 80); };
+const neighbours = (st, geo, me) => [...new Set([...near(st, geo, me).map(i => st.provinces[i].controller), ...st.wars.filter(w => w.includes(me)).flat(), ...allies(st, me)])].filter(k => k && k !== me && st.countries[k]).slice(0, 15);
 export function orderGuide(st, geo) {
   const me = st.player, co = st.countries[me], name = i => geo.seats[i].name || geo.seats[i].id;
   return [`คำสั่งที่ใช้ได้ (ตอบเป็นบล็อก \`\`\`orders [ ... ] \`\`\` ฝ่าย ${me} เท่านั้น จังหวัดใส่เป็น id ได้):`,
     '{"type":"move","army":ID,"to":"จังหวัด"} · {"type":"retreat","army":ID} · {"type":"recruit","prov":"จังหวัด","unit":"levy|musket|<ยูนิตเรา>","men":N}',
     '{"type":"found","lon":X,"lat":Y,"name":"ชื่อ"} · {"type":"build","settlement":ID,"building":"farm|market|barracks|fort"} · {"type":"ships","prov":"จังหวัด","n":N}',
-    '{"type":"declare","target":"ฝ่าย"} · {"type":"peace","target":"ฝ่าย","annex":true|false} · {"type":"project","id":"a-z","name":"ชื่อ","tech":N,"needs":["musket","barracks"]}',
-    `วัน ${st.day} · เงิน ${Math.floor(co.treasury)} · กำลังพล ${co.manpower} · เรือ ${co.ships} · เทค ${co.tech.land} · สงคราม: ${st.wars.filter(w => w.includes(me)).map(w => w[0] === me ? w[1] : w[0]).join(', ') || '-'}`,
+    '{"type":"declare","target":"ฝ่าย"} (ถ้าเสียเปรียบระบบจะขอ "confirm":true) · {"type":"peace","target":"ฝ่าย","annex":true|false} · {"type":"project","id":"a-z","name":"ชื่อ","tech":N,"needs":["musket","barracks"]}',
+    'การทูต (อีกฝ่ายอาจปฏิเสธ ระบบจะบอกเหตุผล): {"type":"alliance","target":"ฝ่าย"} · {"type":"vassal","target":"ฝ่าย"} (ให้เขาเป็นประเทศราชเรา) · {"type":"submit","target":"ฝ่าย"} (เรายอมเป็นประเทศราช) · {"type":"break","target":"ฝ่าย"} · {"type":"gift","target":"ฝ่าย","gold":N} · {"type":"general","army":ID,"name":"ชื่อแม่ทัพ"}',
+    `วัน ${st.day} · กำลังทัพเรา ${Math.round(might(st, me))} · เงิน ${Math.floor(co.treasury)} · กำลังพล ${co.manpower} · เรือ ${co.ships} · เทค ${co.tech.land} · สงคราม: ${st.wars.filter(w => w.includes(me)).map(w => w[0] === me ? w[1] : w[0]).join(', ') || '-'}`,
     'กองทัพ: ' + st.armies.filter(a => a.owner === me).map(a => `${a.id}@${name(a.prov)} ${armyMen(a)} นาย`).join(' · '),
     'เมือง: ' + st.settlements.filter(s => st.provinces[s.prov].controller === me).map(s => `${s.id} ${s.name}`).join(' · '),
+    `ผู้ปกครอง: ${co.ruler || '-'}${co.overlord ? ' · เป็นประเทศราชของ ' + co.overlord : ''} · พันธมิตร: ${allies(st, me).join(', ') || '-'} · ข้อเสนอรอตอบ: ${(st.offers || []).filter(o => o.to === me).map(o => o.by + ' ขอสงบศึก (สั่ง peace เพื่อรับ)').join(', ') || '-'}`,
+    'เพื่อนบ้าน (id ชื่อ · กำลัง · ความสัมพันธ์ · ผู้ปกครอง): ' + neighbours(st, geo, me).map(k => `${k} ${st.countries[k].name} · ${Math.round(might(st, k))} · ${opinion(st, me, k)}${atWar(st, me, k) ? ' · ⚔' : ''}${st.countries[k].overlord ? ' · ราชของ ' + st.countries[k].overlord : ''}`).join(' | '),
     'จังหวัดรอบตัว (ใช้เลขนี้ใน to/prov ได้เลย): ' + near(st, geo, me).map(i => `${i} ${name(i)}${st.provinces[i].owner ? '/' + st.provinces[i].owner : '/ว่าง'}`).join(' · ')].join('\n');
 }
 // a province from whatever the host wrote: index, site id, {lon,lat}, or a town name that only partly matches ("บางกอก" → "บางกอก (ธนบุรี)")
@@ -435,6 +529,8 @@ export function resolveProv(st, geo, v) {
   const i = geo.seats.findIndex(hit); if (i >= 0) return i;
   const town = st.settlements.find(hit); return town ? town.prov : -1;
 }
+// a realm from whatever the host wrote: id, or a name that partly matches ("อยุธยา" → ayutthaya)
+export const resolveRealm = (st, v) => { const t = String(v ?? '').trim(); if (st.countries[t]) return t; return Object.keys(st.countries).find(k => t.length > 1 && (st.countries[k].name.includes(t) || t.includes(st.countries[k].name.split(' ')[0]))) || t; };
 // pull every ```orders block out of a reply, run each order as the player, log it, report what happened (for the host to narrate)
 export function applyOrders(st, geo, text) {
   const out = [], prov = v => resolveProv(st, geo, v);
@@ -443,8 +539,10 @@ export function applyOrders(st, geo, text) {
     for (const raw of [].concat(list)) {
       if (!raw || typeof raw !== 'object') { out.push({ ok: false, reason: 'คำสั่งไม่ถูกต้อง' }); continue; }
       // no god mode: every order is the player's own, whatever "by" the text claims
-      const c = { ...raw, by: st.player }; for (const k of ['to', 'prov']) if (k in c) c[k] = prov(c[k]);
-      const r = command(st, geo, c); out.push({ ...r, order: c }); record(st, [{ t: 'order', by: st.player, order: c, ok: r.ok, reason: r.reason }]);
+      const c = { ...raw, by: st.player }; for (const k of ['to', 'prov']) if (k in c) c[k] = prov(c[k]); if ('target' in c) c.target = resolveRealm(st, c.target);
+      // a war we are likely to lose needs a second, explicit yes: the host shows the odds and asks again with "confirm":true
+      const weak = c.type === 'declare' && !c.confirm && !!st.countries[c.target] && blocMight(st, c.by) < blocMight(st, c.target) * .7;
+      const r = weak ? { ok: false, reason: `⚖ เทียบกำลัง เรา+พันธมิตร ${Math.round(blocMight(st, c.by))} : ${st.countries[c.target].name}+พันธมิตร ${Math.round(blocMight(st, c.target))} (${allies(st, c.target).map(x => st.countries[x].name).join(', ') || 'ไม่มีพันธมิตร'}) เสียเปรียบ ถ้ายืนยันให้สั่งใหม่พร้อม "confirm":true` } : command(st, geo, c); out.push({ ...r, order: c }); record(st, [{ t: 'order', by: st.player, order: c, ok: r.ok, reason: r.reason }]);
     }
   }
   return out;
@@ -460,7 +558,7 @@ export function invariants(st, geo) {
     if (p.siege && (!atWar(st, p.siege.by, p.controller) || !st.armies.some(a => a.prov === i && a.owner === p.siege.by))) bad.push(`siege ${i}`);
   });
   const wars = st.wars || [];
-  for (const w of wars) if (w.length !== 3 || w[0] === w[1] || !st.countries[w[0]] || !st.countries[w[1]] || !(w[2] <= st.day)) bad.push(`war ${w}`);
+  for (const w of wars) if ((w.length !== 3 && !(w.length === 4 && w[3] >= w[2])) || w[0] === w[1] || !st.countries[w[0]] || !st.countries[w[1]] || !(w[2] <= st.day)) bad.push(`war ${w}`);
   if (new Set(wars.map(w => w.slice(0, 2).sort().join())).size !== wars.length) bad.push('dup war');
   const ids = new Set();
   for (const a of st.armies) {
@@ -483,6 +581,10 @@ export function invariants(st, geo) {
     if (!s.seat) { if (geo.provAt(s.lon, s.lat) !== s.prov) bad.push(`settlement ${s.id} not on its province`); if (st.settlements.some(o => o !== s && dist(o, s) < RULES.spacingKm)) bad.push(`settlement ${s.id} too close`); }
   }
   if (st.log.length > RULES.logMax) bad.push('log too long');
+  for (const [id, co] of Object.entries(st.countries)) {
+    if (co.overlord && (!st.countries[co.overlord] || co.overlord === id || st.countries[co.overlord].overlord === id)) bad.push(`overlord ${id}`);
+    if ((co.allies || []).some(x => !st.countries[x] || x === id || !st.countries[x].allies?.includes(id))) bad.push(`allies ${id}`);
+  }
   for (const [id, co] of Object.entries(st.countries)) if (!(co.treasury >= 0) || !(co.manpower >= 0) || !Number.isFinite(co.treasury) || !(co.ships >= 0)) bad.push(`country ${id} money/manpower`);
   return bad;
 }
