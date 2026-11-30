@@ -1,7 +1,7 @@
 // node map/sim.test.js — headless checks for the simulation core: geography, routing, a 10-year soak, determinism
 import assert from 'node:assert/strict';
 import { SEED, LAND } from './world.js';
-import { landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor, addRealm, orderGuide, applyOrders, unitOf, resolveProv, canPass, truce, opinion, supplyOf, outbreak } from './sim.js';
+import { landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor, addRealm, orderGuide, applyOrders, unitOf, resolveProv, canPass, truce, opinion, supplyOf, outbreak, aiPerk } from './sim.js';
 
 const t0 = Date.now(), geo = buildGeo(SEED.sites, landRaster(LAND));
 const N = geo.seats.length, P = id => geo.index[id];
@@ -294,4 +294,10 @@ console.log(`war soak: ${a.s.wars.length} wars open, battle-days ${a.seen.battle
   for (let k = 0; k < 40; k++) { delete g.sick; delete g.immune; const r = applyOrders(g, geo, '```orders\n{"type":"plague","prov":' + near + '}\n```')[0]; assert.ok(r.ok, r.reason); sick += r.sick; caught += r.caught; }
   assert.ok(sick > 15 && sick < 39 && caught > 5 && caught < 35 && fo.treasury === 1e4 - 40 * RULES.plotCost, `works ${sick}/40, caught ${caught}/40`);
   assert.equal(command(g, geo, { type: 'plague', by: 'ava', prov: near }).ok, false, 'the AI does not plot plagues'); assert.deepEqual(invariants(g, geo), []); }
+{ // AI/robot founding story: research half price and twice as fast
+  const g = newGame(geo, SEED.factions), co = g.countries.fort; co.treasury = 1e4;
+  const plain = command(g, geo, { type: 'project', by: 'fort', id: 'pa', name: 'ก', tech: co.tech.land + 1 }); g.queue = [];
+  co.story = 'มีหุ่นยนต์และ AI'; assert.ok(aiPerk(co));
+  const fast = command(g, geo, { type: 'project', by: 'fort', id: 'pb', name: 'ข', tech: co.tech.land + 1 });
+  assert.ok(fast.cost * 2 === plain.cost && fast.days * 2 === plain.days, JSON.stringify([plain, fast])); }
 console.log('ok');

@@ -117,7 +117,7 @@ export const monsoon = (st, seat) => { const m = new Date(Date.UTC(st.year0 || 1
 const seaFed = (st, geo, a) => { const co = st.countries[a.owner]; return geo.seats[a.prov].coast && !(co.blockade > st.day) && co.ships * RULES.shipMen >= armyMen(a); };
 export const RULES = { truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays: 5, taxPerPop: .0003, court: .03, manpowerPerPop: .0005, manpowerCapPerPop: .05, popGrowth: .001, upkeepPer1000: .3, recruitDays: 30,
   // projects: cost = projectCost × (tech−1), days = projectDays × (tech−1); a project may reach at most one tech level above the realm's
-  projectCost: 100, projectDays: 60, logMax: 500,
+  projectCost: 100, projectDays: 60, aiSpeed: .5, aiTax: 1.5, aiGold: 3, logMax: 500,
   rural: 2000, settlers: 200, foundCost: 20, foundDays: 60, spacingKm: 15, villageCap: 3000, maxLevel: 3, townGrowth: .02, settleChance: .06,
   // combat (EU-style): daily casualties = strength × killRate × luck (die 0-9 → ×0.7…1.3) ÷ fort; morale falls with losses, 0 = army breaks and retreats
   killRate: .03, minMen: 50, moraleHit: 3, moraleDaily: .02, moraleRegen: .05, fortDefense: .25, occupyDays: 5, siegeDaysPerFort: 30,
@@ -138,6 +138,9 @@ export const RULES = { truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays:
   sickBase: .00025, closedTax: .7, quarantineTech: 5, vaccineTech: 7, sickMonths: 4, sickToll: .015, spreadLand: .045, spreadSea: .02, immuneDays: 3650, sickArmy: .03, siegeSickDays: 90 };
 // what a build takes: a good's id, or a kind of good ('food', 'trade'); a realm without it pays RULES.importCost
 export const BUILD_NEEDS = { ships: 'teak', fort: 'iron', barracks: 'iron', farm: 'food', market: 'trade' };
+// a realm whose founding story brings AI or robots: research and building twice as fast, research half price, tax ×1.5, plus robot labour each month
+// ponytail: read off the player's own story text, so old saves get it too; a perks list when a second perk appears
+export const aiPerk = co => /\bAI\b|หุ่นยนต์|โรบอท|ฮิวแมนนอยด์|robot|humanoid/i.test(co?.story || '');
 const dear = (co, what) => { const g = BUILD_NEEDS[what]; return !g || !co.goods || co.goods.some(x => x === g || GOODS[x][2] === g) ? 1 : RULES.importCost; }; // goods unknown before the first month: no surcharge
 // buildings live in a settlement; level 1-3; effects are per level
 export const BUILDINGS = {
@@ -414,7 +417,7 @@ export function command(st, geo, c) {
       const lack = lacks(co, tech); if (lack.length) return no(`หน่วยเทค ${tech} ต้องคุมแหล่ง${lack.join(' และ ')}ก่อน (ยึดหรือค้าขาย)`);
       const has = n => { const u = unitOf(st, n); if (u) return u.by ? u.by === c.by : u.tech <= co.tech.land; return st.settlements.some(s => s.b[n] && st.provinces[s.prov].controller === c.by); };
       const miss = needs.filter(n => !has(n)); if (miss.length) return no(`ยังขาดเงื่อนไข: ${miss.join(', ')}`);
-      const cost = Math.round(RULES.projectCost * (tech - 1) * (co.goods?.includes('coal') ? .7 : 1)), days = RULES.projectDays * (tech - 1); if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost})`);
+      const ai = aiPerk(co) ? RULES.aiSpeed : 1, cost = Math.round(RULES.projectCost * (tech - 1) * (co.goods?.includes('coal') ? .7 : 1) * ai), days = Math.round(RULES.projectDays * (tech - 1) * ai); if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost})`);
       co.treasury -= cost; st.queue.push({ kind: 'project', by: c.by, id: c.id, name: String(c.name).slice(0, 40), tech, start: st.day, due: st.day + days }); return { ok: true, days, cost };
     }
     case 'build': { // { by, settlement, building }
@@ -424,8 +427,8 @@ export function command(st, geo, c) {
       if ((s.b[c.building] || 0) >= RULES.maxLevel) return no('สร้างถึงระดับสูงสุดแล้ว');
       if (st.queue.some(q => q.kind === 'build' && q.settlement === s.id)) return no('เมืองนี้กำลังก่อสร้างอยู่');
       const cost = Math.ceil(B.cost * ((s.b[c.building] || 0) + 1) * dear(co, c.building)); if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost})`);
-      co.treasury -= cost; st.queue.push({ kind: 'build', by: c.by, settlement: s.id, building: c.building, start: st.day, due: st.day + B.days });
-      return { ok: true, days: B.days, cost };
+      const days = Math.round(B.days * (aiPerk(co) ? RULES.aiSpeed : 1)); co.treasury -= cost; st.queue.push({ kind: 'build', by: c.by, settlement: s.id, building: c.building, start: st.day, due: st.day + days });
+      return { ok: true, days, cost };
     }
     default: return no('ไม่รู้จักคำสั่ง');
   }
@@ -487,7 +490,7 @@ export function step(st, geo) {
       if (GOODS[g][2] === 'trade') trade[p.controller] = (trade[p.controller] || 0) + RULES.goodTrade;
       else if (GOODS[g][2] === 'food') pop[p.controller].tax += st.settlements.filter(t => t.prov === i).reduce((n, t) => n + t.pop, p.pop) * RULES.goodFood; });
     for (const [id, co] of Object.entries(st.countries)) {
-      const P = pop[id] || { pop: 0, tax: 0, mp: 0 }; co.treasury += (P.tax * RULES.taxPerPop + (trade[id] || 0)) * (co.blockade > st.day ? RULES.blockadeTax : 1) - (men[id] || 0) / 1000 * RULES.upkeepPer1000;
+      const P = pop[id] || { pop: 0, tax: 0, mp: 0 }; co.treasury += (P.tax * RULES.taxPerPop * (aiPerk(co) ? RULES.aiTax : 1) + (trade[id] || 0) + (aiPerk(co) ? RULES.aiGold : 0)) * (co.blockade > st.day ? RULES.blockadeTax : 1) - (men[id] || 0) / 1000 * RULES.upkeepPer1000;
       co.manpower = Math.min(Math.max(Math.round(P.mp * RULES.manpowerCapPerPop), co.manpower), co.manpower + Math.round(P.mp * RULES.manpowerPerPop)); // ponytail: above the cap it just stops growing, so a fresh realm keeps its starting draft
       if (co.overlord && st.countries[co.overlord]) { const t = P.tax * RULES.taxPerPop * RULES.vassalTax; co.treasury -= t; st.countries[co.overlord].treasury += t; }
       co.treasury -= Math.max(0, co.treasury) * RULES.court; // court, palaces and graft eat a share of any hoard, so gold stays worth spending
@@ -717,6 +720,7 @@ export function orderGuide(st, geo) {
     'ทัพเรือ: ข้ามทะเลขณะศัตรูมีเรือมากกว่าและมีท่าในระยะ จะถูกสกัดจมทหารได้ถึง 30% · กองเรือของคู่สงครามที่อยู่ในระยะรบกันทุกเดือน ฝ่ายแพ้ถูกปิดอ่าว (ต่อเรือเพิ่มด้วย ships)',
     `เสบียง: ทัพนอกแดนเรา/พันธมิตร ค่าบำรุง 2 เท่า · อยู่ได้โดยไม่เสียคน ไพร่ 1 เดือน ปืนคาบศิลา 2 ไรเฟิล 3 ทหารราบ/ยานเกราะ 4 (ทัพผสมนับหน่วยที่แย่สุด) เลยจากนั้นล้มตายเดือนละ ${RULES.attrition * 100}% (×2 ไม่มีแดนเราติดกัน · ×2 หน้าฝน พ.ค.–ต.ค. ในเอเชีย · ×2 ยานเกราะไม่มีน้ำมัน · ×½ มีแหล่งอาหาร) · ทัพริมทะเลไม่เสียคนถ้าเรือเราพอขนทั้งทัพและไม่ถูกปิดอ่าว · ${monsoon(st, geo.seats[co.capital]) ? '🌧 ตอนนี้หน้าฝน ไม่ควรยกทัพลึก' : 'ตอนนี้หน้าแล้ง'} · ทัพเรานอกแดน: ${st.armies.filter(a => a.owner === me && a.abroad).map(a => `${a.id} ${a.abroad}/${supplyOf(st, a)} เดือน`).join(', ') || '-'} · ระบบอัตโนมัติจะไม่ยกทัพไปไกลเกิน ${RULES.autoDays} วันเดิน ศึกไกลต้องสั่ง move เอง`,
     'วัสดุก่อสร้าง (ไม่มีในแดน = ต้องนำเข้า ราคา ×' + RULES.importCost + '): ' + Object.entries(BUILD_NEEDS).map(([k, g]) => `${BUILDINGS[k]?.name || 'เรือ'} ใช้${GOODS[g]?.[0] || (g === 'food' ? 'แหล่งอาหาร' : 'สินค้าการค้า')}${dear(co, k) > 1 ? ' ✗' : ' ✓'}`).join(' · '),
+    ...(aiPerk(co) ? ['ทีม AI และหุ่นยนต์ของเรา (มีผลในระบบจริง): วิจัย project และก่อสร้างเร็วขึ้นเท่าตัว ค่าวิจัยครึ่งราคา ภาษี ×1.5 และแรงงานหุ่นได้เงินเพิ่มเดือนละ ' + RULES.aiGold] : []),
     `ตำราโรค: ${co.lore ? 'มีแล้ว' : 'ยังไม่มี'} · เชื้อพร้อมใช้: ${co.strain || 0} ชุด · เมืองที่ปิดประตู: ${st.provinces.map((p, i) => p.closed && p.controller === me ? i : -1).filter(i => i >= 0).map(name).join(', ') || '-'} · ปิดเมือง {"type":"quarantine","prov":"จังหวัด"} (เปิดคืน "open":true) โรคไม่เข้าไม่ออก แต่ไม่มีการค้าและภาษีหาย ${Math.round((1 - RULES.closedTax) * 100)}%`,
     'โรคระบาดในแดนเรา (จังหวัด·เหลือกี่เดือน): ' + (Object.entries(st.sick || {}).filter(([i]) => st.provinces[i].controller === me).map(([i, m]) => `${i} ${name(+i)}·${m}`).join(', ') || '-') + ` · โรคลามไปเมืองติดกันและเมืองท่า โรคเกิดเองง่ายในเมืองแออัด มีตลาด เมืองท่า หน้าฝน ถูกล้อม คลังหมด หรือทหารตั้งค่ายหมื่นขึ้นไป · โอสถศาลา (build hospital) ลดโอกาสเกิดและคนตายระดับละ 30% · เทค ${RULES.quarantineTech} ลามช้าลงครึ่งหนึ่ง เทค ${RULES.vaccineTech} คนตายครึ่งหนึ่ง · ทัพในเมืองที่มีโรคหรือล้อมเมืองนานเกิน ${RULES.siegeSickDays} วัน เสียคนเดือนละ ${RULES.sickArmy * 100}%`,
     'กองทัพ: ' + st.armies.filter(a => a.owner === me).map(a => `${a.id}@${name(a.prov)} ${armyMen(a)} นาย`).join(' · '),
