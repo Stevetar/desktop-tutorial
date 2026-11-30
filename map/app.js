@@ -1493,7 +1493,7 @@ async function send(given) {
     const notes = [], pm = r.text.match(PATCH_RE), mm = r.text.match(MEM_RE);
     if (SIM) {
       const res = applyOrders(sim, geo, r.text), ok = res.filter(x => x.ok).length;
-      if (res.length) { notes.push(`🗺 คำสั่ง ${ok}/${res.length} ผ่าน` + res.filter(x => !x.ok).map(x => ` · ✗ ${x.order?.type || ''} ${x.reason}`).join('')); commitSim(true); saveSim(); }
+      if (res.length) { notes.push(`🗺 คำสั่ง ${ok}/${res.length} ผ่าน` + res.filter(x => !x.ok).map(x => ` · ✗ ${x.order?.type || ''} ${x.reason}`).join('') + res.filter(x => x.ok && x.note).map(x => ` · ${x.note}`).join('')); commitSim(true); saveSim(); }
       else notes.push('ไม่มีคำสั่งใหม่');
     } else if (pm) {
       try { let p; try { p = JSON.parse(pm[1]); } catch { p = JSON.parse(pm[1].replace(/^\s*\/\/.*$/gm, '').replace(/,(\s*[}\]])/g, '$1')); } if (!p || !Array.isArray(p.ops)) throw 0; p.ep = state.meta.episode + 1;

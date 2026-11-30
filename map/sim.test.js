@@ -281,4 +281,11 @@ console.log(`war soak: ${a.s.wars.length} wars open, battle-days ${a.seen.battle
   for (let d = 0; d < RULES.monthDays * (RULES.sickMonths + 1); d++) step(g, geo);
   assert.ok(!g.sick[i] && g.immune[i] > g.day && !outbreak(g, i, []), 'an outbreak burns out and leaves immunity');
   assert.ok(g.provinces[i].pop < p0 * (1 + RULES.popGrowth) ** 5 && armyMen(a) < m0, 'the town and the army there both lost people'); assert.deepEqual(invariants(g, geo), []); }
+// the player's covert plague: only on a reachable enemy town, costs gold, maybe works, maybe found out
+{ const g = newGame(geo, SEED.factions, { player: 'fort' }); const fo = g.countries.fort; fo.treasury = 1e4; const far = g.provinces.findIndex((p, i) => p.controller === 'ava' && !geo.adj[i].some(([j]) => g.provinces[j].controller === 'fort'));
+  assert.match(applyOrders(g, geo, '```orders\n{"type":"plague","prov":' + far + '}\n```')[0].reason, /เข้าไม่ถึง/);
+  const near = g.provinces.findIndex((p, i) => p.controller && p.controller !== 'fort' && geo.adj[i].some(([j]) => g.provinces[j].controller === 'fort')); let sick = 0, caught = 0;
+  for (let k = 0; k < 40; k++) { delete g.sick; delete g.immune; const r = applyOrders(g, geo, '```orders\n{"type":"plague","prov":' + near + '}\n```')[0]; assert.ok(r.ok, r.reason); sick += r.sick; caught += r.caught; }
+  assert.ok(sick > 5 && sick < 35 && caught > 5 && caught < 35 && fo.treasury === 1e4 - 40 * RULES.plotCost, `works ${sick}/40, caught ${caught}/40`);
+  assert.equal(command(g, geo, { type: 'plague', by: 'ava', prov: near }).ok, false, 'the AI does not plot plagues'); assert.deepEqual(invariants(g, geo), []); }
 console.log('ok');
