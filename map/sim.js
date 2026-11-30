@@ -130,7 +130,10 @@ export const RULES = { truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays:
   // building without the material (BUILD_NEEDS) means importing it: cost × importCost. autoDays: how far the player's automation marches on its own
   attrition: .02, importCost: 1.5, autoDays: 30,
   // AI (monthly): war chance when at peace, peace after warMinDays, recruit when it can afford it; world events per realm per month
-  warChance: .03, warMinDays: 180, offerDays: 60, vassalTax: .1, generalCost: 20, aiRecruit: 3000, harvest: .02, plague: .01 };
+  warChance: .03, warMinDays: 180, offerDays: 60, vassalTax: .1, generalCost: 20, aiRecruit: 3000, harvest: .02, plague: .003,
+  // disease (monthly): an outbreak lasts sickMonths in a province, kills sickToll of its people a month and may jump to each neighbour (land: spreadLand, port to port by sea: spreadSea; ×2 from or to a city);
+  // a recovered province is immune for immuneDays. Armies in a sick province, or besieging longer than siegeSickDays, lose sickArmy a month
+  sickMonths: 4, sickToll: .015, spreadLand: .06, spreadSea: .03, immuneDays: 3650, sickArmy: .03, siegeSickDays: 90 };
 // what a build takes: a good's id, or a kind of good ('food', 'trade'); a realm without it pays RULES.importCost
 export const BUILD_NEEDS = { ships: 'teak', fort: 'iron', barracks: 'iron', farm: 'food', market: 'trade' };
 const dear = (co, what) => { const g = BUILD_NEEDS[what]; return !co.goods || co.goods.some(x => x === g || GOODS[x][2] === g) ? 1 : RULES.importCost; }; // goods unknown before the first month: no surcharge
@@ -175,7 +178,7 @@ export function migrate(st, og, geo, factions) {
   st.provinces = provs;
   for (const a of st.armies) { a.prov = at(a.prov); a.path = null; a.km = 0; delete a.retreat; if (a.goal != null) a.goal = at(a.goal); }
   for (const t of st.settlements) { const q = geo.provAt(t.lon, t.lat); t.prov = t.seat || q < 0 ? at(t.prov) : q; }
-  for (const q of st.queue) if (q.prov != null) q.prov = at(q.prov);
+  for (const q of st.queue) if (q.prov != null) q.prov = at(q.prov); delete st.sick; delete st.immune; // ponytail: a map change ends running outbreaks
   st.seen = [...new Set((st.seen || []).map(at))]; if (st.prewar) st.prewar = Object.fromEntries(Object.entries(st.prewar).map(([i, o]) => [at(+i), o]));
   for (const t of fresh.settlements) if (!kept.has(t.prov)) st.settlements.push({ ...t, id: st.nextId++ });
   for (const a of fresh.armies) if (!had.has(a.owner) && st.countries[a.owner]) st.armies.push({ ...a, id: st.nextId++ });
@@ -461,7 +464,7 @@ export function step(st, geo) {
       if (co.treasury < 0) { co.treasury = 0; ev.push({ t: 'bankrupt', by: id }); for (const a of st.armies) if (a.owner === id) for (const u in a.units) a.units[u] = Math.max(1, Math.round(a.units[u] * .97)); } // unpaid troops desert 3% a month
     }
   }
-  if (st.day % RULES.monthDays === 0) { colonize(st, geo); fleets(st, geo, ev); ai(st, geo, ev); events(st, ev); rulers(st, ev);
+  if (st.day % RULES.monthDays === 0) { colonize(st, geo); fleets(st, geo, ev); ai(st, geo, ev); events(st, ev); disease(st, geo, ev); rulers(st, ev);
     for (const k in st.rel) st.rel[k] -= Math.sign(st.rel[k]); st.offers = (st.offers || []).filter(o => st.day - o.day <= RULES.offerDays && atWar(st, o.by, o.to)); }
   else if (st.day % RULES.marchDays === 0) for (const [id, co] of Object.entries(st.countries)) if (co.auto !== false) march(st, geo, id);
   record(st, ev.filter(e => LOGGED.has(e.t)));
@@ -508,7 +511,7 @@ function sieges(st, ev, fought) {
   for (const a of st.armies) if (!a.retreat && !a.path && !fought.has(a.id) && !by.has(a.prov) && atWar(st, a.owner, st.provinces[a.prov].controller)) by.set(a.prov, a.owner);
   st.provinces.forEach((p, i) => {
     const b = by.get(i); if (!b) { if (!(p.siege && atWar(st, p.siege.by, p.controller) && st.armies.some(a => a.prov === i && a.owner === p.siege.by && !a.retreat))) delete p.siege; return; } // a sally that fails only pauses the siege
-    if (p.siege?.by !== b) p.siege = { by: b, days: 0, need: Math.ceil(RULES.occupyDays + p.fort * RULES.siegeDaysPerFort * (1.3 - Math.floor(rnd(st) * 10) / 15)) };
+    if (p.siege?.by !== b) p.siege = { by: b, days: 0, since: st.day, need: Math.ceil(RULES.occupyDays + p.fort * RULES.siegeDaysPerFort * (1.3 - Math.floor(rnd(st) * 10) / 15)) };
     if (++p.siege.days >= p.siege.need) { ev.push({ t: 'occupied', prov: i, by: b, from: p.controller, owner: p.owner }); p.controller = b; delete p.siege; }
   });
 }
@@ -605,12 +608,31 @@ function rulers(st, ev) {
 function events(st, ev) {
   for (const [id, co] of Object.entries(st.countries)) {
     if (rnd(st) < RULES.harvest) { const gain = 20; co.treasury += gain; ev.push({ t: 'event', kind: 'harvest', by: id, gain }); }
-    if (rnd(st) < RULES.plague) { const ts = st.settlements.filter(s => st.provinces[s.prov].controller === id); if (ts.length) { const s = ts[Math.floor(rnd(st) * ts.length)]; s.pop = Math.round(s.pop * .8); ev.push({ t: 'event', kind: 'plague', by: id, settlement: s.id }); } }
+    if (rnd(st) < RULES.plague) { const ts = st.settlements.filter(s => st.provinces[s.prov].controller === id); if (ts.length) outbreak(st, ts[Math.floor(rnd(st) * ts.length)].prov, ev); }
   }
+}
+// ---------- disease: st.sick = { province: months left }, st.immune = { province: day immunity ends } ----------
+export function outbreak(st, i, ev, months = RULES.sickMonths, force = false) { // force: a historical epidemic ignores immunity
+  if (st.sick?.[i] || !force && st.immune?.[i] > st.day) return false; delete st.immune?.[i]; (st.sick ??= {})[i] = months; const by = st.provinces[i].controller;
+  if (ev && by && !Object.keys(st.sick).some(j => +j !== i && st.provinces[j].controller === by)) ev.push({ t: 'outbreak', by, prov: i }); // logged once per realm, not per town
+  return true;
+}
+const big = (st, i) => st.settlements.some(t => t.prov === i && t.pop >= 10000) ? 2 : 1;
+function disease(st, geo, ev) {
+  const sick = Object.keys(st.sick || {}).map(Number);
+  for (const i of sick) {
+    const f = 1 - RULES.sickToll, p = st.provinces[i]; p.pop = Math.round(p.pop * f); for (const t of st.settlements) if (t.prov === i) t.pop = Math.round(t.pop * f);
+    for (const [j] of geo.adj[i]) if (rnd(st) < RULES.spreadLand * big(st, i) * big(st, j)) outbreak(st, j, ev);
+    if (geo.seats[i].coast) for (const [j] of geo.sea[i]) if (rnd(st) < RULES.spreadSea * big(st, i) * big(st, j)) outbreak(st, j, ev);
+    if (--st.sick[i] <= 0) { delete st.sick[i]; (st.immune ??= {})[i] = st.day + RULES.immuneDays; }
+  }
+  for (const a of st.armies) { const g = st.provinces[a.prov].siege, camp = g?.by === a.owner && st.day - (g.since ?? st.day) > RULES.siegeSickDays; // camp fever
+    if (st.sick?.[a.prov] || camp) for (const u in a.units) a.units[u] = Math.max(1, Math.round(a.units[u] * (1 - RULES.sickArmy))); }
+  if (st.immune) for (const k in st.immune) if (st.immune[k] <= st.day) delete st.immune[k];
 }
 
 // ---------- history: notable events and the player's orders, newest last, capped ----------
-const LOGGED = new Set(['retired', 'naval', 'offer', 'succession', 'history', 'war', 'peace', 'occupied', 'shattered', 'destroyed', 'founded', 'built', 'project', 'ships', 'event', 'bankrupt', 'abandoned']);
+const LOGGED = new Set(['outbreak', 'retired', 'naval', 'offer', 'succession', 'history', 'war', 'peace', 'occupied', 'shattered', 'destroyed', 'founded', 'built', 'project', 'ships', 'event', 'bankrupt', 'abandoned']);
 export const record = (st, list) => { if (!list.length) return; st.log.push(...list.map(e => ({ day: st.day, ...e }))); if (st.log.length > RULES.logMax) st.log.splice(0, st.log.length - RULES.logMax); };
 
 // a realm leaves the world (scripted collapse): everything that points at it goes; its land and armies must already be handed on
@@ -655,6 +677,7 @@ export function orderGuide(st, geo) {
     'ทัพเรือ: ข้ามทะเลขณะศัตรูมีเรือมากกว่าและมีท่าในระยะ จะถูกสกัดจมทหารได้ถึง 30% · กองเรือของคู่สงครามที่อยู่ในระยะรบกันทุกเดือน ฝ่ายแพ้ถูกปิดอ่าว (ต่อเรือเพิ่มด้วย ships)',
     `เสบียง: ทัพนอกแดนเรา/พันธมิตร ค่าบำรุง 2 เท่า · อยู่ได้โดยไม่เสียคน ไพร่ 1 เดือน ปืนคาบศิลา 2 ไรเฟิล 3 ทหารราบ/ยานเกราะ 4 (ทัพผสมนับหน่วยที่แย่สุด) เลยจากนั้นล้มตายเดือนละ ${RULES.attrition * 100}% (×2 ไม่มีแดนเราติดกัน · ×2 หน้าฝน พ.ค.–ต.ค. ในเอเชีย · ×2 ยานเกราะไม่มีน้ำมัน · ×½ มีแหล่งอาหาร) · ทัพริมทะเลไม่เสียคนถ้าเรือเราพอขนทั้งทัพและไม่ถูกปิดอ่าว · ${monsoon(st, geo.seats[co.capital]) ? '🌧 ตอนนี้หน้าฝน ไม่ควรยกทัพลึก' : 'ตอนนี้หน้าแล้ง'} · ทัพเรานอกแดน: ${st.armies.filter(a => a.owner === me && a.abroad).map(a => `${a.id} ${a.abroad}/${supplyOf(st, a)} เดือน`).join(', ') || '-'} · ระบบอัตโนมัติจะไม่ยกทัพไปไกลเกิน ${RULES.autoDays} วันเดิน ศึกไกลต้องสั่ง move เอง`,
     'วัสดุก่อสร้าง (ไม่มีในแดน = ต้องนำเข้า ราคา ×' + RULES.importCost + '): ' + Object.entries(BUILD_NEEDS).map(([k, g]) => `${BUILDINGS[k]?.name || 'เรือ'} ใช้${GOODS[g]?.[0] || (g === 'food' ? 'แหล่งอาหาร' : 'สินค้าการค้า')}${dear(co, k) > 1 ? ' ✗' : ' ✓'}`).join(' · '),
+    'โรคระบาดในแดนเรา (จังหวัด·เหลือกี่เดือน): ' + (Object.entries(st.sick || {}).filter(([i]) => st.provinces[i].controller === me).map(([i, m]) => `${i} ${name(+i)}·${m}`).join(', ') || '-') + ` · โรคลามไปเมืองติดกันและเมืองท่า เมืองใหญ่ติดง่าย · ทัพในเมืองที่มีโรคหรือล้อมเมืองนานเกิน ${RULES.siegeSickDays} วัน เสียคนเดือนละ ${RULES.sickArmy * 100}%`,
     'กองทัพ: ' + st.armies.filter(a => a.owner === me).map(a => `${a.id}@${name(a.prov)} ${armyMen(a)} นาย`).join(' · '),
     'แหล่งใต้ดินที่เทคเราเห็นแล้วแต่ยังไม่ได้คุม (ใกล้สุด): ' + (geo.seats.map((x, i) => i).filter(i => seesDeep(co, geo.seats[i].deep) && st.provinces[i].controller !== me).sort((i, j) => dist(geo.seats[i], geo.seats[co.capital]) - dist(geo.seats[j], geo.seats[co.capital])).slice(0, 6).map(i => `${GOODS[geo.seats[i].deep][0]}@${i} ${name(i)} (${st.provinces[i].controller || 'ว่าง'})`).join(' · ') || '-'),
     'ทรัพยากรที่เราคุม: ' + ((co.goods || []).map(g => `${GOODS[g][0]} (${goodEffect(g)})`).join(', ') || '-') + ' · แย่งเมืองที่มีทรัพยากรที่เราไม่มีได้ ช้าง/ม้าเพิ่มกำลังทัพ เหล็กทำให้ทหารปืนถูกลง',

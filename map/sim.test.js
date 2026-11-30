@@ -1,7 +1,7 @@
 // node map/sim.test.js — headless checks for the simulation core: geography, routing, a 10-year soak, determinism
 import assert from 'node:assert/strict';
 import { SEED, LAND } from './world.js';
-import { landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor, addRealm, orderGuide, applyOrders, unitOf, resolveProv, canPass, truce, opinion, supplyOf } from './sim.js';
+import { landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor, addRealm, orderGuide, applyOrders, unitOf, resolveProv, canPass, truce, opinion, supplyOf, outbreak } from './sim.js';
 
 const t0 = Date.now(), geo = buildGeo(SEED.sites, landRaster(LAND));
 const N = geo.seats.length, P = id => geo.index[id];
@@ -275,4 +275,10 @@ console.log(`war soak: ${a.s.wars.length} wars open, battle-days ${a.seen.battle
   for (let d = 0; d < RULES.monthDays; d++) step(g, geo); assert.equal(armyMen(a), n, 'a coastal army is fed from the sea');
   fo.goods = ['rice']; const dearShips = command(g, geo, { type: 'ships', by: 'fort', prov: port, n: 10 }).cost; fo.goods = ['rice', 'teak']; const ships = command(g, geo, { type: 'ships', by: 'fort', prov: port, n: 10 }).cost;
   assert.deepEqual([ships, dearShips], [10 * RULES.shipCost, 10 * RULES.shipCost * RULES.importCost], 'no teak, dearer ships'); assert.deepEqual(invariants(g, geo), []); }
+// disease: an outbreak kills, may spread, ends in immunity; an army in a sick town loses men too
+{ const g = newGame(geo, SEED.factions, { player: 'fort' }); Object.values(g.countries).forEach(c => c.auto = false); const a = g.armies.find(x => x.owner === 'fort'), i = a.prov, ev = [];
+  const p0 = g.provinces[i].pop, m0 = armyMen(a); assert.ok(outbreak(g, i, ev) && ev[0].t === 'outbreak' && ev[0].by === 'fort');
+  for (let d = 0; d < RULES.monthDays * (RULES.sickMonths + 1); d++) step(g, geo);
+  assert.ok(!g.sick[i] && g.immune[i] > g.day && !outbreak(g, i, []), 'an outbreak burns out and leaves immunity');
+  assert.ok(g.provinces[i].pop < p0 * (1 + RULES.popGrowth) ** 5 && armyMen(a) < m0, 'the town and the army there both lost people'); assert.deepEqual(invariants(g, geo), []); }
 console.log('ok');

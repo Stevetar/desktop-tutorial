@@ -1,7 +1,7 @@
 // The 1764 world follows history on its own: dated events (Thai calendar in comments) that fire only while their conditions still hold.
 // The player bends history by changing those conditions: ally with Ayutthaya and Burma's war becomes yours, hold the capital and it never falls.
 // Runs after each sim step (app tickSim, tests). Every event fires once; st.done keeps the ids. ponytail: one script per era (st.era), no editor.
-import { command, addRealm, removeRealm, record, like, atWar, allies, dist, armyMen } from './sim.js';
+import { command, addRealm, removeRealm, record, like, atWar, allies, dist, armyMen, outbreak } from './sim.js';
 
 // dates: an event's at/until are days from 1 Jan 1764 (fixed when the lists load, REL = 0); inside run() D() gives the save's own day numbers,
 // because chronicle sets REL to the save's offset (a 1657 world counts its days from 1 Jan 1657)
@@ -302,6 +302,8 @@ const rename = (id, at, rid, name, ruler, born, text) => ({ id, at, until: at + 
 const king = (at, ruler, born, name) => ({ id: 'siam-' + at, at, until: at + 365, run(st) {
   const s = siam(st); if (!free(st, s)) return false; Object.assign(st.countries[s], { ruler, born, ...(name ? { name } : {}) }); return `${ruler} ขึ้นครองราชย์${name ? ' · ' + name : ''}`;
 } });
+// a historical epidemic breaks out in these towns and spreads from there like any other
+const epidemic = (id, at, seats, text, months = 6) => ({ id, at, until: at + 365, run(st, geo) { return seats.filter(x => P(geo, x) != null && outbreak(st, P(geo, x), null, months, true)).length > 0 && text; } });
 const WEST = new Set(['usa', 'canada', 'britain', 'france', 'spain', 'portugal', 'dutch', 'prussia', 'habsburg', 'russia', 'sweden', 'denmark', 'poland']);
 const techAt = y => y < 1700 ? 2 : y < 1800 ? 3 : y < 1860 ? 4 : y < 1900 ? 5 : y < 1940 ? 6 : y < 1960 ? 7 : y < 1990 ? 8 : y < 2010 ? 9 : 10;
 const BRIDGE = [ // พ.ศ. 2231-2307: Ayutthaya's last century, until the world of 1764
@@ -483,6 +485,10 @@ const MODERN = [ // พ.ศ. 2325 → ปัจจุบัน
   rise('angola', D(1975, 11, 11), 'angola', 'แองโกลา', '#b71c1c', 'luanda', [[11.6, 24.1, -18, -4.4]], ['portugal'], 'อากอสตีนโย เนโต', 1922, 'แองโกลาได้รับเอกราชจากโปรตุเกส'),
   rise('zimbabwe', D(1980, 4, 18), 'zimbabwe', 'ซิมบับเว', '#2e7d32', 'mutapa', [[25, 33.1, -22.4, -15.6]], ['britain'], 'โรเบิร์ต มูกาเบ', 1924, 'ซิมบับเวได้รับเอกราช'),
   { id: 'mandela', at: D(1994, 5, 10), until: D(1995, 5, 1), run(st) { if (!free(st, 'southafrica')) return false; Object.assign(st.countries.southafrica, { name: 'แอฟริกาใต้', ruler: 'เนลสัน แมนเดลา', born: 1918 }); return 'สิ้นสุดนโยบายแบ่งแยกสีผิว เนลสัน แมนเดลาเป็นประธานาธิบดีผิวดำคนแรกของแอฟริกาใต้'; } },
+  epidemic('cholera-1820', D(1820, 6, 1), ['bangkok', 'calcutta', 'batavia'], 'อหิวาตกโรคระบาดใหญ่ในบางกอก ปีมะโรง พ.ศ. 2363 คนตายราวสามหมื่น ลามมาจากเบงกอลทางเรือสินค้า'),
+  epidemic('cholera-1849', D(1849, 6, 1), ['bangkok'], 'อหิวาตกโรคระบาดในบางกอกอีกครั้ง พ.ศ. 2392 คนตายหลายหมื่น'),
+  epidemic('plague-1894', D(1894, 5, 1), ['guangzhou', 'bombay'], 'กาฬโรคระบาดใหญ่ในกวางตุ้งและฮ่องกง ลามทางเรือไปถึงบอมเบย์'),
+  epidemic('flu-1918', D(1918, 10, 1), ['bangkok', 'london', 'paris', 'bombay', 'calcutta', 'newyork', 'guangzhou', 'batavia', 'cairo'], 'ไข้หวัดใหญ่สเปนระบาดทั่วโลก สยามป่วยกว่าสองล้านคน เสียชีวิตราวแปดหมื่น'),
   { id: 'today', at: D(2026, 1, 1), until: D(2027, 1, 1), run() { return 'มาถึงปัจจุบันแล้ว ต่อจากนี้ไม่มีพงศาวดารให้เดินตาม โลกเดินตามการกระทำของท่านล้วนๆ'; } },
   { id: 'tech-floor', at: D(1690, 1, 1), until: D(2040, 1, 1), every: 365, run(st) { // ทั่วโลกไต่เทคตามปี: ตะวันตกนำ เอเชียตามหลัง (ญี่ปุ่นทันหลังเมจิ)
     const y = 1764 + (st.day + REL) / 365; for (const [id, co] of Object.entries(st.countries)) co.tech.land = Math.max(co.tech.land, techAt(WEST.has(id) || id === 'japan' && y > 1890 ? y : y - (y < 1900 ? 60 : y < 1970 ? 30 : 15)));
