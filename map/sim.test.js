@@ -186,7 +186,7 @@ assert.equal(st.armies.filter(a => a.owner === 'fort').reduce((n, a) => n + army
   const reply = `ท่านสั่งเดินทัพและเกณฑ์ไพร่\n\`\`\`orders\n[{"type":"move","army":${mine.id},"to":${to}},{"type":"move","army":${theirs.id},"to":${to},"by":"ava"},{"type":"recruit","prov":${wild},"unit":"levy","men":300}]\n\`\`\`\nและ\n\`\`\`orders\n{oops\n\`\`\``;
   const res = applyOrders(g, geo, reply);
   assert.deepEqual(res.map(r => r.ok), [true, false, true, false], 'own orders run; other realms\' armies and broken JSON are refused');
-  assert.equal(res[1].reason, 'ไม่ใช่กองทัพของฝ่ายนี้', 'no god mode even if the text claims another realm');
+  assert.equal(res[1].reason, 'สั่งแทนฝ่ายอื่นไม่ได้', 'no god mode even if the text claims another realm');
   assert.deepEqual(applyOrders(g, geo, '{"type":"declare","target":"ava"}'), [], 'orders only count inside an orders block');
   const first = applyOrders(g, geo, '```orders\n{"type":"declare","target":"อังวะ"}\n```')[0]; assert.ok(!first.ok && first.reason.startsWith('⚖') && !atWar(g, 'me', 'ava'), 'a losing war needs a second yes; realm names resolve');
   assert.ok(applyOrders(g, geo, '```orders\n{"type":"declare","target":"ava","confirm":true}\n```')[0].ok && atWar(g, 'me', 'ava'));

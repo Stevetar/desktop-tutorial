@@ -494,10 +494,10 @@ EVENTS.push(...MODERN); EVENTS_1657.push(...BRIDGE, { ...EVENTS[0], id: 'setup-1
 export function chronicle(st, geo) {
   const done = st.done ??= [], ev = [];
   for (const w of [...st.wars]) if (w[4] && st.day >= w[3] && !w.includes(st.player)) { // scripted campaigns close on their date
-    const annex = w[4] === 'annex' && command(st, geo, { type: 'peace', by: w[0], target: w[1], annex: true }).ok;
+    const nm = [w[0], w[1]].map(x => st.countries[x].name), annex = w[4] === 'annex' && command(st, geo, { type: 'peace', by: w[0], target: w[1], annex: true }).ok; // names first: a realm that loses its last town is removed
     const side = x => [x, ...allies(st, x)], a = side(w[0]), b = side(w[1]);
     for (const o of [...st.wars]) if (o !== w && !o[4] && !o.includes(st.player) && (a.includes(o[0]) && b.includes(o[1]) || b.includes(o[0]) && a.includes(o[1]))) command(st, geo, { type: 'peace', by: o[0], target: o[1] }); // the allies it called in go home too
-    if (annex || command(st, geo, { type: 'peace', by: w[0], target: w[1] }).ok) ev.push({ t: 'history', text: `${st.countries[w[0]].name} กับ ${st.countries[w[1]].name} เลิกรบ${annex ? ' ฝ่ายแรกได้ดินแดนที่ยึดไว้' : ''}` });
+    if (annex || command(st, geo, { type: 'peace', by: w[0], target: w[1] }).ok) ev.push({ t: 'history', text: `${nm[0]} กับ ${nm[1]} เลิกรบ${annex ? ' ฝ่ายแรกได้ดินแดนที่ยึดไว้' : ''}` });
   }
   REL = ((st.year0 || 1764) === 1764 ? 0 : (Date.UTC(st.year0, 0, 1) - Y0) / 864e5); const now = st.day + REL;
   for (const e of st.era === 1657 ? EVENTS_1657 : EVENTS) {
