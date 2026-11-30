@@ -135,7 +135,7 @@ export const offerFrom = (st, from, to) => (st.offers || []).find(o => o.by === 
 export function accepts(st, who, from, kind) {
   const r = blocMight(st, from) / Math.max(1, blocMight(st, who)), o = opinion(st, who, from), sc = warScore(st, who, from), name = st.countries[who].name;
   const yes = { ok: true }, no = why => ({ ok: false, reason: `${name}ปฏิเสธ: ${why} (กำลังเรา:เขา ${r.toFixed(2)} · ความสัมพันธ์ ${o})` });
-  if (kind === 'peace') return offerFrom(st, who, from) || o >= 30 || (sc <= 0 && r >= .5) ? yes : no(sc > 0 ? `เขากำลังได้เปรียบ ยึดของเราได้ ${sc} จังหวัด` : 'เขาแข็งกว่ามาก ส่งบรรณาการ (gift) หรือยอมเป็นประเทศราช (submit) ก่อน');
+  if (kind === 'peace') return offerFrom(st, who, from) || o >= 30 || (sc <= 0 && r >= .5) ? yes : no(sc > 0 ? `เขากำลังได้เปรียบ ยึดของเราได้ ${sc} จังหวัด` : `เขาแข็งกว่ามาก จะยอมเมื่อความสัมพันธ์ถึง 30 (ตอนนี้ ${o}) หรือกำลังเราถึงครึ่งหนึ่งของเขา หรือเรายอมเป็นประเทศราช (submit)`);
   if (kind === 'annex') return sc < 0 && r >= 1 ? yes : no('ยังไม่แพ้ขนาดยอมยกดินแดนให้');
   if (kind === 'alliance') return o >= 25 || Object.keys(st.countries).some(x => atWar(st, who, x) && atWar(st, from, x)) && r >= .3 ? yes : no('ยังไม่สนิทพอ (ต้องการความสัมพันธ์ 25 หรือมีศัตรูร่วมกัน)');
   if (kind === 'vassal') return (r >= 3 && o >= -10) || (atWar(st, who, from) && sc <= -2 && r >= 1.5) ? yes : no('ยังไม่ยอมก้มหัวให้ ต้องแข็งกว่า 3 เท่า หรือชนะสงครามจนยึดได้ 2 จังหวัด');
@@ -503,7 +503,9 @@ export function addRealm(st, geo, { id, name, color = '#8e2b2b', prov, men = 200
 // our provinces, where our armies stand, and two rings of neighbours (capped)
 const near = (st, geo, me) => { const set = new Set(); st.provinces.forEach((p, i) => { if (p.controller === me) set.add(i); }); for (const a of st.armies) if (a.owner === me) set.add(a.prov);
   for (let k = 0; k < 2; k++) for (const i of [...set]) for (const [j] of geo.adj[i]) set.add(j); return [...set].slice(0, 80); };
-const neighbours = (st, geo, me) => [...new Set([...near(st, geo, me).map(i => st.provinces[i].controller), ...st.wars.filter(w => w.includes(me)).flat(), ...allies(st, me)])].filter(k => k && k !== me && st.countries[k]).slice(0, 15);
+// realms that matter to us: at war with us, our friends, those next door, then the nearest capitals (a host can't target a realm it never heard of)
+const neighbours = (st, geo, me) => { const home = geo.seats[st.countries[me].capital], byDist = Object.keys(st.countries).sort((a, b) => dist(geo.seats[st.countries[a].capital], home) - dist(geo.seats[st.countries[b].capital], home));
+  return [...new Set([...st.wars.filter(w => w.includes(me)).flat(), ...allies(st, me), ...near(st, geo, me).map(i => st.provinces[i].controller), ...byDist])].filter(k => k && k !== me && st.countries[k]).slice(0, 15); };
 export function orderGuide(st, geo) {
   const me = st.player, co = st.countries[me], name = i => geo.seats[i].name || geo.seats[i].id;
   return [`คำสั่งที่ใช้ได้ (ตอบเป็นบล็อก \`\`\`orders [ ... ] \`\`\` ฝ่าย ${me} เท่านั้น จังหวัดใส่เป็น id ได้):`,
@@ -516,6 +518,7 @@ export function orderGuide(st, geo) {
     'เมือง: ' + st.settlements.filter(s => st.provinces[s.prov].controller === me).map(s => `${s.id} ${s.name}`).join(' · '),
     `ผู้ปกครอง: ${co.ruler || '-'}${co.overlord ? ' · เป็นประเทศราชของ ' + co.overlord : ''} · พันธมิตร: ${allies(st, me).join(', ') || '-'} · ข้อเสนอรอตอบ: ${(st.offers || []).filter(o => o.to === me).map(o => o.by + ' ขอสงบศึก (สั่ง peace เพื่อรับ)').join(', ') || '-'}`,
     'เพื่อนบ้าน (id ชื่อ · กำลัง · ความสัมพันธ์ · ผู้ปกครอง): ' + neighbours(st, geo, me).map(k => `${k} ${st.countries[k].name} · ${Math.round(might(st, k))} · ${opinion(st, me, k)}${atWar(st, me, k) ? ' · ⚔' : ''}${st.countries[k].overlord ? ' · ราชของ ' + st.countries[k].overlord : ''}`).join(' | '),
+    'ทัพศัตรูใกล้ตัว (อย่าส่งทัพเล็กเดินผ่าน): ' + (st.armies.filter(a => atWar(st, me, a.owner) && near(st, geo, me).includes(a.prov)).map(a => `${a.owner} ${armyMen(a)} นาย@${a.prov} ${name(a.prov)}${a.path ? '→' + name(a.path.at(-1)) : ''}`).join(' · ') || '-'),
     'จังหวัดรอบตัว (ใช้เลขนี้ใน to/prov ได้เลย): ' + near(st, geo, me).map(i => `${i} ${name(i)}${st.provinces[i].owner ? '/' + st.provinces[i].owner : '/ว่าง'}`).join(' · ')].join('\n');
 }
 // a province from whatever the host wrote: index, site id, {lon,lat}, or a town name that only partly matches ("บางกอก" → "บางกอก (ธนบุรี)")
