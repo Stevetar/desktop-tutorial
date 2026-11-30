@@ -1,6 +1,6 @@
 // node map/world.test.js — one self-check for the patch engine + geography
 import assert from 'node:assert/strict';
-import { SEED, isLand, checkPath, extractPatches, applyPatch, replay, stocksAt, dateTH, taskDue, power } from './world.js';
+import { SEED, isLand, checkPath, extractPatches, applyPatch, replay, stocksAt, dateTH, taskDue, power, armyStacks } from './world.js';
 
 // seed geography: every real site on land, every fleet path at sea
 for (const s of SEED.sites) if (s.pop > 0 && s.id !== 'pak') assert.ok(isLand(s.lon, s.lat), `site ${s.id} should be on land`);
@@ -80,4 +80,13 @@ const pw = applyPatch(SEED, { ep: 99, ops: [{ op: 'set', path: 'res.shells127', 
 const p1 = power(pw.state, 'fort'); assert.ok(p1.mods.some(m => m.id === 'lowshells') && p1.mods.some(m => m.id === 'morale') && pw.warnings.length === 1);
 assert.ok(!power(applyPatch(pw.state, { ep: 100, ops: [{ op: 'clock', day: 31 }] }).state, 'fort').mods.some(m => m.id === 'morale'), 'modifier expires');
 assert.equal(power(SEED, 'ava').land, Math.round(40000 * 1.15), 'ava land tech 2 = x1, veterans +15%');
+// army stacks
+const st0 = armyStacks(SEED), fortA = st0.find(a => a.owner === 'fort'), avaA = st0.find(a => a.owner === 'ava');
+assert.ok(fortA.auto && fortA.men === 4000 + 110 + 1700 && avaA.men === 40000 && avaA.lon === 95.98, 'auto stacks at capitals');
+const ar = applyPatch(SEED, { ep: 99, ops: [{ op: 'army', army: { id: 'ava-south', owner: 'ava', label: 'ทัพใต้', at: 'mottama', men: 15000, morale: 70, battle: true } },
+  { op: 'army', army: { id: 'ava-south', men: 12000 } }, { op: 'army', army: { id: 'x', owner: 'nobody', at: 'fort' } }] });
+const as = armyStacks(ar.state).filter(a => a.owner === 'ava'), sub = as.find(a => !a.auto), main = as.find(a => a.auto);
+assert.ok(sub.men === 12000 && sub.morale === 70 && sub.battle && ar.warnings.length === 1, 'explicit army updates in place');
+assert.equal(main.men, 40000 - 12000, 'main stack keeps the rest');
+assert.equal(armyStacks(applyPatch(ar.state, { ep: 100, ops: [{ op: 'removeArmy', id: 'ava-south' }] }).state).find(a => a.owner === 'ava').men, 40000);
 console.log('ok');

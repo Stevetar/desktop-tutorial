@@ -85,6 +85,7 @@ export const SEED = {
          sharpshooters: 110, crew: 125, inspectionTeam: 10, antibioticBatch: 7, rice: 'ตึง',
          oil: 300, steelKg: 500, ironKg: 2000, parts: 3000 }, // stockpiles: every <x>PerMonth rate accrues into <x> each game month
   clock: { day: 0 }, // game days since 1 Jan 1771; the app owns the running clock, patches carry it in a `clock` op
+  armies: [], // explicit stacks from the story; factions without any get one automatic stack at their capital
   mods: [{ id: 'ava-veterans', f: 'ava', label: 'ทหารผ่านศึกตีกรุง', pct: 15, type: 'land' }, { id: 'ava-paknam-loss', f: 'ava', label: 'เสียกองเรือที่ปากน้ำ', pct: -40, type: 'naval', until: 180 }],
   tasks: [{ id: 'ava3', label: 'กองทัพอังวะรอบสามมาถึงปากน้ำ', days: 270, start: 0, major: true, kind: 'war', at: 'pak', then: [] }],
   factions: {
@@ -257,6 +258,24 @@ export function modifiers(st, fid) { // stored story modifiers that haven't expi
   if (bad) add('troubled', `เมืองถูกล้อม/ไฟไหม้ ${bad} แห่ง`, -5 * Math.min(bad, 4), 'all');
   return out;
 }
+// army stacks drawn on the map: explicit ones, else one automatic stack per faction at its biggest city
+export function armyStacks(st) {
+  const out = (st.armies || []).map(a => ({ ...a, auto: false })), detached = {};
+  for (const a of out) detached[a.owner] = (detached[a.owner] || 0) + (a.men || 0);
+  for (const fid of Object.keys(st.factions)) { // the main stack keeps whatever wasn't sent off in explicit armies
+    if (fid === 'neutral') continue;
+    const own = st.sites.filter(s => s.owner === fid && s.pop > 0), cap = own.find(s => s.id === fid) || own.sort((a, b) => b.pop - a.pop)[0]; if (!cap) continue; // capital = site named after the faction, else the biggest
+    const p = power(st, fid), land = p.units.filter(u => !u.naval), total = land.reduce((n, u) => n + u.count, 0), men = total - (detached[fid] || 0); if (men <= 0) continue;
+    out.push({ id: 'auto-' + fid, owner: fid, label: fid === PLAYER ? 'กองทัพท่านเรือเหล็ก' : 'กองทัพหลัก', lon: cap.lon, lat: cap.lat, men, tech: Math.round(land.reduce((n, u) => n + u.tech * u.count, 0) / total), auto: true, units: detached[fid] ? undefined : land });
+  }
+  for (const a of out) { // morale reflects the land advantages/disadvantages unless the story set it
+    const pct = modifiers(st, a.owner).filter(m => m.type === 'land' || m.type === 'all').reduce((n, m) => n + m.pct, 0);
+    a.morale ??= Math.max(10, Math.min(100, 85 + pct)); a.tech ??= +st.factions[a.owner]?.army?.tech || 2;
+    a.stars ??= a.tech >= 8 ? 3 : a.tech >= 5 ? 2 : a.tech >= 3 ? 1 : 0;
+    a.power = Math.round((a.men || 0) * 1.3 ** (a.tech - 2));
+  }
+  return out;
+}
 export function power(st, fid) {
   const f = st.factions[fid] || {}, mods = modifiers(st, fid), pct = t => mods.filter(m => m.type === t || m.type === 'all').reduce((a, m) => a + m.pct, 0);
   const num = v => typeof v === 'number' ? v : 0, units = [];
@@ -400,6 +419,19 @@ export function applyPatch(state0, patch) {
           if (Number(m.days) > 0) v.until = (st.clock?.day ?? 0) + Math.round(Number(m.days));
           const k = st.mods.findIndex(x => x.id === v.id); k < 0 ? st.mods.push(v) : (st.mods[k] = v); break;
         }
+        case 'army': { // { army: { id, owner, label, at?: siteId | lon+lat, men, tech?, morale? (0-100), stars? (0-3), battle? } }
+          const a = o.army || {}; st.armies ??= [];
+          const prev = st.armies.find(x => x.id === a.id), t = a.at ? site(a.at) : null;
+          const lon = t ? t.lon : Number(a.lon ?? prev?.lon), lat = t ? t.lat : Number(a.lat ?? prev?.lat);
+          if (!a.id || !st.factions[a.owner ?? prev?.owner] || !Number.isFinite(lon) || !Number.isFinite(lat)) { warn(`${L}: army ต้องมี id, owner ที่รู้จัก และ at (site) หรือ lon/lat`); break; }
+          if (a.at && !t) warn(`${L}: ไม่รู้จัก site "${a.at}"`);
+          const v = { ...(prev || {}), id: String(a.id), owner: String(a.owner ?? prev.owner), label: String(a.label ?? prev?.label ?? a.id).slice(0, 60), lon, lat };
+          for (const k of ['men', 'tech', 'morale', 'stars']) if (a[k] !== undefined) { const n = Number(a[k]); if (Number.isFinite(n)) v[k] = k === 'morale' ? Math.max(0, Math.min(100, n)) : k === 'stars' ? Math.max(0, Math.min(3, Math.round(n))) : Math.max(0, n); else warn(`${L}: ${k} ต้องเป็นตัวเลข`); }
+          if (a.battle !== undefined) v.battle = !!a.battle;
+          const k = st.armies.findIndex(x => x.id === v.id); k < 0 ? st.armies.push(v) : (st.armies[k] = v);
+          if (v.owner === PLAYER) reveal(st, lon, lat, 1.5); break;
+        }
+        case 'removeArmy': { st.armies ??= []; const k = st.armies.findIndex(a => a.id === o.id); if (k < 0) warn(`${L}: ไม่รู้จักกองทัพ "${o.id}"`); else st.armies.splice(k, 1); break; }
         case 'removeModifier': { st.mods ??= []; const k = st.mods.findIndex(m => m.id === o.id); if (k < 0) warn(`${L}: ไม่รู้จัก modifier "${o.id}"`); else st.mods.splice(k, 1); break; }
         case 'cancelTask': { st.tasks ??= []; const k = st.tasks.findIndex(t => t.id === o.id); if (k < 0) warn(`${L}: ไม่รู้จักงาน "${o.id}"`); else st.tasks.splice(k, 1); break; }
         case 'reveal': { // { lon, lat, r } or { at: siteId, r }

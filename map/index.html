@@ -54,12 +54,15 @@
   .res.up { background: rgba(60,130,58,.75); transition: none; } .res.down { background: rgba(150,50,42,.8); transition: none; } .res.chg { background: rgba(140,110,30,.8); transition: none; }
 
   /* tools */
-  #tools { position: fixed; right: var(--gut); top: calc(164px + var(--st)); display: flex; flex-direction: column; gap: 6px; align-items: center; }
-  #tools button { width: 42px; height: 42px; padding: 0; font-size: 18px; background: var(--bg); }
   #note { font-size: 10px; color: rgba(255,255,255,.6); text-shadow: 0 1px 2px #000; writing-mode: vertical-rl; pointer-events: none; margin-top: 2px; }
 
   /* banners: patch results and new events, under the header */
-  #toasts { position: fixed; left: var(--gut); right: 58px; top: calc(164px + var(--st)); display: flex; flex-direction: column; gap: 5px; pointer-events: none; z-index: 4; }
+  #menu { position: fixed; right: var(--gut); top: calc(56px + var(--st)); z-index: 9; display: flex; flex-direction: column; gap: 4px; padding: 6px; background: #11141a; min-width: 220px; }
+  #menu button { text-align: left; background: none; border: 0; padding: 9px 10px; font-size: 14.5px; } #menu button:active { background: rgba(255,255,255,.08); }
+  #menu small { color: var(--dim); font-size: 11px; padding: 4px 10px 2px; border-top: 1px solid var(--line); }
+  #bMenu { min-width: 36px; height: 32px; padding: 0 8px; font-size: 16px; }
+  #info p.adv { color: #9fe39d; } #info p.dis { color: #ff9a8f; } #info .gold { margin-top: 6px; }
+  #toasts { position: fixed; left: var(--gut); right: var(--gut); top: calc(164px + var(--st)); display: flex; flex-direction: column; gap: 5px; pointer-events: none; z-index: 4; }
   .toast { pointer-events: auto; align-self: flex-start; max-width: min(100%, 460px); padding: 6px 12px; font-size: 13px; border-left: 3px solid var(--k, var(--dim)); cursor: pointer; animation: drop .35s ease-out; }
   .toast small { color: var(--dim); margin-right: 6px; } .toast div + div { margin-top: 2px; }
   .toast.diplo { border: 1px solid rgba(217,178,74,.6); border-left-width: 3px; background: rgba(34,28,12,.9); padding: 9px 12px; }
@@ -124,7 +127,7 @@
   .card small { color: var(--dim); margin-right: 6px; }
   #treaties { display: flex; gap: 4px; flex-wrap: wrap; }
   #treaties span { font-size: 12px; border-radius: 999px; padding: 2px 9px; border: 1px solid rgba(108,199,106,.45); }
-  #info { top: calc(164px + var(--st)); width: min(calc(100% - 70px), 380px); left: var(--gut); transform: none; z-index: 4; }
+  #info { top: calc(164px + var(--st)); width: min(calc(100% - 16px), 380px); left: var(--gut); transform: none; z-index: 4; }
   #info h3 { margin: 0 0 4px; font: 700 16px Trirong, serif; } #info p { margin: 2px 0; font-size: 13px; } #info .dim { color: var(--dim); }
   [hidden] { display: none !important; }
 
@@ -140,7 +143,6 @@
   @media (max-height: 500px) {
     #top { right: auto; width: min(46vw, 420px); } #bar .name small, #note { display: none; }
     #dock { right: auto; width: min(46vw, 420px); } #chatLog { height: 34vh; }
-    #tools { top: calc(var(--gut) + var(--st)); flex-direction: row; flex-wrap: wrap; justify-content: flex-end; max-width: 46vw; }
     #toasts, #info { left: calc(min(46vw, 420px) + 16px); top: calc(58px + var(--st)); right: var(--gut); }
     #patchText { height: 40vh; } #memText { height: 30vh; }
   }
@@ -148,7 +150,6 @@
   @media (min-width: 820px) and (min-height: 501px) {
     :root { --gut: 14px; } body { font-size: 15px; }
     #top { right: auto; width: 430px; } #dock { right: auto; width: 430px; } #chatLog { height: 46vh; }
-    #toasts, #info { left: 460px; top: calc(var(--gut) + var(--st)); right: 70px; } #tools { top: calc(var(--gut) + var(--st)); }
     .msg { font-size: 16px; }
   }
   @media (prefers-reduced-motion: reduce) { .toast { animation: none; } .res { transition: none; } }
@@ -157,19 +158,19 @@
 <body>
 <canvas id="map" aria-label="แผนที่ท่านเรือเหล็ก"></canvas>
 <header id="top">
-  <div id="bar" class="panel"><span class="flag"></span><div class="name">ท่านเรือเหล็ก<small id="year"></small></div><span class="sp"></span><button id="bPlay" class="paused" aria-label="เล่นหรือหยุดเวลา">▶</button><button id="bSpeed" aria-label="ความเร็วของเวลา">1×</button><button id="sync" aria-label="สถานะการเซฟ"></button></div>
+  <div id="bar" class="panel"><span class="flag"></span><div class="name">ท่านเรือเหล็ก<small id="year"></small></div><span class="sp"></span><button id="bPlay" class="paused" aria-label="เล่นหรือหยุดเวลา">▶</button><button id="bSpeed" aria-label="ความเร็วของเวลา">1×</button><button id="bMenu" aria-label="เมนู">☰</button><button id="sync" aria-label="สถานะการเซฟ"></button></div>
   <div id="pending" role="status"></div>
   <div id="tasks" aria-label="งานที่กำลังดำเนินการ" hidden></div>
   <div id="res" aria-label="ทรัพยากร"><button id="pwChip" class="res pw" aria-label="อำนาจทหาร"></button></div>
 </header>
-<nav id="tools">
-  <button id="bHome" title="กลับไปที่ภูมิภาค" aria-label="กลับไปที่ภูมิภาค">⌂</button>
-  <button id="bWorld" title="ดูทั้งโลก" aria-label="ดูทั้งโลก">🌍</button>
-  <button id="bPower" title="อำนาจทหาร" aria-label="อำนาจทหาร">⚔</button>
-  <button id="bLog" title="บันทึกเหตุการณ์" aria-label="บันทึกเหตุการณ์">📋</button>
-  <button id="bPatch" title="วาง worldpatch" aria-label="วาง worldpatch">📜</button>
-  <button id="bReplay" title="เล่นย้อนตั้งแต่ตอนแรก" aria-label="เล่นย้อน">⏪</button>
-  <span id="note">ภาพตามเนื้อเรื่อง</span>
+<nav id="menu" class="panel" hidden>
+  <button id="bPower">⚔ อำนาจทหาร</button>
+  <button id="bLog">📋 บันทึกเหตุการณ์และสัญญา</button>
+  <button id="bHome">⌂ กลับไปที่ภูมิภาค</button>
+  <button id="bWorld">🌍 ดูทั้งโลก</button>
+  <button id="bPatch">📜 วาง worldpatch</button>
+  <button id="bReplay">⏪ เล่นย้อนตั้งแต่ตอนแรก</button>
+  <small>ภาพตามเนื้อเรื่อง · แตะป้ายกองทัพบนแผนที่เพื่อดูรายละเอียด</small>
 </nav>
 <div id="toasts" aria-live="polite"></div>
 <div id="info" class="sheet panel" hidden></div>

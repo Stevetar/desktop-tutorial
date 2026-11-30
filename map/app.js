@@ -1,4 +1,4 @@
-import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, applyPatch, extractPatches, replay } from './world.js';
+import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
 
 // ---------- utils ----------
 const $ = id => document.getElementById(id);
@@ -286,7 +286,7 @@ function commit(prev, next, animate) {
   }
   const had = new Set((prev?.explored || []).map(e => e.join(',')));
   if (animate && prev) for (const [lon, lat, r] of next.explored || []) if (!had.has([lon, lat, r].join(','))) fogAnim.push({ lon, lat, r, t0: now, key: lon + ',' + lat + ',' + r });
-  buildPolitical(); buildFog(); buildRoads();
+  buildPolitical(); buildFog(); buildRoads(); stacksCache = null;
   simDay = Math.max(simDay, next.clock?.day ?? 0); renderClock(); renderPower();
 }
 
@@ -420,6 +420,9 @@ function renderPower() {
 }
 const openPower = () => { $('powerSheet').hidden = !$('powerSheet').hidden; $('logSheet').hidden = $('patch').hidden = true; renderPower(); };
 $('bPower').onclick = openPower; $('pwChip').onclick = openPower; $('bPowerClose').onclick = () => { $('powerSheet').hidden = true; };
+$('bMenu').onclick = e => { e.stopPropagation(); $('menu').hidden = !$('menu').hidden; };
+$('menu').addEventListener('click', () => { $('menu').hidden = true; });
+cv.addEventListener('pointerdown', () => { $('menu').hidden = true; });
 $('bLog').onclick = () => { $('logSheet').hidden = !$('logSheet').hidden; $('patch').hidden = true; };
 $('bLogClose').onclick = () => { $('logSheet').hidden = true; };
 $('pending').onclick = () => $('pending').classList.toggle('wrap');
@@ -494,7 +497,26 @@ cv.addEventListener('pointermove', e => {
 const up = e => { if (!ptrs.delete(e.pointerId)) return; if (!ptrs.size && moved < 8) tap(e.clientX, e.clientY); };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', e => { ptrs.delete(e.pointerId); moved = 99; });
 cv.addEventListener('wheel', e => { e.preventDefault(); cam.fly = null; zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * .0015)); }, { passive: false });
+function armyInfo(a) {
+  const fac = state.factions[a.owner], info = $('info'), near = state.sites.filter(s => !fogged(s.lon, s.lat)).sort((p, q) => Math.hypot(p.lon - a.lon, p.lat - a.lat) - Math.hypot(q.lon - a.lon, q.lat - a.lat))[0];
+  const mods = modifiers(state, a.owner).filter(m => ['land', 'all'].includes(m.type));
+  const order = el('button', 'สั่งการหน่วยนี้', 'gold'); order.onclick = () => { $('chatIn').value = `สั่ง${a.label}${a.owner === PLAYER ? '' : ' (' + fac.name + ')'}: `; grow(); openDock(true); $('chatIn').focus(); };
+  info.replaceChildren(el('h3', `${'★'.repeat(a.stars || 0)} ${a.label}`), el('p', fac?.name || a.owner, 'dim'),
+    el('p', `กำลังพล ${fmt(a.men)} นาย · กำลังรบ ${fmt(a.power)}`), el('p', `เทค ${a.tech} · ${LAND_TECH[a.tech] || ''}`), el('p', `ขวัญกำลังใจ ${Math.round(a.morale)}%${a.battle ? ' · ⚔ กำลังรบ' : ''}`),
+    ...(near ? [el('p', `ใกล้ ${near.name}`, 'dim')] : []),
+    ...(a.units || []).map(u => el('p', `· ${u.label} ${fmt(u.count)} (เทค ${u.tech}) = ${fmt(u.power)}`, 'dim')),
+    ...mods.map(m => el('p', `${m.pct > 0 ? '▲ +' : '▼ '}${m.pct}% ${m.label}`, m.pct > 0 ? 'adv' : 'dis')),
+    ...(a.owner === PLAYER || sample ? [order] : []));
+  info.hidden = false;
+}
 function tap(x, y) {
+  for (const [kind, list, b] of [...counterHits].reverse()) if (x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]) {
+    if (kind === 'army') return armyInfo(list[0]);
+    const info = $('info'), MODE = { patrol: 'ลาดตระเวน', transit: 'เดินเรือประจำ', idle: 'จอด', battle: '⚔ กำลังรบ', goto: 'กำลังเดินทาง' };
+    info.replaceChildren(el('h3', list.length > 1 ? `กองเรือ ${list.length} หน่วย` : list[0].note || list[0].id), el('p', state.factions[list[0].owner]?.name || list[0].owner, 'dim'),
+      ...list.map(o => el('p', `${SHIP_TH[o.kind] || o.kind} ×${o.count || 1} · ${o.note || o.id} · ${MODE[o.mode] || o.mode} · กำลัง ${fmt(shipStrength(o.kind) * Math.max(1, o.count || 1))}`)));
+    info.hidden = false; return;
+  }
   const info = $('info'); let best = null, bd = 22;
   for (const s of state.sites) { const a = anim.sites[s.id]; if (!a) continue; const [lo, la] = sitePos(a); if (fogged(lo, la)) continue; const d = Math.hypot(X(lo) - x, Y(la) - y) - (cam.s > 700 ? cityR(a.n) * cam.s : 0); if (d < bd) { bd = d; best = ['s', s]; } }
   for (const f of state.fleets) { const fa = anim.fleets[f.id]; if (!fa) continue; const [lo, la] = fleetPos(f, fa); if (f.owner !== PLAYER && fogged(lo, la)) continue; const d = Math.hypot(X(lo) - x, Y(la) - y); if (d < bd) { bd = d; best = ['f', f]; } }
@@ -892,6 +914,56 @@ function drawWaves(alpha) { // near zoom only: a few flickering wave ticks on op
   }
   ctx.globalAlpha = 1;
 }
+// ---------- EU-style unit counters: shield in faction colour, strength box, morale bar, stars; tappable ----------
+let counterHits = [], stacksCache = null;
+const short = n => n >= 1e4 ? Math.round(n / 1000) + 'k' : n >= 1000 ? (n / 1000).toFixed(1).replace('.0', '') + 'k' : String(Math.round(n));
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+function counter(x, y, o, naval) { // (x, y) = left edge, vertical centre
+  const col = state.factions[o.owner]?.color || '#888', bw = naval ? 36 : 46, h = naval ? 15 : 17, sx = x, bx = x + 12;
+  ctx.font = `700 ${naval ? 10 : 11}px Sarabun, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  rr(bx, y - h / 2, bw, h, 3); ctx.fillStyle = o.battle ? 'rgba(70,14,12,.94)' : 'rgba(18,18,20,.92)'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = o.owner === PLAYER ? '#d9b24a' : '#6b5a32'; ctx.stroke();
+  ctx.fillStyle = '#f4ecd8'; ctx.fillText(naval ? '⚓' + o.count : short(o.men), bx + 6 + (bw - 12) / 2, y + .5);
+  if (!naval) { // morale bar, green → red
+    const m = clamp((o.morale ?? 100) / 100), bh = h - 4; ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(bx + bw - 6, y - bh / 2, 4, bh);
+    ctx.fillStyle = m > .66 ? '#3fbf4a' : m > .33 ? '#d9b24a' : '#e0574a'; ctx.fillRect(bx + bw - 6, y + bh / 2 - bh * m, 4, bh * m);
+  }
+  // shield
+  const sw = naval ? 14 : 18, sh = naval ? 17 : 22, ty = y - sh / 2;
+  ctx.beginPath(); ctx.moveTo(sx, ty); ctx.lineTo(sx + sw, ty); ctx.lineTo(sx + sw, ty + sh * .55); ctx.quadraticCurveTo(sx + sw, ty + sh * .9, sx + sw / 2, ty + sh); ctx.quadraticCurveTo(sx, ty + sh * .9, sx, ty + sh * .55); ctx.closePath();
+  ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#c9a64a'; ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.font = `700 ${naval ? 8 : 10}px Sarabun, sans-serif`; ctx.fillText((state.factions[o.owner]?.name || '?').replace(/^ผู้|^ชุมนุม|^บริษัท/, '').trim()[0] || '?', sx + sw / 2, ty + sh * .42);
+  if (o.stars) { ctx.fillStyle = '#e8c04a'; ctx.font = '9px sans-serif'; ctx.fillText('★'.repeat(o.stars), bx + 4 + o.stars * 4, y - h / 2 - 5); }
+  if (o.battle) { ctx.font = '12px sans-serif'; ctx.globalAlpha = RM.matches || (now / 300) % 2 < 1 ? 1 : .4; ctx.fillText('⚔', sx + sw / 2, ty - 7); ctx.globalAlpha = 1; }
+  ctx.textBaseline = 'alphabetic';
+  return [sx - 4, y - h / 2 - 10, bx + bw + 4, y + h / 2 + 4];
+}
+function drawCounters() {
+  counterHits = [];
+  if (cam.s < 6) return;
+  stacksCache ??= armyStacks(state);
+  const placed = [], place = (x, y, naval) => { // greedy: slide down until it doesn't cover an earlier counter
+    const w = (naval ? 36 : 46) + 16, h = naval ? 19 : 25;
+    for (let k = 0; k < 6; k++, y += h) if (!placed.some(r => x < r[2] && x + w > r[0] && y - h / 2 < r[3] && y + h / 2 > r[1])) break;
+    placed.push([x - 4, y - h / 2, x + w, y + h / 2]); return y;
+  };
+  for (const a of stacksCache) { // armies first: they get the best spot
+    if (a.owner !== PLAYER && fogged(a.lon, a.lat)) continue;
+    const x = X(a.lon), y = Y(a.lat); if (!onScreen(x, y, 80)) continue;
+    const off = cam.s > 700 ? cityR(anim.sites[state.sites.find(s => s.lon === a.lon && s.lat === a.lat)?.id]?.n || 20) * cam.s + 10 : 14;
+    counterHits.push(['army', [a], counter(x - 30, place(x - 30, y + off, false), a, false)]);
+  }
+  if (cam.s > 600) return; // up close the ship sprites speak for themselves
+  const groups = []; // one counter per owner per cluster of nearby fleets
+  for (const f of state.fleets) {
+    if (!shipStrength(f.kind) && f.kind !== 'tanker') continue;
+    const fa = anim.fleets[f.id]; if (!fa) continue; const [lon, lat] = fleetPos(f, fa);
+    if (f.owner !== PLAYER && fogged(lon, lat)) continue;
+    const x = X(lon), y = Y(lat); if (!onScreen(x, y, 60)) continue;
+    const g = groups.find(g => g.owner === f.owner && Math.hypot(g.x - x, g.y - y) < 40);
+    if (g) { g.fleets.push(f); g.count += Math.max(1, f.count || 1); g.battle ||= f.mode === 'battle'; } else groups.push({ owner: f.owner, x, y, fleets: [f], count: Math.max(1, f.count || 1), battle: f.mode === 'battle' });
+  }
+  for (const g of groups) counterHits.push(['fleet', g.fleets, counter(g.x - 25, place(g.x - 25, g.y + 16, true), g, true)]);
+}
 function drawClouds(alpha, dt) {
   if (alpha <= .01) return;
   for (const c of clouds) {
@@ -921,7 +993,7 @@ function frame(t) {
   drawTaskRings(); drawFleets(); drawFx(dt);
   if (fogAnim.length) buildFog();
   if (fogInView()) drawRaster(WR, fog, 1); // ponytail: pixel-edged fog, bilinear scaling a full-screen layer every frame halves fps on tablets
-  drawLabels(sstep(14, 30, s)); drawFactionLabels(farA);
+  drawLabels(sstep(14, 30, s)); drawFactionLabels(farA); drawCounters();
   drawClouds(cloudA, dt);
   requestAnimationFrame(frame);
 }
