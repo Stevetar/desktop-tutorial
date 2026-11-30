@@ -293,6 +293,12 @@ export function command(st, geo, c) {
 // ---------- one day ----------
 export function step(st, geo) {
   const ev = []; st.day++;
+  for (const a of st.armies) { // enemies marching at each other on the same road meet on it instead of swapping provinces (a retreat slips past)
+    if (!a.path || a.retreat) continue;
+    const b = st.armies.find(o => o !== a && o.path && !o.retreat && o.prov === a.path[0] && o.path[0] === a.prov && atWar(st, a.owner, o.owner)), leg = b && edge(geo, a.prov, b.prov);
+    if (!leg || a.km + b.km + 2 * RULES.armySpeed < leg[1]) continue;
+    const at = a.km >= b.km ? b.prov : a.prov; for (const x of [a, b]) { x.prov = at; x.path = null; x.km = 0; } ev.push({ t: 'engage', army: a.id, prov: at });
+  }
   for (const a of st.armies) { // movement along the planned route
     if (!a.path) continue;
     a.km += RULES.armySpeed;
@@ -561,7 +567,7 @@ export function invariants(st, geo) {
     if (p.siege && (!atWar(st, p.siege.by, p.controller) || !st.armies.some(a => a.prov === i && a.owner === p.siege.by))) bad.push(`siege ${i}`);
   });
   const wars = st.wars || [];
-  for (const w of wars) if ((w.length !== 3 && !(w.length === 4 && w[3] >= w[2])) || w[0] === w[1] || !st.countries[w[0]] || !st.countries[w[1]] || !(w[2] <= st.day)) bad.push(`war ${w}`);
+  for (const w of wars) if ((w.length !== 3 && !(w.length <= 5 && w[3] >= w[2])) || w[0] === w[1] || !st.countries[w[0]] || !st.countries[w[1]] || !(w[2] <= st.day)) bad.push(`war ${w}`);
   if (new Set(wars.map(w => w.slice(0, 2).sort().join())).size !== wars.length) bad.push('dup war');
   const ids = new Set();
   for (const a of st.armies) {

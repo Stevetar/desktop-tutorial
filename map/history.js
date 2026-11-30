@@ -8,7 +8,8 @@ const P = (geo, id) => geo.index[id];
 const has = (st, ...ids) => ids.every(id => st.countries[id]);
 const army = (st, owner, prov, units, general, goal) => { const a = { id: st.nextId++, owner, prov, units, morale: 1, path: null, km: 0, ...(general ? { general } : {}), ...(goal != null ? { goal } : {}) }; st.armies.push(a); return a; };
 // a scripted war: allies are called in as usual, and the AI won't sign peace before `lock`
-const war = (st, geo, by, target, lock) => { if (atWar(st, by, target) || !command(st, geo, { type: 'declare', by, target }).ok) return false; for (const w of st.wars) if (w.includes(by) && w.includes(target)) w[3] = lock; return true; };
+// end: 'white' or 'annex' makes it a campaign that the script closes at `lock` (the attacker keeps what it holds when annex is allowed)
+const war = (st, geo, by, target, lock, end) => { if (atWar(st, by, target) || !command(st, geo, { type: 'declare', by, target }).ok) return false; for (const w of st.wars) if (w.includes(by) && w.includes(target)) { w[3] = lock; if (end) w[4] = end; } return true; };
 const free = (st, id) => !!st.countries[id] && st.player !== id; // the player's own realm is never moved by the script
 
 const CHUMNUM = [ // the realms that rise when Ayutthaya falls (seat site id, realm id, name, colour, ruler, born)
@@ -94,6 +95,8 @@ export const EVENTS = [
     for (const a of st.armies) if (a.general?.name === 'พระยาตาก (สิน)' && st.countries.thonburi) { a.owner = 'thonburi'; a.prov = st.countries.thonburi.capital; a.path = null; a.km = 0; }
     removeRealm(st, 'ayutthaya');
     for (const a of st.armies) if (a.owner === 'ava' && a.goal != null) { delete a.goal; for (const u in a.units) a.units[u] = Math.max(1, Math.round(a.units[u] * .3)); }
+    if (st.countries.ava) st.countries.ava.defensive = false;
+    for (const id of seats.map(x => x[1])) if (st.countries[id]) st.countries[id].passive = true; // the chumnum fight only the wars history gives them
     if (st.countries.thonburi && has(st, 'ava')) war(st, geo, 'thonburi', 'ava', D(1768, 6, 1));
     ev.push({ t: 'history', text: 'กองทัพพม่าส่วนใหญ่ถอนกลับไปรับศึกจีน เหลือทัพรักษาค่ายโพธิ์สามต้น' });
     return 'กรุงศรีอยุธยาแตก! พระเจ้าเอกทัศสิ้นพระชนม์ บ้านเมืองแตกเป็นชุมนุม: ' + seats.map(s => s[2]).join(' · ');
@@ -101,7 +104,12 @@ export const EVENTS = [
   { id: 'phosamton', at: D(1767, 11, 1), until: D(1768, 12, 1), run(st, geo) { // 6 พ.ย. 2310: พระยาตากตีค่ายโพธิ์สามต้น กู้กรุง
     const cap = P(geo, 'ayutthaya'); if (!free(st, 'thonburi') || st.provinces[cap].controller === 'thonburi' || !atWar(st, 'thonburi', st.provinces[cap].controller)) return false;
     for (const a of st.armies) if (a.owner === 'thonburi') a.goal = cap;
+    army(st, 'thonburi', st.countries.thonburi.capital, { musket: 5000 }, { name: 'พระยาพิชัยราชา', skill: 2 }, cap); // the Chanthaburi fleet and its new levies
     return 'พระยาตากยกทัพเรือขึ้นตีค่ายโพธิ์สามต้น เพื่อกู้กรุงศรีอยุธยา';
+  } },
+  { id: 'expel', at: D(1768, 6, 1), until: D(1769, 6, 1), run(st, geo) { // 2311: ขับพม่าพ้นแผ่นดิน ศึกสงบลงชั่วคราว
+    if (!has(st, 'thonburi', 'ava') || !atWar(st, 'thonburi', 'ava') || [st.player].some(x => x === 'thonburi' || x === 'ava') || !command(st, geo, { type: 'peace', by: 'ava', target: 'thonburi' }).ok) return false;
+    return 'ทัพพม่าที่เหลือถอนออกจากแผ่นดินสยาม ศึกกับอังวะสงบลงชั่วคราว';
   } },
   { id: 'crown', at: D(1768, 12, 28), until: D(1770, 1, 1), run(st, geo) { // 28 ธ.ค. 2311: ปราบดาภิเษกที่กรุงธนบุรี
     if (!has(st, 'thonburi')) return false; const co = st.countries.thonburi, bk = P(geo, 'bangkok');
@@ -109,11 +117,56 @@ export const EVENTS = [
     Object.assign(co, { name: 'กรุงธนบุรี (พระเจ้าตากสิน)', ruler: 'สมเด็จพระเจ้าตากสิน', born: 1734 });
     return 'พระยาตากปราบดาภิเษกเป็นสมเด็จพระเจ้าตากสิน ตั้งกรุงธนบุรีเป็นราชธานี';
   } },
-  ...[[D(1768, 6, 1), 'phimai', 'ยกทัพตีชุมนุมเจ้าพิมาย'], [D(1769, 5, 1), 'nakhonsi', 'ยกทัพลงใต้ตีชุมนุมเจ้านครศรีธรรมราช'], [D(1770, 5, 1), 'fang', 'ยกทัพขึ้นเหนือตีชุมนุมเจ้าพระฝาง']].map(([at, target, what]) => ({
+  ...[[D(1768, 6, 1), 'phimai', 'ยกทัพตีชุมนุมเจ้าพิมาย'], [D(1769, 5, 1), 'nakhonsi', 'ยกทัพลงใต้ตีชุมนุมเจ้านครศรีธรรมราช'], [D(1770, 5, 1), 'fang', 'ยกทัพขึ้นเหนือตีชุมนุมเจ้าพระฝาง'], [D(1770, 6, 1), 'phitsanulok', 'ยกทัพเข้าพิษณุโลก รวมหัวเมืองเหนือ']].map(([at, target, what]) => ({
     id: 'unite-' + target, at, until: at + 365, run(st, geo) { // พระเจ้าตากรวบรวมแผ่นดิน
       if (!free(st, 'thonburi') || !has(st, target) || allies(st, 'thonburi').includes(target)) return false;
-      return war(st, geo, 'thonburi', target, at + 300) && `${st.countries.thonburi.name} ${what}`;
+      const ok = war(st, geo, 'thonburi', target, at + 300); if (ok) army(st, 'thonburi', st.countries.thonburi.capital, { musket: 10000 }, { name: 'พระเจ้าตากสิน', skill: 3 }, st.countries[target].capital);
+      return ok && `${st.countries.thonburi.name} ${what}`;
     } })),
+  // ---- สมัยธนบุรี: ศึกพม่า ขยายอำนาจ และเปลี่ยนแผ่นดิน ----
+  { id: 'hatien', at: D(1771, 10, 1), until: D(1772, 10, 1), run(st, geo) { // 2314: พระเจ้าตากยกทัพเรือตีฮาเตียน
+    if (!free(st, 'thonburi') || !has(st, 'hatien') || allies(st, 'thonburi').includes('hatien')) return false;
+    for (const a of st.armies) if (a.owner === 'thonburi' && !a.path) { a.goal = st.countries.hatien.capital; break; }
+    return war(st, geo, 'thonburi', 'hatien', D(1772, 6, 1)) && 'พระเจ้าตากสินยกทัพเรือไปตีเมืองฮาเตียนและกัมพูชา';
+  } },
+  { id: 'phichai', at: D(1773, 1, 15), until: D(1774, 1, 1), run(st, geo) { // 2316: พม่าจากเชียงใหม่ยกมาตีเมืองพิชัย (พระยาพิชัยดาบหัก)
+    const from = P(geo, 'chiangmai'), pl = P(geo, 'phitsanulok'), to = st.provinces[pl]?.controller === 'thonburi' ? pl : has(st, 'thonburi') && st.countries.thonburi.capital; if (!free(st, 'ava') || to == null || to === false || st.provinces[from]?.controller !== 'ava') return false;
+    army(st, 'ava', from, { musket: 8000 }, { name: 'โปสุพลา', skill: 1 }, to); for (const a of st.armies) if (a.owner === 'thonburi' && a.prov === to) a.general = { name: 'พระยาพิชัย (ดาบหัก)', skill: 3 };
+    return war(st, geo, 'ava', 'thonburi', D(1773, 8, 1), 'white') && 'โปสุพลายกทัพพม่าจากเชียงใหม่ลงมาตีหัวเมืองเหนือ พระยาพิชัยออกรับศึกจนดาบหัก';
+  } },
+  { id: 'chiangmai', at: D(1774, 12, 1), until: D(1775, 12, 1), run(st, geo) { // 2317: ธนบุรีตีเชียงใหม่ร่วมกับพระยาจ่าบ้าน–พระยากาวิละ
+    const cm = P(geo, 'chiangmai'); if (!free(st, 'thonburi') || !has(st, 'ava') || st.provinces[cm]?.controller !== 'ava') return false;
+    const base = st.countries.thonburi.capital; army(st, 'thonburi', base, { musket: 15000 }, { name: 'เจ้าพระยาจักรี (ทองด้วง)', skill: 3 }, cm);
+    return (atWar(st, 'thonburi', 'ava') || war(st, geo, 'thonburi', 'ava', D(1775, 6, 1), 'annex')) && 'ธนบุรียกทัพขึ้นตีเชียงใหม่ พระยาจ่าบ้านและพระยากาวิละเปิดเมืองรับ';
+  } },
+  { id: 'azae', at: D(1775, 10, 1), until: D(1776, 6, 1), run(st, geo) { // 2318: ศึกอะแซหวุ่นกี้ ล้อมพิษณุโลก
+    const from = P(geo, 'mottama'), pl = P(geo, 'phitsanulok'), to = st.provinces[pl]?.controller === 'thonburi' ? pl : has(st, 'thonburi') && st.countries.thonburi.capital; if (!free(st, 'ava') || to == null || to === false) return false;
+    army(st, 'ava', st.provinces[from]?.controller === 'ava' ? from : st.countries.ava.capital, { musket: 30000 }, { name: 'อะแซหวุ่นกี้', skill: 3 }, to);
+    return (atWar(st, 'ava', 'thonburi') || war(st, geo, 'ava', 'thonburi', D(1776, 6, 10), 'white')) && 'อะแซหวุ่นกี้ยกทัพพม่าสามหมื่นเข้าล้อมเมืองพิษณุโลก';
+  } },
+  { id: 'hsinbyushin', at: D(1776, 6, 10), until: D(1776, 8, 1), run(st, geo) { // 2319: พระเจ้ามังระสวรรคต พม่าถอนทัพ
+    if (!free(st, 'ava')) return false; const co = st.countries.ava, old = co.ruler; Object.assign(co, { ruler: 'พระเจ้าจิงกูจา', born: 1756 });
+    for (const a of st.armies) if (a.owner === 'ava' && a.goal != null) delete a.goal;
+    const f = has(st, 'thonburi') && atWar(st, 'ava', 'thonburi') && st.player !== 'thonburi' && command(st, geo, { type: 'peace', by: 'ava', target: 'thonburi' }).ok;
+    return `${old}สวรรคต พระเจ้าจิงกูจาขึ้นครองอังวะ${f ? ' ทัพพม่าถอนกลับ สงบศึกกับธนบุรี' : ''}`;
+  } },
+  ...[[D(1777, 3, 1), 'champasak', 'ยกทัพตีนครจำปาศักดิ์'], [D(1778, 11, 1), 'vientiane', 'ยกทัพตีเวียงจันทน์ อัญเชิญพระแก้วมรกตกลับมา']].map(([at, target, what]) => ({
+    id: 'laos-' + target, at, until: at + 365, run(st, geo) { // 2320-2322: ธนบุรีขยายอำนาจเหนือลาว
+      if (!free(st, 'thonburi') || !has(st, target) || allies(st, 'thonburi').includes(target)) return false;
+      if (st.countries[target].overlord === 'ava') delete st.countries[target].overlord; // Burma no longer shields Laos by then
+      const ok = war(st, geo, 'thonburi', target, at + 240, 'annex'); if (ok) army(st, 'thonburi', st.countries.thonburi.capital, { musket: 15000 }, { name: 'เจ้าพระยาสุรสีห์ (บุญมา)', skill: 2 }, st.countries[target].capital);
+      return ok && `${st.countries.thonburi.name} ${what}`;
+    } })),
+  { id: 'luangprabang-turns', at: D(1779, 4, 1), until: D(1780, 4, 1), run(st, geo) { // 2322: หลวงพระบางขอสวามิภักดิ์
+    if (!free(st, 'luangprabang') || !has(st, 'thonburi') || atWar(st, 'luangprabang', 'thonburi')) return false;
+    const co = st.countries.luangprabang; if (co.overlord === 'thonburi') return false; delete co.overlord;
+    return command(st, geo, { type: 'submit', by: 'luangprabang', target: 'thonburi' }).ok && 'หลวงพระบางขอสวามิภักดิ์เป็นประเทศราชของกรุงธนบุรี';
+  } },
+  { id: 'rattanakosin', at: D(1782, 4, 6), until: D(1783, 1, 1), run(st, geo) { // 6 เม.ย. 2325: สถาปนาราชวงศ์จักรี ย้ายราชธานีไปฝั่งตะวันออก
+    if (!free(st, 'thonburi')) return false; const co = st.countries.thonburi, bk = P(geo, 'bangkok');
+    Object.assign(co, { name: 'กรุงรัตนโกสินทร์ (รัชกาลที่ 1)', ruler: 'พระบาทสมเด็จพระพุทธยอดฟ้าจุฬาโลก', born: 1737, scripted: true }); if (st.provinces[bk]?.controller === 'thonburi') co.capital = bk;
+    return 'สิ้นสมัยธนบุรี เจ้าพระยามหากษัตริย์ศึกปราบดาภิเษกเป็นรัชกาลที่ 1 สถาปนากรุงรัตนโกสินทร์';
+  } },
   ...[['nguyen', D(1765, 7, 7), 'เหงียนฟุกถ่วน', 1754], ['trinh', D(1767, 2, 15), 'จิ่ญเซิม', 1739]].map(([id, at, heir, born]) => ({
     id: 'death-' + id, at, until: at + 30, run(st) {
       if (!free(st, id)) return false; const co = st.countries[id], old = co.ruler; Object.assign(co, { ruler: heir, born });
@@ -123,6 +176,10 @@ export const EVENTS = [
 
 export function chronicle(st, geo) {
   const done = st.done ??= [], ev = [];
+  for (const w of [...st.wars]) if (w[4] && st.day >= w[3] && !w.includes(st.player)) { // scripted campaigns close on their date
+    const annex = w[4] === 'annex' && command(st, geo, { type: 'peace', by: w[0], target: w[1], annex: true }).ok;
+    if (annex || command(st, geo, { type: 'peace', by: w[0], target: w[1] }).ok) ev.push({ t: 'history', text: `${st.countries[w[0]].name} กับ ${st.countries[w[1]].name} เลิกรบ${annex ? ' ฝ่ายแรกได้ดินแดนที่ยึดไว้' : ''}` });
+  }
   for (const e of EVENTS) {
     if (done.includes(e.id) || st.day < e.at) continue;
     if (e.until != null && st.day > e.until) { done.push(e.id); continue; } // its moment passed: history went another way

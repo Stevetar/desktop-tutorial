@@ -197,6 +197,12 @@ assert.equal(st.armies.filter(a => a.owner === 'fort').reduce((n, a) => n + army
     assert.ok(applyOrders(d, geo, o({ type: 'peace', target: 'ava' }))[0].ok && !atWar(d, 'me', 'ava'), 'their own offer is accepted');
     assert.deepEqual(invariants(c, geo), []);
   }
+  { // two enemy armies marching at each other on one road meet and fight, they don't swap provinces
+    const c = structuredClone(g), x = c.armies.find(a => a.owner === 'me'), y = c.armies.find(a => a.owner === 'ava'), [u, v] = [x.prov, geo.adj[x.prov][0][0]];
+    y.prov = v; y.path = [u]; y.km = 0; x.path = [v]; x.km = 0; c.armies = c.armies.filter(a => a === x || a === y || a.owner !== 'ava');
+    for (let d = 0; d < 5 && (x.path || y.path); d++) step(c, geo);
+    assert.ok(x.prov === y.prov || !c.armies.includes(x) || !c.armies.includes(y), 'they met on the road');
+  }
   { // the enemy answers within days, not at the next month: an invader in their land draws their armies
     const c = structuredClone(g), inv = c.armies.find(a => a.owner === 'me'), home = c.provinces.findIndex(p => p.owner === 'ava' && p.controller === 'ava');
     inv.prov = home; inv.path = null; c.armies.filter(a => a.owner === 'ava').forEach(a => { a.path = null; });
