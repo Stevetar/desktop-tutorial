@@ -50,7 +50,7 @@ export function buildGeo(sites, R, { filler = 5 } = {}) { // R = landRaster(...)
   // ports: provinces touching the sea; sea lanes join ports up to seaKm apart (straight line, km scaled to marching days)
   for (let i = 0; i < N; i++) { if (cell[i] < 0) continue; const c = i % cols; for (const k of [c > 0 ? i - 1 : -1, c < cols - 1 ? i + 1 : -1, i - cols, i + cols]) if (k >= 0 && k < N && !land[k]) seats[cell[i]].coast = true; }
   const ports = seats.flatMap((s, i) => s.coast ? [i] : []), sea = seats.map(() => []);
-  for (const s of seats) s.res = goodAt(s, s.coast);
+  for (const s of seats) { s.res = goodAt(s, s.coast); const h = Math.abs([...s.id].reduce((n, ch) => (n * 37 + ch.charCodeAt(0)) | 0, 7)) % 100, d = DEEP.find(([a, b, c, e, , k]) => s.lon >= a && s.lon < b && s.lat >= c && s.lat < e && h < k * 100); if (d) s.deep = d[4]; }
   for (const i of ports) for (const j of ports) { const km = dist(seats[i], seats[j]); if (i !== j && km < RULES.seaKm) sea[i].push([j, Math.max(20, km * RULES.armySpeed / RULES.shipSpeed)]); }
   const provAt = (lon, lat) => { const i = cellOf(lon, lat); return i < 0 ? -1 : cell[i]; }; // province under a point, -1 at sea
   return { seats, adj, sea, cell, provAt, index: Object.fromEntries(seats.map((s, i) => [s.id, i])) };
@@ -78,9 +78,21 @@ const rnd = st => { let t = st.rng = st.rng + 0x6D2B79F5 | 0; t = Math.imul(t ^ 
 // resources (Civilization-style): every province has one; food raises that town's tax, trade goods pay gold monthly, war goods help the army
 export const GOODS = { rice: ['ข้าว', '🌾', 'food'], fish: ['ปลา', '🐟', 'food'], wheat: ['ข้าวสาลี', '🌾', 'food'], teak: ['ไม้สัก', '🪵', 'trade'], hides: ['หนังกวาง', '🦌', 'trade'],
   sappan: ['ไม้ฝาง', '🪵', 'trade'], tin: ['ดีบุก', '⛏', 'trade'], gold: ['ทองคำ', '🥇', 'trade'], spice: ['เครื่องเทศ', '🌶', 'trade'], silk: ['ไหม', '🧵', 'trade'], porcelain: ['เครื่องเคลือบ', '🏺', 'trade'],
-  tea: ['ชา', '🍵', 'trade'], cotton: ['ฝ้าย', '🧶', 'trade'], ivory: ['งาช้าง', '🦷', 'trade'], iron: ['เหล็ก', '⚙', 'war'], horses: ['ม้า', '🐎', 'war'], elephants: ['ช้าง', '🐘', 'war'] };
-const GOOD_EFFECT = { food: 'ภาษีเมืองนี้ +25%', trade: 'เงิน +4 ต่อเดือน', iron: 'ทหารปืนถูกลง 30%', horses: 'ทัพแกร่งขึ้น 5%', elephants: 'ทัพแกร่งขึ้น 10%' };
-export const goodEffect = g => GOOD_EFFECT[GOODS[g]?.[2] === 'war' ? g : GOODS[g]?.[2]] || '';
+  tea: ['ชา', '🍵', 'trade'], cotton: ['ฝ้าย', '🧶', 'trade'], ivory: ['งาช้าง', '🦷', 'trade'], iron: ['เหล็ก', '⚙', 'war'], horses: ['ม้า', '🐎', 'war'], elephants: ['ช้าง', '🐘', 'war'],
+  // hidden under the ground from the start (seat.deep); a realm sees and uses one once its tech reaches the 4th field
+  coal: ['ถ่านหิน', '⚫', 'deep', 4], oil: ['น้ำมัน', '🛢', 'deep', 6], aluminium: ['อะลูมิเนียม', '🔩', 'deep', 7], uranium: ['ยูเรเนียม', '☢', 'deep', 9] };
+// a project for a unit of tech ≥ n needs the realm to hold that good (coal only makes projects cheaper)
+export const NEEDS = [[6, 'oil'], [8, 'aluminium'], [10, 'uranium']];
+const lacks = (co, tech) => NEEDS.filter(([t, g]) => tech >= t && !co.goods?.includes(g)).map(([, g]) => GOODS[g][0]);
+// ponytail: real-world deposits as boxes [lon0, lon1, lat0, lat1, good, share of provinces in the box]
+const DEEP = [[44, 60, 24, 38, 'oil', .7], [49, 51, 39, 41, 'oil', 1], [113, 116, 3.5, 6, 'oil', 1], [95, 106, -6, 6, 'oil', .3], [94, 97, 19, 22.5, 'oil', .6], [6, 10, 3, 7, 'oil', .5], [-100, -90, 26, 36, 'oil', .6],
+  [-6, 2, 50, 56, 'coal', .7], [6, 9, 50, 52, 'coal', 1], [110, 120, 34, 42, 'coal', .5], [99, 100.5, 17.5, 19, 'coal', 1], [82, 88, 21, 25, 'coal', .4], [135, 142, 33, 42, 'coal', .3],
+  [74, 86, 16, 24, 'aluminium', .4], [100.5, 104, 1, 5, 'aluminium', .5], [-15, -8, 8, 12, 'aluminium', .6], [130, 145, -20, -10, 'aluminium', .5],
+  [20, 30, -12, 0, 'uranium', .6], [60, 80, 42, 50, 'uranium', .4], [-110, -100, 50, 60, 'uranium', .5], [12, 15, 49, 51, 'uranium', 1]];
+const GOOD_EFFECT = { food: 'ภาษีเมืองนี้ +25%', trade: 'เงิน +4 ต่อเดือน', iron: 'ทหารปืนถูกลง 30%', horses: 'ทัพแกร่งขึ้น 5%', elephants: 'ทัพแกร่งขึ้น 10%',
+  coal: 'โครงการถูกลง 30% (เทค 4)', oil: 'จำเป็นต่อหน่วยเทค 6+ (เทค 6)', aluminium: 'จำเป็นต่อหน่วยเทค 8+ (เทค 7)', uranium: 'จำเป็นต่อหน่วยเทค 10 (เทค 9)' };
+export const goodEffect = g => GOOD_EFFECT[['war', 'deep'].includes(GOODS[g]?.[2]) ? g : GOODS[g]?.[2]] || '';
+export const seesDeep = (co, g) => !!g && (co?.tech?.land || 0) >= GOODS[g][3];
 // ponytail: a region's pool picked by a hash of the seat id; hand-set `res` on a site overrides it
 const POOLS = [ // [lon0, lon1, lat0, lat1, pool]
   [92, 110, 9, 28, ['rice', 'rice', 'teak', 'elephants', 'hides', 'sappan', 'rice', 'ivory']], [92, 105, 0, 9, ['tin', 'tin', 'rice', 'spice', 'gold']],
@@ -91,6 +103,7 @@ const goodAt = (s, coast) => { if (s.res && GOODS[s.res]) return s.res; let h = 
   if (coast && h % 4 === 0) return 'fish'; const p = POOLS.find(([a, b, c, d]) => s.lon >= a && s.lon < b && s.lat >= c && s.lat < d); return p ? p[4][(h >> 2) % p[4].length] : 'wheat'; };
 export const UNIT_TYPES = { // tech = weapon level (1-10); cost in treasury per 1000 men; the same scale the old power sheet used
   levy: { name: 'ทหารเกณฑ์', tech: 2, cost: 10 }, musket: { name: 'ทหารปืนคาบศิลา', tech: 3, cost: 25 },
+  rifles: { name: 'ทหารปืนไรเฟิล', tech: 5, cost: 40 }, infantry: { name: 'ทหารราบสมัยใหม่', tech: 7, cost: 60 }, armor: { name: 'กองพลยานเกราะ', tech: 9, cost: 100 },
 };
 export const RULES = { armySpeed: 20, monthDays: 30, marchDays: 5, taxPerPop: .0003, court: .03, manpowerPerPop: .0005, manpowerCapPerPop: .05, popGrowth: .001, upkeepPer1000: .3, recruitDays: 30,
   // projects: cost = projectCost × (tech−1), days = projectDays × (tech−1); a project may reach at most one tech level above the realm's
@@ -276,6 +289,7 @@ export function command(st, geo, c) {
       if (p.controller !== c.by) return no('เกณฑ์ได้เฉพาะในจังหวัดที่เราควบคุม'); if (p.siege) return no('เมืองถูกล้อมอยู่ เกณฑ์คนไม่ได้');
       if (!(men >= 100)) return no('เกณฑ์ขั้นต่ำ 100 นาย');
       if (u.tech > co.tech.land) return no(`เทคอาวุธยังไม่ถึงระดับ ${u.tech}`);
+      if (lacks(co, u.tech).length) return no(`หน่วยเทค ${u.tech} ต้องคุมแหล่ง${lacks(co, u.tech).join(' และ ')}ก่อน`);
       const cost = Math.ceil(men / 1000 * u.cost * (u.tech >= 3 && co.goods?.includes('iron') ? 1 - RULES.ironDiscount : 1));
       if (co.manpower < men) return no(`กำลังพลสำรองไม่พอ (มี ${co.manpower})`);
       if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost} มี ${Math.floor(co.treasury)})`);
@@ -308,9 +322,10 @@ export function command(st, geo, c) {
       if (!(tech >= 2 && tech <= 10)) return no('ระดับเทค 2-10');
       if (tech > co.tech.land + 1) return no(`เทคของเรายังอยู่ระดับ ${co.tech.land} ทำได้ถึงระดับ ${co.tech.land + 1} เท่านั้น`);
       if (st.queue.some(q => q.kind === 'project' && q.by === c.by)) return no('มีโครงการกำลังทำอยู่แล้ว');
+      const lack = lacks(co, tech); if (lack.length) return no(`หน่วยเทค ${tech} ต้องคุมแหล่ง${lack.join(' และ ')}ก่อน (ยึดหรือค้าขาย)`);
       const has = n => { const u = unitOf(st, n); if (u) return u.by ? u.by === c.by : u.tech <= co.tech.land; return st.settlements.some(s => s.b[n] && st.provinces[s.prov].controller === c.by); };
       const miss = needs.filter(n => !has(n)); if (miss.length) return no(`ยังขาดเงื่อนไข: ${miss.join(', ')}`);
-      const cost = RULES.projectCost * (tech - 1), days = RULES.projectDays * (tech - 1); if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost})`);
+      const cost = Math.round(RULES.projectCost * (tech - 1) * (co.goods?.includes('coal') ? .7 : 1)), days = RULES.projectDays * (tech - 1); if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost})`);
       co.treasury -= cost; st.queue.push({ kind: 'project', by: c.by, id: c.id, name: String(c.name).slice(0, 40), tech, start: st.day, due: st.day + days }); return { ok: true, days, cost };
     }
     case 'build': { // { by, settlement, building }
@@ -372,7 +387,7 @@ export function step(st, geo) {
     }
     const pop = popBy(st), trade = {}; // resources: food adds to the town's tax, trade goods pay gold, and the realm's set of goods is kept for the army bonuses
     for (const c of Object.values(st.countries)) c.goods = [];
-    st.provinces.forEach((p, i) => { const g = geo.seats[i].res, c = st.countries[p.controller]; if (!c) return; if (!c.goods.includes(g)) c.goods.push(g);
+    st.provinces.forEach((p, i) => { const g = geo.seats[i].res, dg = geo.seats[i].deep, c = st.countries[p.controller]; if (!c) return; if (!c.goods.includes(g)) c.goods.push(g); if (seesDeep(c, dg) && !c.goods.includes(dg)) c.goods.push(dg);
       if (GOODS[g][2] === 'trade') trade[p.controller] = (trade[p.controller] || 0) + RULES.goodTrade;
       else if (GOODS[g][2] === 'food') pop[p.controller].tax += st.settlements.filter(t => t.prov === i).reduce((n, t) => n + t.pop, p.pop) * RULES.goodFood; });
     for (const [id, co] of Object.entries(st.countries)) {
@@ -475,7 +490,7 @@ function ai(st, geo, ev) {
       }
     }
     if (co.treasury > 50 && co.manpower > 1000 && (id !== st.player || st.wars.some(w => w.includes(id)))) { // the player's own draft is left for the player in peacetime
-      const unit = co.tech.land >= 3 ? 'musket' : 'levy', men = Math.min(RULES.aiRecruit, Math.floor(co.manpower / 2), Math.floor(co.treasury / 2 / UNIT_TYPES[unit].cost * 1000));
+      const unit = ['armor', 'infantry', 'rifles', 'musket', 'levy'].find(u => UNIT_TYPES[u].tech <= co.tech.land && !lacks(co, UNIT_TYPES[u].tech).length), men = Math.min(RULES.aiRecruit, Math.floor(co.manpower / 2), Math.floor(co.treasury / 2 / UNIT_TYPES[unit].cost * 1000));
       const open = held.filter(i => !st.provinces[i].siege); if (open.length) command(st, geo, { type: 'recruit', by: id, prov: open.includes(co.capital) ? co.capital : open[0], unit, men });
     }
     march(st, geo, id);
@@ -566,6 +581,7 @@ export function orderGuide(st, geo) {
     `วัน ${st.day} · กำลังทัพเรา ${Math.round(might(st, me))} · เงิน ${Math.floor(co.treasury)} · กำลังพล ${co.manpower} · เรือ ${co.ships} · เทค ${co.tech.land} · สงคราม: ${st.wars.filter(w => w.includes(me)).map(w => w[0] === me ? w[1] : w[0]).map(f => `${f} (เรือ ${st.countries[f].ships})`).join(', ') || '-'}${co.blockade > st.day ? ' · ⚓ ถูกปิดอ่าว ภาษีลด' : ''}`,
     'ทัพเรือ: ข้ามทะเลขณะศัตรูมีเรือมากกว่าและมีท่าในระยะ จะถูกสกัดจมทหารได้ถึง 30% · กองเรือของคู่สงครามที่อยู่ในระยะรบกันทุกเดือน ฝ่ายแพ้ถูกปิดอ่าว (ต่อเรือเพิ่มด้วย ships)',
     'กองทัพ: ' + st.armies.filter(a => a.owner === me).map(a => `${a.id}@${name(a.prov)} ${armyMen(a)} นาย`).join(' · '),
+    'แหล่งใต้ดินที่เทคเราเห็นแล้วแต่ยังไม่ได้คุม (ใกล้สุด): ' + (geo.seats.map((x, i) => i).filter(i => seesDeep(co, geo.seats[i].deep) && st.provinces[i].controller !== me).sort((i, j) => dist(geo.seats[i], geo.seats[co.capital]) - dist(geo.seats[j], geo.seats[co.capital])).slice(0, 6).map(i => `${GOODS[geo.seats[i].deep][0]}@${i} ${name(i)} (${st.provinces[i].controller || 'ว่าง'})`).join(' · ') || '-'),
     'ทรัพยากรที่เราคุม: ' + ((co.goods || []).map(g => `${GOODS[g][0]} (${goodEffect(g)})`).join(', ') || '-') + ' · แย่งเมืองที่มีทรัพยากรที่เราไม่มีได้ ช้าง/ม้าเพิ่มกำลังทัพ เหล็กทำให้ทหารปืนถูกลง',
     'เมือง (id เมือง ≠ id จังหวัด; build ใช้ settlement = id เมือง, move/recruit ใช้ id จังหวัด): ' + st.settlements.filter(s => st.provinces[s.prov].controller === me).map(s => `เมือง ${s.id} ${s.name} (จังหวัด ${s.prov})`).join(' · '),
     `ผู้ปกครอง: ${co.ruler || '-'}${co.overlord ? ' · เป็นประเทศราชของ ' + co.overlord : ''} · พันธมิตร: ${allies(st, me).join(', ') || '-'} · ข้อเสนอรอตอบ: ${(st.offers || []).filter(o => o.to === me).map(o => o.by + ' ขอสงบศึก (สั่ง peace เพื่อรับ)').join(', ') || '-'}`,
