@@ -188,7 +188,26 @@ function simView() {
   const tasks = sim.queue.filter(q => q.by === sim.player && q.start != null).map((q, k) => ({ id: 'q' + k, label: LBL[q.kind](q), kind: 'build', start: q.start, days: q.due - q.start, at: q.settlement ? 's' + q.settlement : q.prov != null ? atProv(q.prov) : undefined }));
   const events = sim.log.filter(mine).map(e => { const f = LOGTXT[e.t]?.(e); return f && { ep: dTH(e.day), text: f[0], kind: f[1], ...(f[2] ? { at: f[2] } : {}) }; }).filter(Boolean);
   return { meta: { episode: 0, pending: '', treaties: [] }, res: co ? { treasury: Math.floor(co.treasury), manpower: co.manpower, ships: co.ships, techLand: co.tech.land, ...(foes.length ? { wars: foes.join(', ') } : {}) } : {},
-    sites, fleets: [], factions, events, explored: sim.player ? explore() : [[100, 15, 400]], clock: { day: sim.day }, tasks, mods: [], arrows: [], armies: [] };
+    sites, fleets: simFleets(), factions, events, explored: sim.player ? explore() : [[100, 15, 400]], clock: { day: sim.day }, tasks, mods: [], arrows: [], armies: [] };
+}
+// fleets drawn from the sim: each realm's ships patrol off its home port; an army on a sea leg sails as a transport fleet
+const EURO = new Set(['dutch', 'britain', 'france', 'spain', 'portugal', 'denmark', 'sweden']), seaLoop = {};
+function simFleets() {
+  const out = [];
+  for (const [id, c] of Object.entries(sim.countries)) {
+    if (c.ships < 10) continue; const cap = geo.seats[c.capital], port = cap?.coast ? c.capital : sim.provinces.map((p, i) => i).filter(i => sim.provinces[i].owner === id && geo.seats[i].coast).sort((i, j) => Math.hypot(geo.seats[i].lon - cap.lon, geo.seats[i].lat - cap.lat) - Math.hypot(geo.seats[j].lon - cap.lon, geo.seats[j].lat - cap.lat))[0]; if (port == null) continue;
+    const s = geo.seats[port], loop = seaLoop[s.lon + "," + s.lat] ??= [.3, .5, .7].flatMap(r => [...Array(12)].map((_, k) => [s.lon + r * Math.cos(k * Math.PI / 6), s.lat + r * Math.sin(k * Math.PI / 6)])).filter(([lo, la]) => geo.provAt(lo, la) < 0).slice(0, 3); // ponytail: first sea points around the port
+    if (loop.length < 2) continue;
+    out.push({ id: `nav-${id}-${port}`, owner: id, kind: EURO.has(id) ? 'dutch' : 'warfleet', count: c.ships, mode: c.blockade > sim.day ? 'idle' : 'patrol', path: loop,
+      note: `กองเรือ${c.name.replace(/\s*\(.*\)/, '')}`, desc: `เรือ ${c.ships.toLocaleString('en-US')} ลำ · ประจำ${s.name}${c.blockade > sim.day ? ' · ⚓ ถูกปิดอ่าว' : ''}` });
+  }
+  for (const a of sim.armies) {
+    const leg = a.path && !geo.adj[a.prov].some(e => e[0] === a.path[0]) && edge(geo, a.prov, a.path[0]); if (!leg) continue;
+    const s = geo.seats[a.prov], t = geo.seats[a.path[0]], days = leg[1] / SR.armySpeed;
+    out.push({ id: `tr-${a.id}-${a.prov}`, owner: a.owner, kind: EURO.has(a.owner) ? 'dutch' : 'warfleet', count: Math.ceil(armyMen(a) / SR.shipMen), mode: 'goto', path: [[s.lon, s.lat], [t.lon, t.lat]],
+      dep: sim.day - a.km / SR.armySpeed, days, note: `ทัพเรือลำเลียง กองทัพ ${a.id}`, desc: `ขนทหาร ${armyMen(a).toLocaleString('en-US')} นาย ไป${t.name}` });
+  }
+  return out;
 }
 function simStacks() {
   return sim.armies.map(a => {
@@ -737,7 +756,7 @@ function tap(x, y) {
   const [t, o] = best, fac = state.factions[o.owner]?.name || o.owner;
   info.replaceChildren(el('h3', t === 's' ? o.name : (o.note || o.id)), el('p', fac, 'dim'),
     ...(t === 's' ? [el('p', `${KIND_TH[o.kind] || o.kind} · ประชากร ~${fmt(o.pop)} · กำแพง ${o.walls} · อุตสาหกรรม ${o.industry}`), el('p', 'สถานะ: ' + (STATUS_TH[o.status] || o.status))]
-                  : [el('p', `${o.kind} ×${o.count} · ${o.mode}`)]),
+                  : [el('p', o.desc || `${o.kind} ×${o.count} · ${o.mode}`)]),
     ...(t === 's' && o.buildings?.length ? [el('p', 'สิ่งก่อสร้าง: ' + o.buildings.map(b => BUILD_TH[b] || b).join(', '))] : []),
     ...(t === 's' && o.note ? [el('p', o.note, 'dim')] : []), ...(t === 's' && SIM ? realmLines(o.owner) : []));
   info.hidden = false;
