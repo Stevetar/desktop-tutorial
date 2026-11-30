@@ -159,3 +159,9 @@ Branch: `ccr-d6153f1d-if0nqc` · ทดสอบ: `cd map && npm test` (ต้�
 - AI standing armies stay under 4% of the population, and idle armies standing in the same province merge.
 - A failed sally only pauses a siege. Before this, a garrison that kept sallying out could hold a siege at 0 forever.
 - Full-length check: `node /tmp/long.mjs 1764|1657` (about 1–2 minutes each). It is not in npm test.
+
+## Diplomacy: access, truce, town demands
+- `canPass(st, id, i)`: armies enter only own/unowned/enemy/friend land or a realm that gave `co.access`; AI walks through non-player realms with opinion ≥ 0. Fleets hug the coast freely; landing at the goal still needs access. Scripted armies (`a.goal`) ignore borders.
+- `{type:'access', target, give?}`; `break` also ends access; declaring war ends it.
+- Every peace adds `st.truces` `[a, b, untilDay]` (RULES.truceDays = 5 years). AI never declares in a truce; the player must `confirm`, and every realm's opinion of them drops 30.
+- `{type:'peace', provs:[...]}` keeps only those occupied towns; the AI accepts up to the net count we hold (warScore).

@@ -81,7 +81,8 @@ export const EVENTS = [
     at.units.musket = (at.units.musket || 0) + 15000; at.morale = 1; return 'พม่าเสริมทัพเข้าล้อมกรุงศรีอยุธยาอีกหนึ่งหมื่นห้าพัน';
   } },
   { id: 'fall', at: D(1767, 1, 1), until: D(1770, 1, 1), run(st, geo, ev) { // 7 เม.ย. 2310: กรุงแตก อาณาจักรแตกเป็นชุมนุม
-    const cap = P(geo, 'ayutthaya'); if (!free(st, 'ayutthaya') || st.provinces[cap].controller !== 'ava') return false;
+    const cap = P(geo, 'ayutthaya'); if (!free(st, 'ayutthaya') || st.provinces[cap].controller !== 'ava' && !(atWar(st, 'ava', 'ayutthaya') && !allies(st, 'ayutthaya').includes(st.player))) return false; // the script's war is enough by 2310, unless the player stands with Ayutthaya and must win it on the field
+    if (st.provinces[cap].controller !== 'ava') { st.provinces[cap].controller = 'ava'; delete st.provinces[cap].siege; }
     const land = st.provinces.map((p, i) => i).filter(i => st.provinces[i].owner === 'ayutthaya'), seats = CHUMNUM.filter(([site]) => land.includes(P(geo, site)) && st.provinces[P(geo, site)].controller === 'ayutthaya');
     for (const i of land) if (st.provinces[i].controller !== 'ayutthaya') st.provinces[i].owner = st.provinces[i].controller; // whoever holds a town keeps it
     const left = land.filter(i => st.provinces[i].owner === 'ayutthaya'), ay = st.armies.filter(a => a.owner === 'ayutthaya');

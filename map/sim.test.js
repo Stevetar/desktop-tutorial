@@ -1,7 +1,7 @@
 // node map/sim.test.js — headless checks for the simulation core: geography, routing, a 10-year soak, determinism
 import assert from 'node:assert/strict';
 import { SEED, LAND } from './world.js';
-import { landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor, addRealm, orderGuide, applyOrders, unitOf, resolveProv } from './sim.js';
+import { landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor, addRealm, orderGuide, applyOrders, unitOf, resolveProv, canPass, truce, opinion } from './sim.js';
 
 const t0 = Date.now(), geo = buildGeo(SEED.sites, landRaster(LAND));
 const N = geo.seats.length, P = id => geo.index[id];
@@ -142,6 +142,8 @@ assert.equal(st.armies.filter(a => a.owner === 'fort').reduce((n, a) => n + army
   const inland = g.provinces.findIndex((p, i) => p.controller === 'fort' && !geo.seats[i].coast), port = g.provinces.findIndex((p, i) => p.controller === 'fort' && geo.seats[i].coast);
   if (inland >= 0) assert.equal(command(g, geo, { type: 'ships', by: 'fort', prov: inland, n: 1 }).ok, false, 'no shipyard inland');
   assert.ok(command(g, geo, { type: 'ships', by: 'fort', prov: port, n: 1 }).ok); for (let d = 0; d <= RULES.shipDays; d++) step(g, geo); assert.equal(fo.ships, 10);
+  const jp = g.provinces[P('edo')].controller; assert.match(command(g, geo, { type: 'move', army: a.id, to: P('edo'), by: 'fort' }).reason, /ผ่านแดน/, 'a closed border needs access');
+  g.countries[jp].access = ['fort'];
   const mv = command(g, geo, { type: 'move', army: a.id, to: P('edo'), by: 'fort' }); assert.ok(mv.ok, mv.reason);
   for (let d = 0; d < mv.days + 2 && a.prov !== P('edo'); d++) step(g, geo); assert.equal(a.prov, P('edo'), `sailed to Edo in ~${mv.days} days`);
   // some realm with wild land just over the water (not reachable by land)
@@ -179,6 +181,7 @@ assert.equal(st.armies.filter(a => a.owner === 'fort').reduce((n, a) => n + army
   { const tot = s => s.countries.me.manpower + s.armies.filter(a => a.owner === 'me').reduce((n, a) => n + armyMen(a), 0) + s.queue.filter(q => q.by === 'me' && q.kind === 'recruit').reduce((n, q) => n + q.men, 0), c = structuredClone(g);
     for (let d = 0; d < RULES.monthDays; d++) step(c, geo); assert.ok(tot(c) >= tot(g), `a small new realm keeps its starting draft past the first month (${tot(g)} → ${tot(c)})`); }
   const mine = g.armies.find(a => a.owner === 'me'), theirs = g.armies.find(a => a.owner === 'ava'), to = geo.adj[wild][0][0];
+  assert.equal(canPass(g, 'me', to), false, 'a neighbour\'s land is closed to the player'); g.countries[g.provinces[to].controller].access = ['me'];
   assert.match(orderGuide(g, geo), new RegExp(`${mine.id}@`), 'the host sees our army ids');
   const reply = `ท่านสั่งเดินทัพและเกณฑ์ไพร่\n\`\`\`orders\n[{"type":"move","army":${mine.id},"to":${to}},{"type":"move","army":${theirs.id},"to":${to},"by":"ava"},{"type":"recruit","prov":${wild},"unit":"levy","men":300}]\n\`\`\`\nและ\n\`\`\`orders\n{oops\n\`\`\``;
   const res = applyOrders(g, geo, reply);
@@ -248,4 +251,16 @@ assert.ok(a.seen.battle > 50 && a.seen.occupied > 5 && a.seen.shattered > 0, 'wa
 assert.ok(a.seen.war > 3 && a.seen.peace > 3 && a.seen.annex > 0 && a.seen.event > 5, 'AI declares, makes peace, annexes; events happen');
 console.log(`ai: ${a.seen.war} wars declared, ${a.seen.peace} peace deals (${a.seen.annex} annexing), ${a.seen.event} world events`);
 console.log(`war soak: ${a.s.wars.length} wars open, battle-days ${a.seen.battle}, occupied ${a.seen.occupied}, broken ${a.seen.shattered}, destroyed ${a.seen.destroyed}, held by an enemy now ${a.s.provinces.filter(p => p.controller !== p.owner).length}`);
+// diplomacy: access through a neighbour, peace that takes chosen towns, a truce that costs trust to break
+{ const g = newGame(geo, SEED.factions, { player: 'fort' }), fo = g.countries.fort; fo.treasury = 1e4; const av = g.provinces.flatMap((p, i) => p.owner === 'ava' ? [i] : []);
+  assert.equal(canPass(g, 'fort', av[0]), false); g.rel = {}; assert.equal(command(g, geo, { type: 'access', by: 'fort', target: 'ava' }).ok, false, 'a stranger says no');
+  command(g, geo, { type: 'gift', by: 'fort', target: 'ava', gold: 300 }); assert.ok(command(g, geo, { type: 'access', by: 'fort', target: 'ava' }).ok); assert.ok(canPass(g, 'fort', av[0]));
+  assert.ok(command(g, geo, { type: 'declare', by: 'fort', target: 'ava' }).ok); assert.ok(!g.countries.ava.access.includes('fort'), 'war ends access');
+  g.provinces[av[0]].controller = g.provinces[av[1]].controller = 'fort';
+  assert.equal(command(g, geo, { type: 'peace', by: 'fort', target: 'ava', provs: [av[0], av[1], av[2]] }).ok, false, 'only towns we hold');
+  assert.ok(command(g, geo, { type: 'peace', by: 'fort', target: 'ava', provs: [av[0]] }).ok);
+  assert.deepEqual([g.provinces[av[0]].owner, g.provinces[av[1]].owner, g.provinces[av[1]].controller], ['fort', 'ava', 'ava'], 'the named town is ours, the rest goes back'); assert.ok(truce(g, 'fort', 'ava'));
+  assert.match(applyOrders(g, geo, '```orders\n[{"type":"declare","target":"ava"}]\n```')[0].reason, /สงบศึก/); const o = opinion(g, 'nakhon', 'fort');
+  assert.ok(applyOrders(g, geo, '```orders\n[{"type":"declare","target":"ava","confirm":true}]\n```')[0].ok); assert.ok(opinion(g, 'nakhon', 'fort') <= o - 30, 'breaking a truce costs trust everywhere');
+  assert.deepEqual(invariants(g, geo), []); }
 console.log('ok');
