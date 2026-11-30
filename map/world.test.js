@@ -1,6 +1,6 @@
 // node map/world.test.js — one self-check for the patch engine + geography
 import assert from 'node:assert/strict';
-import { SEED, isLand, checkPath, extractPatches, applyPatch, replay, stocksAt, dateTH, taskDue, power, armyStacks } from './world.js';
+import { SEED, isLand, checkPath, extractPatches, applyPatch, replay, stocksAt, dateTH, taskDue, power, armyStacks, marchPos } from './world.js';
 
 // seed geography: every real site on land, every fleet path at sea
 for (const s of SEED.sites) if (s.pop > 0 && s.id !== 'pak') assert.ok(isLand(s.lon, s.lat), `site ${s.id} should be on land`);
@@ -89,4 +89,14 @@ const as = armyStacks(ar.state).filter(a => a.owner === 'ava'), sub = as.find(a 
 assert.ok(sub.men === 12000 && sub.morale === 70 && sub.battle && ar.warnings.length === 1, 'explicit army updates in place');
 assert.equal(main.men, 40000 - 12000, 'main stack keeps the rest');
 assert.equal(armyStacks(applyPatch(ar.state, { ep: 100, ops: [{ op: 'removeArmy', id: 'ava-south' }] }).state).find(a => a.owner === 'ava').men, 40000);
+// marching
+const mr = applyPatch(SEED, { ep: 99, ops: [{ op: 'army', army: { id: 'col', owner: 'fort', label: 'กองเดินทัพ', at: 'fort', men: 500 } },
+  { op: 'task', task: { id: 'm1', label: 'เดินทัพไปชลบุรี', days: 10, army: 'col', at: 'chon', path: [[100.98, 13.36]] } },
+  { op: 'task', task: { id: 'hid', label: 'พายุ', days: 30, hidden: true } }] }).state;
+const col = mr.armies.find(a => a.id === 'col');
+assert.deepEqual(marchPos(col, 0), [100.45, 13.55]); assert.deepEqual(marchPos(col, 10), [100.98, 13.36]);
+assert.ok(Math.abs(marchPos(col, 5)[0] - 100.715) < 1e-9, 'halfway after half the days');
+assert.ok(mr.tasks.find(x => x.id === 'hid').hidden, 'hidden tasks stay hidden');
+const arrived = applyPatch(mr, { ep: 100, ops: [{ op: 'army', army: { id: 'col', lon: 100.98, lat: 13.36, stop: true } }] }).state.armies.find(a => a.id === 'col');
+assert.ok(!arrived.path && arrived.lon === 100.98, 'arrival clears the march');
 console.log('ok');

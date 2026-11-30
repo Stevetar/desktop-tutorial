@@ -259,6 +259,14 @@ export function modifiers(st, fid) { // stored story modifiers that haven't expi
   return out;
 }
 // army stacks drawn on the map: explicit ones, else one automatic stack per faction at its biggest city
+// where a marching army is on `day` (lon, lat along its path by elapsed share of the march)
+export function marchPos(a, day) {
+  if (!a.path || !a.days) return [a.lon, a.lat];
+  const k = Math.max(0, Math.min(1, (day - a.dep) / a.days)), seg = [], pts = a.path; let L = 0;
+  for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(d); L += d; }
+  let r = k * L; for (let i = 0; i < seg.length; i++) { if (r <= seg[i] || i === seg.length - 1) { const t = seg[i] ? Math.min(1, r / seg[i]) : 1; return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t]; } r -= seg[i]; }
+  return pts.at(-1);
+}
 export function armyStacks(st) {
   const out = (st.armies || []).map(a => ({ ...a, auto: false })), detached = {};
   for (const a of out) detached[a.owner] = (detached[a.owner] || 0) + (a.men || 0);
@@ -406,10 +414,17 @@ export function applyPatch(state0, patch) {
             if (!Array.isArray(t.path) || t.path.length < 2 || !t.path.every(pt)) { warn(`${L}: งานเดินเรือต้องมี path อย่างน้อย 2 จุด`); break; }
             Object.assign(f, { mode: 'goto', path: t.path.map(p => [p[0], p[1]]), dep: st.clock.day, days }); touched.add(f.id);
           }
+          if (t.army) { // a march: the army walks its path over the task's days, then stops at the end
+            const a = (st.armies || []).find(x => x.id === t.army);
+            if (!a) { warn(`${L}: ไม่รู้จักกองทัพ "${t.army}" (ตั้งด้วย op army ก่อน)`); break; }
+            if (!Array.isArray(t.path) || t.path.length < 1 || !t.path.every(pt)) { warn(`${L}: การเดินทัพต้องมี path (จุดที่จะผ่านจนถึงที่หมาย)`); break; }
+            const from = marchPos(a, st.clock.day);
+            Object.assign(a, { path: [from, ...t.path.map(p => [p[0], p[1]])], dep: st.clock.day, days });
+          }
           for (const [k, v] of cost) st.res[k] -= v;
           if (t.major && days < 3) warn(`${L}: งานสั้นกว่า 3 วันไม่หยุดเวลา (ไม่เป็น major) ผลจะขึ้นเป็นแถบแจ้งเตือน`);
-          const task = { id: String(t.id), label: String(t.label).slice(0, 200), days: Math.min(days, 3650), start: st.clock.day, major: !!t.major && days >= 3, // ponytail: short majors made time stop every 1-2 s hidden: !!t.hidden,
-            kind: EVENT_KINDS.includes(t.kind) ? t.kind : 'build', at: t.at && site(t.at) ? String(t.at) : '', fleet: t.fleet ? String(t.fleet) : '', then: Array.isArray(t.then) ? t.then : [] };
+          const task = { id: String(t.id), label: String(t.label).slice(0, 200), days: Math.min(days, 3650), start: st.clock.day, major: !!t.major && days >= 3, hidden: !!t.hidden, // ponytail: majors need >= 3 days, short ones made time stop every 1-2 s
+            kind: EVENT_KINDS.includes(t.kind) ? t.kind : 'build', at: t.at && site(t.at) ? String(t.at) : '', fleet: t.fleet ? String(t.fleet) : '', army: t.army ? String(t.army) : '', then: Array.isArray(t.then) ? t.then : [] };
           const k = st.tasks.findIndex(x => x.id === task.id); k < 0 ? st.tasks.push(task) : (st.tasks[k] = task); break;
         }
         case 'modifier': { // { mod: { id, faction, label, pct, type: land|naval|all|def, days? } } — a story advantage/disadvantage
@@ -428,6 +443,7 @@ export function applyPatch(state0, patch) {
           const v = { ...(prev || {}), id: String(a.id), owner: String(a.owner ?? prev.owner), label: String(a.label ?? prev?.label ?? a.id).slice(0, 60), lon, lat };
           for (const k of ['men', 'tech', 'morale', 'stars']) if (a[k] !== undefined) { const n = Number(a[k]); if (Number.isFinite(n)) v[k] = k === 'morale' ? Math.max(0, Math.min(100, n)) : k === 'stars' ? Math.max(0, Math.min(3, Math.round(n))) : Math.max(0, n); else warn(`${L}: ${k} ต้องเป็นตัวเลข`); }
           if (a.battle !== undefined) v.battle = !!a.battle;
+          if (a.stop || a.at || a.lon !== undefined) { delete v.path; delete v.dep; delete v.days; } // placed somewhere = no longer marching
           const k = st.armies.findIndex(x => x.id === v.id); k < 0 ? st.armies.push(v) : (st.armies[k] = v);
           if (v.owner === PLAYER) reveal(st, lon, lat, 1.5); break;
         }

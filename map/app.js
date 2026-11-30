@@ -1,4 +1,4 @@
-import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
+import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, marchPos, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
 
 // ---------- utils ----------
 const $ = id => document.getElementById(id);
@@ -336,9 +336,9 @@ function renderClock() { // date, projected stockpiles, task chips: runs once pe
   const box = $('tasks'), ts = (state.tasks || []).filter(t => !t.hidden).sort((a, b) => taskDue(a) - taskDue(b));
   box.hidden = !ts.length;
   box.replaceChildren(...ts.map(t => {
-    const left = Math.max(0, Math.ceil(taskDue(t) - simDay)), pc = clamp((simDay - t.start) / t.days) * 100, c = el('button', `${t.fleet ? '⛵' : TASK_ICON[t.kind] || '⏳'} ${t.label} · ${left} วัน`, 'task' + (t.major ? ' major' : ''));
+    const left = Math.max(0, Math.ceil(taskDue(t) - simDay)), pc = clamp((simDay - t.start) / t.days) * 100, c = el('button', `${t.fleet ? '⛵' : t.army ? '🚩' : TASK_ICON[t.kind] || '⏳'} ${t.label} · ${left} วัน`, 'task' + (t.major ? ' major' : ''));
     c.style.setProperty('--p', pc + '%');
-    c.onclick = () => { const s = state.sites.find(x => x.id === t.at), f = state.fleets.find(x => x.id === t.fleet), fa = f && anim.fleets[f.id]; if (s) focus(s.lon, s.lat, 1800); else if (fa) { const [lo, la] = fleetPos(f, fa); focus(lo, la, 300); } };
+    c.onclick = () => { const s = state.sites.find(x => x.id === t.at), f = state.fleets.find(x => x.id === t.fleet), fa = f && anim.fleets[f.id]; const ar = t.army && (state.armies || []).find(x => x.id === t.army); if (ar) { const [lo, la] = marchPos(ar, simDay); focus(lo, la, 300); } else if (s) focus(s.lon, s.lat, 1800); else if (fa) { const [lo, la] = fleetPos(f, fa); focus(lo, la, 300); } };
     return c;
   }));
 }
@@ -347,9 +347,9 @@ function saveClock() { clockSaved = now; try { localStorage.setItem(KEY + '.day'
 $('bPlay').onclick = () => setRunning(!running);
 $('bSpeed').onclick = () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; $('bSpeed').textContent = speed + '×'; };
 function completeTask(t) { // a due task becomes an ordinary patch: its `then` ops, an event, and the task's removal
-  const day = taskDue(t), f = t.fleet ? state.fleets.find(x => x.id === t.fleet) : null, end = f?.path?.at(-1);
-  const text = (t.fleet ? 'ถึงที่หมาย: ' : t.kind === 'build' ? 'เสร็จแล้ว: ' : '') + t.label;
-  const ops = [{ op: 'clock', day }, ...(Array.isArray(t.then) ? t.then : []), ...(f && end ? [{ op: 'fleet', id: f.id, set: { mode: 'idle', path: [end, end] } }] : []),
+  const day = taskDue(t), f = t.fleet ? state.fleets.find(x => x.id === t.fleet) : null, end = f?.path?.at(-1), ar = t.army ? (state.armies || []).find(x => x.id === t.army) : null, aEnd = ar?.path?.at(-1);
+  const text = (t.fleet || t.army ? 'ถึงที่หมาย: ' : t.kind === 'build' ? 'เสร็จแล้ว: ' : '') + t.label;
+  const ops = [{ op: 'clock', day }, ...(Array.isArray(t.then) ? t.then : []), ...(f && end ? [{ op: 'fleet', id: f.id, set: { mode: 'idle', path: [end, end] } }] : []), ...(ar && aEnd ? [{ op: 'army', army: { id: ar.id, lon: aEnd[0], lat: aEnd[1], stop: true } }] : []),
     { op: 'cancelTask', id: t.id }, { op: 'event', text, ...(t.at ? { at: t.at } : {}), kind: t.kind }];
   applyText('```worldpatch\n' + JSON.stringify({ ep: state.meta.episode + 1, ops }) + '\n```', true, !t.major);
   if ((state.tasks || []).some(x => x.id === t.id)) { stuck.add(t.id); return; }
@@ -498,12 +498,13 @@ const up = e => { if (!ptrs.delete(e.pointerId)) return; if (!ptrs.size && moved
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', e => { ptrs.delete(e.pointerId); moved = 99; });
 cv.addEventListener('wheel', e => { e.preventDefault(); cam.fly = null; zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * .0015)); }, { passive: false });
 function armyInfo(a) {
-  const fac = state.factions[a.owner], info = $('info'), near = state.sites.filter(s => !fogged(s.lon, s.lat)).sort((p, q) => Math.hypot(p.lon - a.lon, p.lat - a.lat) - Math.hypot(q.lon - a.lon, q.lat - a.lat))[0];
+  const fac = state.factions[a.owner], info = $('info'), [alon, alat] = marchPos(a, simDay), near = state.sites.filter(s => !fogged(s.lon, s.lat)).sort((p, q) => Math.hypot(p.lon - alon, p.lat - alat) - Math.hypot(q.lon - alon, q.lat - alat))[0];
   const mods = modifiers(state, a.owner).filter(m => ['land', 'all'].includes(m.type));
   const order = el('button', 'สั่งการหน่วยนี้', 'gold'); order.onclick = () => { $('chatIn').value = `สั่ง${a.label}${a.owner === PLAYER ? '' : ' (' + fac.name + ')'}: `; grow(); openDock(true); $('chatIn').focus(); };
   info.replaceChildren(el('h3', `${'★'.repeat(a.stars || 0)} ${a.label}`), el('p', fac?.name || a.owner, 'dim'),
     el('p', `กำลังพล ${fmt(a.men)} นาย · กำลังรบ ${fmt(a.power)}`), el('p', `เทค ${a.tech} · ${LAND_TECH[a.tech] || ''}`), el('p', `ขวัญกำลังใจ ${Math.round(a.morale)}%${a.battle ? ' · ⚔ กำลังรบ' : ''}`),
     ...(near ? [el('p', `ใกล้ ${near.name}`, 'dim')] : []),
+    ...(a.path ? (() => { const end = a.path.at(-1), dest = state.sites.find(s => Math.hypot(s.lon - end[0], s.lat - end[1]) < .3); return [el('p', `🚩 กำลังเดินทัพ${dest ? 'ไป ' + dest.name : ''} · ถึงในอีก ${Math.max(0, Math.ceil(a.dep + a.days - simDay))} วัน`)]; })() : []),
     ...(a.units || []).map(u => el('p', `· ${u.label} ${fmt(u.count)} (เทค ${u.tech}) = ${fmt(u.power)}`, 'dim')),
     ...mods.map(m => el('p', `${m.pct > 0 ? '▲ +' : '▼ '}${m.pct}% ${m.label}`, m.pct > 0 ? 'adv' : 'dis')),
     ...(a.owner === PLAYER || sample ? [order] : []));
@@ -937,6 +938,17 @@ function counter(x, y, o, naval) { // (x, y) = left edge, vertical centre
   ctx.textBaseline = 'alphabetic';
   return [sx - 4, y - h / 2 - 10, bx + bw + 4, y + h / 2 + 4];
 }
+function drawMarch(a, lon, lat) { // dashed route from where the army is now to its destination, arrowhead at the end
+  const k = clamp((simDay - a.dep) / a.days), pts = a.path, L = pts.length; let i = 1, acc = 0, tot = 0;
+  for (let j = 1; j < L; j++) tot += Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]);
+  for (; i < L; i++) { acc += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); if (acc >= k * tot) break; }
+  const route = [[lon, lat], ...pts.slice(Math.min(i, L - 1))].map(([x, y]) => [X(x), Y(y)]), col = a.owner === PLAYER ? '#f0d27a' : state.factions[a.owner]?.color || '#ccc';
+  ctx.lineWidth = 3; ctx.setLineDash([8, 6]); ctx.lineDashOffset = RM.matches ? 0 : -anT / 60;
+  for (const [c, w] of [['rgba(0,0,0,.5)', 5], [col, 3]]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); route.forEach(([x, y], j) => j ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); }
+  ctx.setLineDash([]);
+  const [bx, by] = route.at(-1), [px, py] = route.at(-2) || [bx - 1, by], an = Math.atan2(by - py, bx - px);
+  ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx - 12 * Math.cos(an - .45), by - 12 * Math.sin(an - .45)); ctx.lineTo(bx - 12 * Math.cos(an + .45), by - 12 * Math.sin(an + .45)); ctx.fill();
+}
 function drawCounters() {
   counterHits = [];
   if (cam.s < 6) return;
@@ -947,8 +959,10 @@ function drawCounters() {
     placed.push([x - 4, y - h / 2, x + w, y + h / 2]); return y;
   };
   for (const a of stacksCache) { // armies first: they get the best spot
-    if (a.owner !== PLAYER && fogged(a.lon, a.lat)) continue;
-    const x = X(a.lon), y = Y(a.lat); if (!onScreen(x, y, 80)) continue;
+    const [lon, lat] = marchPos(a, simDay);
+    if (a.owner !== PLAYER && fogged(lon, lat)) continue;
+    if (a.path) drawMarch(a, lon, lat);
+    const x = X(lon), y = Y(lat); if (!onScreen(x, y, 80)) continue;
     const off = cam.s > 700 ? cityR(anim.sites[state.sites.find(s => s.lon === a.lon && s.lat === a.lat)?.id]?.n || 20) * cam.s + 10 : 14;
     counterHits.push(['army', [a], counter(x - 30, place(x - 30, y + off, false), a, false)]);
   }
@@ -1168,7 +1182,8 @@ function renderChat() {
   if (stick || live) log.scrollTop = log.scrollHeight;
   // collapsed dock: two lines of the newest thing worth reading
   const last = live?.textContent || [...chatMsgs].reverse().find(m => m.role === 'assistant')?.text, pk = $('peek');
-  pk.textContent = last ? (live ? String(last).slice(-160) : String(last).slice(0, 200)) : sample ? 'แตะเพื่อเปิดแชทกับโฮสต์ ▴' : (state.events.at(-1)?.text || '');
+  const plain = last ? String(last).replace(/\*\*/g, '') : '';
+  pk.textContent = plain ? (live ? plain.slice(-160) : plain.slice(0, 200)) : sample ? 'แตะเพื่อเปิดแชทกับโฮสต์ ▴' : (state.events.at(-1)?.text || '');
   pk.classList.toggle('dim', !last);
 }
 function openDock(on) { $('dock').classList.toggle('open', on); if (!on) closeMem(); renderChat(); if (on) $('chatLog').scrollTop = 1e9; }
