@@ -274,7 +274,7 @@ export function step(st, geo) {
     const pop = popBy(st);
     for (const [id, co] of Object.entries(st.countries)) {
       const P = pop[id] || { pop: 0, tax: 0, mp: 0 }; co.treasury += P.tax * RULES.taxPerPop - (men[id] || 0) / 1000 * RULES.upkeepPer1000;
-      co.manpower = Math.min(Math.round(P.mp * RULES.manpowerCapPerPop), co.manpower + Math.round(P.mp * RULES.manpowerPerPop));
+      co.manpower = Math.min(Math.max(Math.round(P.mp * RULES.manpowerCapPerPop), co.manpower), co.manpower + Math.round(P.mp * RULES.manpowerPerPop)); // ponytail: above the cap it just stops growing, so a fresh realm keeps its starting draft
       if (co.treasury < 0) { co.treasury = 0; ev.push({ t: 'bankrupt', by: id }); } // ponytail: unpaid armies just zero the treasury for now; desertion comes with combat
     }
   }

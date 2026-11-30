@@ -159,7 +159,7 @@ const simName = i => geo.seats[i]?.name || sim.settlements.find(t => t.prov === 
 const atProv = i => { const t = sim.settlements.find(x => x.prov === i); return t ? 's' + t.id : undefined; };
 const LOGTXT = {
   war: e => [`${cname(e.by)} ประกาศสงครามกับ ${cname(e.target)}`, 'war'], peace: e => [`${cname(e.by)} สงบศึกกับ ${cname(e.target)}${e.annex ? ' และผนวกดินแดนที่ยึดไว้' : ''}`, 'diplo'],
-  occupied: e => [`${cname(e.by)} ยึด${simName(e.prov)}จาก${cname(e.from)}`, 'war', atProv(e.prov)], shattered: e => [`ทัพของ${cname(e.by)}แตกถอยที่${simName(e.prov)}`, 'war', atProv(e.prov)],
+  occupied: e => [`${cname(e.by)} ${simName(e.prov) === cname(e.from) ? 'ยึดเมืองหลวงของ' : 'ยึด' + simName(e.prov) + 'จาก'}${cname(e.from)}`, 'war', atProv(e.prov)], shattered: e => [`ทัพของ${cname(e.by)}แตกถอยที่${simName(e.prov)}`, 'war', atProv(e.prov)],
   destroyed: e => [`ทัพของ${cname(e.by)}ถูกทำลายที่${simName(e.prov)}`, 'death', atProv(e.prov)], founded: e => [`${cname(e.by)} ตั้งหมู่บ้านใหม่`, 'build', 's' + e.settlement],
   built: e => [`${cname(e.by)} สร้าง${SB[e.building]?.name || e.building}เสร็จ`, 'build', 's' + e.settlement], project: e => [`${cname(e.by)} สำเร็จโครงการ: ${unitOf(sim, e.unit)?.name || e.unit}`, 'build'],
   ships: e => [`${cname(e.by)} ต่อเรือเสร็จ ${e.n} ลำ`, 'build'], event: e => [e.kind === 'harvest' ? `ข้าวดีใน${cname(e.by)} (+${e.gain})` : `โรคระบาดใน${cname(e.by)}`, 'story', e.settlement && 's' + e.settlement],
@@ -251,6 +251,9 @@ function found(lon, lat) {
   const { spec, story, take } = picking, name = String(spec.name || 'อาณาจักรของเรา').slice(0, 40);
   let id = take;
   if (!id) {
+    // ponytail: keep ~25 km from the nearest seat so the new town is not hidden under (or tapped as) a big city; one nudge, not a search
+    const [d, s0] = geo.seats.reduce((b, s) => { const d = Math.hypot(s.lon - lon, s.lat - lat); return d < b[0] ? [d, s] : b; }, [9, null]), MIN = .25;
+    if (s0 && d < MIN) { const k = MIN / (d || 1), nl = s0.lon + (d ? lon - s0.lon : .7) * k, nt = s0.lat + (d ? lat - s0.lat : -.7) * k; if (geo.provAt(nl, nt) >= 0) { lon = nl; lat = nt; } }
     // the capital becomes a new town and province of its own; neighbours keep their cities (the world is still at day 0, so it is rebuilt around it)
     const site = { id: 'me', name, lon: +(+lon).toFixed(3), lat: +(+lat).toFixed(3), owner: 'neutral', pop: clampN(spec.pop, 200, 1e6, 2000), walls: 0, reach: 1 };
     geo = makeGeo([site]); polProv = seenR = null; polSig = '';
@@ -476,7 +479,7 @@ const KICON = { war: '⚔', trade: '⚖', build: '⚒', diplo: '✉', story: '�
 const RES_LABEL = { shells127: 'กระสุน 127 มม.', oilPerMonth: 'น้ำมัน/ด.', steelKgPerMonth: 'เหล็กกล้า กก./ด.', ironKgPerMonth: 'เหล็ก กก./ด.', partsPerMonth: 'ชิ้นส่วน/ด.',
   oil: 'น้ำมัน', steelKg: 'เหล็กกล้า กก.', ironKg: 'เหล็ก กก.', parts: 'ชิ้นส่วน',
   riflemen: 'ทหารปืน', sailors: 'ทหารเรือ', sharpshooters: 'แม่นปืน', crew: 'ลูกเรือ', inspectionTeam: 'ทีมตรวจ', antibioticBatch: 'ยาปฏิชีวนะ', rice: 'ข้าว' };
-if (SIM) Object.assign(RES_LABEL, { treasury: 'เงิน', manpower: 'กำลังพลสำรอง', ships: 'เรือ', techLand: 'เทคทหาร', wars: 'สงครามกับ' });
+if (SIM) Object.assign(RES_LABEL, { treasury: 'เงิน', manpower: 'กำลังพล', ships: 'เรือ', techLand: 'เทค', wars: 'รบกับ' });
 const RES_ORDER = ['shells127', 'oil', 'steelKg', 'ironKg', 'parts', 'crew', 'rice', 'antibioticBatch', 'riflemen', 'sailors', 'sharpshooters'];
 const RES_WARN = { shells127: v => v < 100, crew: v => v < 120 };
 const BUILD_TH = { shipyard: 'อู่ต่อเรือ', factory: 'โรงงาน', refinery: 'โรงกลั่น', airfield: 'สนามบิน', radar: 'สถานีเรดาร์', hospital: 'โรงพยาบาล', school: 'โรงเรียน',
@@ -892,7 +895,7 @@ function drawLabels(alpha) {
   if (alpha <= .01) return;
   const boxes = [], near = sstep(700, 1300, cam.s);
   ctx.font = '600 12px Sarabun, sans-serif'; ctx.textAlign = 'center'; ctx.lineJoin = 'round';
-  for (const s of [...state.sites].sort((a, b) => b.pop - a.pop)) {
+  for (const s of [...state.sites].sort((a, b) => (b.owner === PLAYER) - (a.owner === PLAYER) || b.pop - a.pop)) { // our own towns claim label space first
     const a = anim.sites[s.id]; if (!a) continue;
     const [lon, lat] = sitePos(a), x = X(lon), y = Y(lat) - (near > .5 ? cityR(a.n) * cam.s + 16 : 10), w = ctx.measureText(s.name).width + 6;
     if (!onScreen(x, y) || fogged(lon, lat)) continue;
@@ -1403,17 +1406,18 @@ async function askChoices(m) {
   if (m.asking || chatCtl) return; m.asking = true; renderChat();
   try {
     const prevUser = [...chatMsgs].reverse().find(x => x.role === 'user' && x.t < m.t)?.text || '';
-    const list = await sample.json(`คุณคือโฮสต์ RP "ท่านเรือเหล็ก 1771" เสนอทางที่กัปตันทำได้ต่อจากสถานการณ์ล่าสุดด้านล่าง 3-4 ข้อ
-แต่ละข้อเป็น "คำสั่งของกัปตัน" ที่ส่งได้ทันที ไม่ใช่คำถาม ไม่เกิน 90 ตัวอักษร ต่างกันจริง (ระวัง / กล้าได้กล้าเสีย / การทูต / แก้เรื่องที่ค้าง) ทำได้จริงตามทรัพยากร ห้ามเฉลยผล
-ตอบเป็น JSON array ของสตริงเท่านั้น เช่น ["ส่งเรือกลไฟไปตรวจใบเรือที่ปากน้ำทันที", "..."]
+    const who = SIM ? ['ของเกมวางแผนประวัติศาสตร์ ' + dTH(sim.day), 'ผู้ปกครอง'] : ['RP "ท่านเรือเหล็ก 1771"', 'กัปตัน'];
+    const list = await sample.json(`คุณคือโฮสต์${who[0]} เสนอทางที่${who[1]}ทำได้ต่อจากสถานการณ์ล่าสุดด้านล่าง 3-4 ข้อ
+แต่ละข้อเป็น "คำสั่งของ${who[1]}" ที่ส่งได้ทันที ไม่ใช่คำถาม ไม่เกิน 90 ตัวอักษร ต่างกันจริง (ระวัง / กล้าได้กล้าเสีย / การทูต / แก้เรื่องที่ค้าง) ทำได้จริงตามทรัพยากร ห้ามเฉลยผล
+ตอบเป็น JSON array ของสตริงเท่านั้น เช่น ["${SIM ? 'เกณฑ์ไพร่ 500 นายที่เมืองหลวง' : 'ส่งเรือกลไฟไปตรวจใบเรือที่ปากน้ำทันที'}", "..."]
 
 ## ความจำเรื่อง
 ${memory.slice(-6000) || '(ไม่มี)'}
 
 ## สถานะโลก (ย่อ)
-${JSON.stringify({ meta: state.meta, res: state.res, recentEvents: state.events.slice(-8) })}
+${SIM ? orderGuide(sim, geo) : JSON.stringify({ meta: state.meta, res: state.res, recentEvents: state.events.slice(-8) })}
 
-## กัปตันสั่งล่าสุด
+## ${who[1]}สั่งล่าสุด
 ${String(prevUser).slice(0, 2000)}
 
 ## เรื่องตอนล่าสุด
@@ -1499,4 +1503,4 @@ Promise.all([window.claude?.use?.('sample'), window.claude?.use?.('db')]).then((
 }, () => chatOff(SIM ? 'คุยกับโฮสต์ได้เฉพาะในหน้า artifact บน claude.ai' : 'คุยกับโฮสต์ไม่ได้ที่นี่ ใช้ 📜 วาง patch แทน'));
 renderChat();
 
-window.__map = { applyText, cam, get simDay() { return simDay; }, set simDay(v) { simDay = v; }, get state() { return state; }, get sim() { return sim; } }; // console/test hook
+window.__map = { applyText, cam, get simDay() { return simDay; }, set simDay(v) { simDay = v; }, get state() { return state; }, get sim() { return sim; }, get geo() { return geo; } }; // console/test hook

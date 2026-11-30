@@ -176,6 +176,8 @@ assert.equal(st.armies.filter(a => a.owner === 'fort').reduce((n, a) => n + army
   assert.equal(addRealm(g, geo, { id: 'me', name: 'อาณาจักรใหม่', prov: P('krung') }).ok, false, 'not on someone else\'s land');
   assert.equal(addRealm(g, geo, { id: 'ava', name: 'x', prov: wild }).ok, false, 'id taken');
   assert.ok(addRealm(g, geo, { id: 'me', name: 'อาณาจักรใหม่', prov: wild }).ok); assert.deepEqual(invariants(g, geo), []);
+  { const tot = s => s.countries.me.manpower + s.armies.filter(a => a.owner === 'me').reduce((n, a) => n + armyMen(a), 0) + s.queue.filter(q => q.by === 'me' && q.kind === 'recruit').reduce((n, q) => n + q.men, 0), c = structuredClone(g);
+    for (let d = 0; d < RULES.monthDays; d++) step(c, geo); assert.ok(tot(c) >= tot(g), `a small new realm keeps its starting draft past the first month (${tot(g)} → ${tot(c)})`); }
   const mine = g.armies.find(a => a.owner === 'me'), theirs = g.armies.find(a => a.owner === 'ava'), to = geo.adj[wild][0][0];
   assert.match(orderGuide(g, geo), new RegExp(`${mine.id}@`), 'the host sees our army ids');
   const reply = `ท่านสั่งเดินทัพและเกณฑ์ไพร่\n\`\`\`orders\n[{"type":"move","army":${mine.id},"to":${to}},{"type":"move","army":${theirs.id},"to":${to},"by":"ava"},{"type":"recruit","prov":${wild},"unit":"levy","men":300}]\n\`\`\`\nและ\n\`\`\`orders\n{oops\n\`\`\``;
