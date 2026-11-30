@@ -1,7 +1,7 @@
 import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER as P0, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, marchPos, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
 import { eraWorld, ERAS } from './era.js';
 import { chronicle } from './history.js';
-import { landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB } from './sim.js';
+import { landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect } from './sim.js';
 let PLAYER = P0; // the sim mode plays whichever realm the save chose
 
 // ---------- utils ----------
@@ -182,7 +182,7 @@ function explore() {
 function simView() {
   const factions = {}, co = sim.countries[sim.player];
   for (const [id, c] of Object.entries(sim.countries)) factions[id] = { name: c.name, color: c.color, army: { tech: c.tech.land } };
-  const sites = sim.settlements.map(t => { const p = sim.provinces[t.prov]; return { id: 's' + t.id, name: t.name, lon: t.lon, lat: t.lat, owner: p.controller || 'neutral', pop: t.pop, kind: simKind(t) === 'city' ? 'city' : 'town', walls: t.b.fort || 0, industry: 0, buildings: Object.keys(t.b).filter(k => k !== 'fort'), status: p.siege ? 'siege' : 'ok' }; });
+  const sites = sim.settlements.map(t => { const p = sim.provinces[t.prov]; return { good: geo.seats[t.prov]?.res, id: 's' + t.id, name: t.name, lon: t.lon, lat: t.lat, owner: p.controller || 'neutral', pop: t.pop, kind: simKind(t) === 'city' ? 'city' : 'town', walls: t.b.fort || 0, industry: 0, buildings: Object.keys(t.b).filter(k => k !== 'fort'), status: p.siege ? 'siege' : 'ok' }; });
   const foes = co ? sim.wars.filter(w => w.includes(sim.player)).map(w => cname(w[0] === sim.player ? w[1] : w[0])) : [];
   const LBL = { recruit: q => `เกณฑ์ ${unitOf(sim, q.unit)?.name || q.unit} ${q.men} นาย`, found: q => 'ตั้ง' + q.name, build: q => 'สร้าง' + (SB[q.building]?.name || q.building), ships: q => `ต่อเรือ ${q.n} ลำ`, project: q => 'โครงการ' + q.name };
   const tasks = sim.queue.filter(q => q.by === sim.player && q.start != null).map((q, k) => ({ id: 'q' + k, label: LBL[q.kind](q), kind: 'build', start: q.start, days: q.due - q.start, at: q.settlement ? 's' + q.settlement : q.prov != null ? atProv(q.prov) : undefined }));
@@ -758,6 +758,7 @@ function tap(x, y) {
     ...(t === 's' ? [el('p', `${KIND_TH[o.kind] || o.kind} · ประชากร ~${fmt(o.pop)} · กำแพง ${o.walls} · อุตสาหกรรม ${o.industry}`), el('p', 'สถานะ: ' + (STATUS_TH[o.status] || o.status))]
                   : [el('p', o.desc || `${o.kind} ×${o.count} · ${o.mode}`)]),
     ...(t === 's' && o.buildings?.length ? [el('p', 'สิ่งก่อสร้าง: ' + o.buildings.map(b => BUILD_TH[b] || b).join(', '))] : []),
+    ...(t === 's' && o.good ? [el('p', `ทรัพยากร: ${GOODS[o.good][1]} ${GOODS[o.good][0]} · ${goodEffect(o.good)}`)] : []),
     ...(t === 's' && o.note ? [el('p', o.note, 'dim')] : []), ...(t === 's' && SIM ? realmLines(o.owner) : []));
   info.hidden = false;
 }
@@ -934,12 +935,12 @@ function drawLabels(alpha) {
   ctx.font = '600 12px Sarabun, sans-serif'; ctx.textAlign = 'center'; ctx.lineJoin = 'round';
   for (const s of [...state.sites].sort((a, b) => (b.owner === PLAYER) - (a.owner === PLAYER) || b.pop - a.pop)) { // our own towns claim label space first
     const a = anim.sites[s.id]; if (!a) continue;
-    const [lon, lat] = sitePos(a), x = X(lon), y = Y(lat) - (near > .5 ? cityR(a.n) * cam.s + 16 : 10), w = ctx.measureText(s.name).width + 6;
+    const [lon, lat] = sitePos(a), x = X(lon), y = Y(lat) - (near > .5 ? cityR(a.n) * cam.s + 16 : 10), txt = s.good && cam.s > 40 ? GOODS[s.good][1] + ' ' + s.name : s.name, w = ctx.measureText(txt).width + 6;
     if (!onScreen(x, y) || fogged(lon, lat)) continue;
     const b = [x - w / 2, y - 12, x + w / 2, y + 3];
     if (boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) continue;
     boxes.push(b); ctx.globalAlpha = alpha;
-    ctx.strokeStyle = 'rgba(15,15,20,.85)'; ctx.lineWidth = 3; ctx.strokeText(s.name, x, y); ctx.fillStyle = s.pop > 0 ? '#fff' : '#ffd88a'; ctx.fillText(s.name, x, y);
+    ctx.strokeStyle = 'rgba(15,15,20,.85)'; ctx.lineWidth = 3; ctx.strokeText(txt, x, y); ctx.fillStyle = s.pop > 0 ? '#fff' : '#ffd88a'; ctx.fillText(txt, x, y);
   }
   ctx.globalAlpha = 1;
 }

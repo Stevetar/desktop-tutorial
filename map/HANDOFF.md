@@ -139,3 +139,9 @@ Branch: `ccr-d6153f1d-if0nqc` · ทดสอบ: `cd map && npm test` (ต้�
 ## Navy (sim.js intercept/fleets)
 - Ships stay a per-realm pool, with no fleet pieces on the map. An army that lands after a sea leg, while an enemy with more ships has a port in reach, loses up to 30% of its men plus ships.
 - Each month, warring realms whose ports are within 2 × seaKm fight a fleet battle. The weaker side is blockaded for a month (tax × 0.7). These show in the log as 'naval'.
+
+## Resources (sim.js GOODS)
+- Each province has one resource (geo.seats[i].res). It comes from era.js RES_AT, otherwise from a region pool chosen by a hash of the seat id.
+- Effects: food adds 25% to that town's tax; a trade good adds +4 gold/month; iron makes musket recruits 30% cheaper; elephants add 10% to army strength and horses 5%. co.goods is recomputed monthly.
+- Economy: taxPerPop .0003, upkeep .3/1000 men, and a 3% monthly court drain on the treasury. A bankrupt realm's troops desert at 3% a month.
+- An army the player moves gets `manual` (travel days + 30), and the realm's automation leaves it alone until then. In peacetime the AI does not recruit from the player's manpower.

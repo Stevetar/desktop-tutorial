@@ -31,23 +31,30 @@ ADD: [ // id, name, lon, lat, owner, pop, walls
 const SHIPS = { qing: 300, ming: 0, japan: 100, joseon: 80, trinh: 100, nguyen: 120, khmer: 30, arakan: 80, aceh: 60, johor: 50, mataram: 40, bugis: 60, maguindanao: 30,
   spain: 200, portugal: 150, britain: 300, france: 200, mughal: 60, maratha: 50, nizam: 20, mysore: 10, kandy: 5, oman: 80, zand: 20, ottoman: 200, russia: 30,
   sweden: 150, denmark: 120, prussia: 20, habsburg: 20, poland: 10, morocco: 30, lanxang: 0 };
+// hand-set resources for the region the game is about (sim.js GOODS); elsewhere a region pool decides
+const RES_AT = { ayutthaya: 'rice', bangkok: 'fish', lopburi: 'rice', suphanburi: 'rice', nakhonsawan: 'rice', phitsanulok: 'rice', tak: 'teak', sawangkhaburi: 'teak', chiangmai: 'teak',
+  korat: 'hides', phimai: 'hides', kanchanaburi: 'elephants', ratchaburi: 'sappan', chumphon: 'sappan', thalang: 'tin', mergui: 'tin', tavoy: 'tin', songkhla: 'spice', pattani: 'spice',
+  chan: 'spice', nakhon: 'tin', vientiane: 'elephants', luangprabang: 'ivory', champasak: 'rice', oudong: 'fish', ava: 'rice', mottama: 'teak', malacca: 'tin', batavia: 'spice', ambon: 'spice',
+  beijing: 'silk', nanjing: 'silk', guangzhou: 'porcelain', kyoto: 'silk', edo: 'silk' };
 const DROP_SITES = new Set(['krung']); // the ruin; the living capital is added
 
-function build(SEED, { DROP, FACTIONS, RENAME, SITES, ADD }) {
+function build(SEED, { DROP, FACTIONS, RENAME, SITES, ADD, NAVY }) {
   const factions = Object.fromEntries(Object.entries(SEED.factions).filter(([id]) => !DROP.has(id)).map(([id, f]) => [id, { ...f, ...(RENAME[id] ? { name: RENAME[id] } : {}) }]));
   Object.assign(factions, FACTIONS); for (const k in factions) if (!factions[k]) delete factions[k];
   for (const [id, f] of Object.entries(factions)) if (f.army?.naval == null && SHIPS[id]) f.army = { ...f.army, naval: SHIPS[id] };
+  for (const [id, n] of Object.entries(NAVY || {})) if (factions[id]) factions[id] = { ...factions[id], army: { ...factions[id].army, naval: n } };
   const sites = SEED.sites.filter(x => !DROP_SITES.has(x.id) && (SITES[x.id] || !DROP.has(x.owner))).map(x => {
     const [owner, name, pop, walls] = SITES[x.id] || [];
-    return { ...x, name: name || x.name.split(' · ')[0], ...(owner ? { owner } : {}), ...(pop ? { pop, kind: 'city' } : {}), ...(walls ? { walls } : {}), note: '' };
+    return { ...x, res: RES_AT[x.id], name: name || x.name.split(' · ')[0], ...(owner ? { owner } : {}), ...(pop ? { pop, kind: 'city' } : {}), ...(walls ? { walls } : {}), note: '' };
   });
-  for (const [id, name, lon, lat, owner, pop, walls] of ADD) sites.push({ id, name, lon, lat, owner, pop, walls, kind: pop >= 10000 ? 'city' : 'town', reach: 1.2 });
+  for (const [id, name, lon, lat, owner, pop, walls] of ADD) sites.push({ id, name, lon, lat, owner, pop, walls, res: RES_AT[id], kind: pop >= 10000 ? 'city' : 'town', reach: 1.2 });
   return { sites, factions };
 }
 
 // 1657: Narai's Ayutthaya at its height; Lan Xang united, Lan Na under Toungoo Burma, the Southern Ming in Yunnan, Songkhla a sultanate
 const E1657 = {
   DROP: new Set([...E1764.DROP, 'hatien', 'durrani', 'sikh', 'awadh']),
+  NAVY: { ava: 40 }, // Toungoo Burma's war boats were river craft, no match for Siam's junks at sea
   FACTIONS: { ...E1764.FACTIONS, ayutthaya: { name: 'กรุงศรีอยุธยา (สมเด็จพระนารายณ์)', color: '#c9a227', army: { land: 60000, naval: 150, tech: 2 } },
     vientiane: undefined, luangprabang: undefined, champasak: undefined,
     lanxang: { name: 'ล้านช้าง (พระเจ้าสุริยวงศาธรรมิกราช)', color: '#7f6fb0', army: { land: 15000, naval: 0, tech: 2 } },
