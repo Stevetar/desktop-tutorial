@@ -47,7 +47,8 @@ export function buildGeo(sites, R, { filler = 5 } = {}) { // R = landRaster(...)
   // clustered towns can share one cell: link same-landmass seats that are very close
   for (let i = 0; i < seats.length; i++) for (let j = i + 1; j < seats.length; j++) if (seats[i].comp === seats[j].comp && seats[i].comp >= 0 && dist(seats[i], seats[j]) < 60) { adjSet[i].add(j); adjSet[j].add(i); }
   const adj = adjSet.map((s, i) => [...s].sort((x, y) => x - y).map(j => [j, Math.max(20, dist(seats[i], seats[j]))]));
-  return { seats, adj, cell, index: Object.fromEntries(seats.map((s, i) => [s.id, i])) };
+  const provAt = (lon, lat) => { const i = cellOf(lon, lat); return i < 0 ? -1 : cell[i]; }; // province under a point, -1 at sea
+  return { seats, adj, cell, provAt, index: Object.fromEntries(seats.map((s, i) => [s.id, i])) };
 }
 
 // shortest land route between provinces (Dijkstra over adjacency, km); null when not connected by land
@@ -67,20 +68,41 @@ const rnd = st => { let t = st.rng = st.rng + 0x6D2B79F5 | 0; t = Math.imul(t ^ 
 export const UNIT_TYPES = { // tech = weapon level (1-10); cost in treasury per 1000 men; the same scale the old power sheet used
   levy: { name: 'ทหารเกณฑ์', tech: 2, cost: 10 }, musket: { name: 'ทหารปืนคาบศิลา', tech: 3, cost: 25 },
 };
-export const RULES = { armySpeed: 20, monthDays: 30, taxPerPop: .002, manpowerPerPop: .0005, manpowerCapPerPop: .05, popGrowth: .001, upkeepPer1000: 1, recruitDays: 30 };
+export const RULES = { armySpeed: 20, monthDays: 30, taxPerPop: .002, manpowerPerPop: .0005, manpowerCapPerPop: .05, popGrowth: .001, upkeepPer1000: 1, recruitDays: 30,
+  rural: 2000, settlers: 200, foundCost: 20, foundDays: 60, spacingKm: 15, villageCap: 3000, maxLevel: 3, townGrowth: .02, settleChance: .06 };
+// buildings live in a settlement; level 1-3; effects are per level
+export const BUILDINGS = {
+  farm: { name: 'ไร่นา', cost: 15, days: 60, cap: 5000, growth: 1 },
+  market: { name: 'ตลาด', cost: 30, days: 90, cap: 3000, tax: .25 },
+  barracks: { name: 'ค่ายทหาร', cost: 25, days: 60, manpower: .5 },
+  fort: { name: 'ป้อมปราการ', cost: 50, days: 180 },
+};
+export const kind = s => s.pop < 2000 ? 'village' : s.pop < 10000 ? 'town' : 'city';
+export const capOf = s => RULES.villageCap + Object.entries(s.b).reduce((n, [k, l]) => n + (BUILDINGS[k].cap || 0) * l, 0);
+const NAMES = ['ใหม่', 'นา', 'ทุ่ง', 'ไร่', 'สวน', 'โคก', 'หนอง', 'ท่า', 'ดอน', 'บึง', 'เขา', 'ป่า', 'คลอง', 'โพธิ์', 'ไผ่', 'ตาล'];
 
 export function newGame(geo, factions, { seed = 1771, player = 'fort' } = {}) {
   const st = { v: 1, rng: seed | 0, day: 0, player, nextId: 1, countries: {}, provinces: [], armies: [], queue: [], log: [] };
-  st.provinces = geo.seats.map(s => ({ owner: s.owner, controller: s.owner, pop: s.pop, fort: s.fort }));
+  st.settlements = []; // free-placement towns: initial ones sit on the old sites, new ones anywhere on land
+  st.provinces = geo.seats.map((s, i) => { if (!s.filler) st.settlements.push({ id: st.nextId++, name: s.name, prov: i, lon: s.lon, lat: s.lat, pop: s.pop, b: s.fort ? { fort: Math.min(RULES.maxLevel, s.fort) } : {}, seat: true }); return { owner: s.owner, controller: s.owner, pop: RULES.rural, fort: s.fort }; });
+  const tot = popBy(st);
   for (const [id, f] of Object.entries(factions)) {
-    const own = st.provinces.filter(p => p.owner === id); if (!own.length) continue;
-    const pop = own.reduce((a, p) => a + p.pop, 0), land = f.army?.land || Math.round(pop * .03);
+    if (!st.provinces.some(p => p.owner === id)) continue;
+    const pop = tot[id]?.pop || 0, land = f.army?.land || Math.round(pop * .03);
     st.countries[id] = { name: f.name, color: f.color, treasury: Math.round(pop * RULES.taxPerPop * 12), manpower: Math.round(pop * RULES.manpowerCapPerPop * .5), tech: { land: f.army?.tech || 2 }, capital: geo.index[id] ?? st.provinces.findIndex(p => p.owner === id) };
     if (land > 0) st.armies.push({ id: st.nextId++, owner: id, prov: st.countries[id].capital, units: { [st.countries[id].tech.land >= 3 ? 'musket' : 'levy']: land }, morale: 1, path: null, km: 0 });
   }
   return st;
 }
 export const armyMen = a => Object.values(a.units).reduce((n, v) => n + v, 0);
+// people a controller taxes and drafts: rural pop + settlements (markets raise tax, barracks raise manpower)
+function popBy(st) {
+  const o = {}, add = (id, k, v) => { if (id) { const r = o[id] ??= { pop: 0, tax: 0, mp: 0 }; r[k] += v; } };
+  for (const p of st.provinces) for (const k of ['pop', 'tax', 'mp']) add(p.controller, k, p.pop);
+  for (const s of st.settlements) { const id = st.provinces[s.prov].controller; add(id, 'pop', s.pop); add(id, 'tax', s.pop * (1 + BUILDINGS.market.tax * (s.b.market || 0))); add(id, 'mp', s.pop * (1 + BUILDINGS.barracks.manpower * (s.b.barracks || 0))); }
+  return o;
+}
+const tooClose = (st, lon, lat) => st.settlements.some(s => dist(s, { lon, lat }) < RULES.spacingKm) || st.queue.some(q => q.kind === 'found' && dist(q, { lon, lat }) < RULES.spacingKm);
 
 // ---------- commands: the only way anything outside the daily rules changes the world ----------
 export function command(st, geo, c) {
@@ -105,6 +127,28 @@ export function command(st, geo, c) {
       co.manpower -= men; co.treasury -= cost;
       st.queue.push({ kind: 'recruit', by: c.by, prov: c.prov, unit: c.unit, men, due: st.day + RULES.recruitDays }); return { ok: true, days: RULES.recruitDays, cost };
     }
+    case 'found': { // { by, lon, lat, name? } a new village anywhere on land we own or on unowned land next to ours
+      const co = st.countries[c.by], pv = geo.provAt(c.lon, c.lat), p = st.provinces[pv];
+      if (!co) return no('ไม่พบฝ่าย'); if (!p) return no('ตั้งหมู่บ้านในทะเลไม่ได้');
+      if (p.owner && p.owner !== c.by) return no('จังหวัดนี้เป็นของฝ่ายอื่น');
+      if (!p.owner && !geo.adj[pv].some(([j]) => st.provinces[j].owner === c.by)) return no('ต้องติดกับดินแดนของเรา (ข้ามทะเลต้องใช้เรือ)');
+      if (tooClose(st, c.lon, c.lat)) return no(`ใกล้หมู่บ้านอื่นเกิน ${RULES.spacingKm} กม.`);
+      if (co.manpower < RULES.settlers) return no(`ต้องใช้ผู้บุกเบิก ${RULES.settlers} คน`);
+      if (co.treasury < RULES.foundCost) return no(`เงินไม่พอ (ต้องใช้ ${RULES.foundCost})`);
+      co.manpower -= RULES.settlers; co.treasury -= RULES.foundCost;
+      st.queue.push({ kind: 'found', by: c.by, prov: pv, lon: c.lon, lat: c.lat, name: c.name || 'บ้าน' + NAMES[Math.floor(rnd(st) * NAMES.length)], due: st.day + RULES.foundDays });
+      return { ok: true, days: RULES.foundDays, cost: RULES.foundCost };
+    }
+    case 'build': { // { by, settlement, building }
+      const co = st.countries[c.by], s = st.settlements.find(x => x.id === c.settlement), B = BUILDINGS[c.building];
+      if (!co || !s || !B) return no('คำสั่งก่อสร้างไม่ครบ');
+      if (st.provinces[s.prov].controller !== c.by) return no('สร้างได้เฉพาะในเมืองที่เราควบคุม');
+      if ((s.b[c.building] || 0) >= RULES.maxLevel) return no('สร้างถึงระดับสูงสุดแล้ว');
+      if (st.queue.some(q => q.kind === 'build' && q.settlement === s.id)) return no('เมืองนี้กำลังก่อสร้างอยู่');
+      const cost = B.cost * ((s.b[c.building] || 0) + 1); if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost})`);
+      co.treasury -= cost; st.queue.push({ kind: 'build', by: c.by, settlement: s.id, building: c.building, due: st.day + B.days });
+      return { ok: true, days: B.days, cost };
+    }
     default: return no('ไม่รู้จักคำสั่ง');
   }
 }
@@ -120,17 +164,45 @@ export function step(st, geo) {
   for (let i = st.queue.length - 1; i >= 0; i--) { // finished orders
     const q = st.queue[i]; if (q.due > st.day) continue; st.queue.splice(i, 1);
     if (q.kind === 'recruit') { let a = st.armies.find(x => x.owner === q.by && x.prov === q.prov && !x.path); if (!a) st.armies.push(a = { id: st.nextId++, owner: q.by, prov: q.prov, units: {}, morale: 1, path: null, km: 0 }); a.units[q.unit] = (a.units[q.unit] || 0) + q.men; ev.push({ t: 'recruited', by: q.by, prov: q.prov, men: q.men }); }
+    if (q.kind === 'found') {
+      const p = st.provinces[q.prov];
+      if (p.owner && p.owner !== q.by) { ev.push({ t: 'foundFailed', by: q.by, prov: q.prov }); continue; } // ponytail: settlers are lost if the land was taken meanwhile
+      if (!p.owner) { p.owner = p.controller = q.by; ev.push({ t: 'claimed', by: q.by, prov: q.prov }); }
+      const s = { id: st.nextId++, name: q.name, prov: q.prov, lon: q.lon, lat: q.lat, pop: RULES.settlers, b: {} }; st.settlements.push(s); ev.push({ t: 'founded', by: q.by, settlement: s.id });
+    }
+    if (q.kind === 'build') { const s = st.settlements.find(x => x.id === q.settlement); if (s && st.provinces[s.prov].controller === q.by) { s.b[q.building] = (s.b[q.building] || 0) + 1; if (q.building === 'fort') st.provinces[s.prov].fort++; ev.push({ t: 'built', by: q.by, settlement: s.id, building: q.building }); } }
   }
   if (st.day % RULES.monthDays === 0) { // monthly economy
     const men = {}; for (const a of st.armies) men[a.owner] = (men[a.owner] || 0) + armyMen(a);
-    const pop = {}; for (const p of st.provinces) { p.pop = Math.round(p.pop * (1 + RULES.popGrowth)); if (p.controller) pop[p.controller] = (pop[p.controller] || 0) + p.pop; }
+    for (const p of st.provinces) p.pop = Math.round(p.pop * (1 + RULES.popGrowth));
+    for (let i = st.settlements.length - 1; i >= 0; i--) { // towns grow toward their cap (farms, markets raise it), shrink when the realm is broke, die out under 50
+      const s = st.settlements[i], o = st.provinces[s.prov].controller, broke = o && st.countries[o].treasury <= 0;
+      s.pop = Math.round(broke ? s.pop * .99 : s.pop < capOf(s) ? s.pop * (1 + RULES.townGrowth * (1 + (s.b.farm || 0))) : s.pop);
+      if (s.pop < 50) { st.settlements.splice(i, 1); ev.push({ t: 'abandoned', settlement: s.id }); }
+    }
+    const pop = popBy(st);
     for (const [id, co] of Object.entries(st.countries)) {
-      const P = pop[id] || 0; co.treasury += P * RULES.taxPerPop - (men[id] || 0) / 1000 * RULES.upkeepPer1000;
-      co.manpower = Math.min(Math.round(P * RULES.manpowerCapPerPop), co.manpower + Math.round(P * RULES.manpowerPerPop));
+      const P = pop[id] || { pop: 0, tax: 0, mp: 0 }; co.treasury += P.tax * RULES.taxPerPop - (men[id] || 0) / 1000 * RULES.upkeepPer1000;
+      co.manpower = Math.min(Math.round(P.mp * RULES.manpowerCapPerPop), co.manpower + Math.round(P.mp * RULES.manpowerPerPop));
       if (co.treasury < 0) { co.treasury = 0; ev.push({ t: 'bankrupt', by: id }); } // ponytail: unpaid armies just zero the treasury for now; desertion comes with combat
     }
   }
+  if (st.day % RULES.monthDays === 0) colonize(st, geo);
   return ev;
+}
+
+// WorldBox-style automation: every realm (the player's too, unless auto === false) settles new land when it has people and money to spare.
+// ponytail: one pending village per realm and a settleChance monthly roll; smarter AI (where to settle, war first?) comes in phase 4
+function colonize(st, geo) {
+  for (const [id, co] of Object.entries(st.countries)) {
+    if (co.auto === false || co.treasury < RULES.foundCost * 4 || co.manpower < RULES.settlers * 4 || rnd(st) > RULES.settleChance) continue;
+    if (st.queue.some(q => q.kind === 'found' && q.by === id)) continue;
+    const cand = new Set(); for (let i = 0; i < st.provinces.length; i++) if (st.provinces[i].owner === id) { cand.add(i); for (const [j] of geo.adj[i]) if (!st.provinces[j].owner) cand.add(j); }
+    const list = [...cand]; if (!list.length) continue;
+    const free = list.filter(i => !st.provinces[i].owner), pool = free.length && rnd(st) < .7 ? free : list, pick = pool[Math.floor(rnd(st) * pool.length)];
+    const s = geo.seats[pick];
+    for (let t = 0; t < 4; t++) { const lon = +(s.lon + (rnd(st) - .5)).toFixed(3), lat = +(s.lat + (rnd(st) - .5)).toFixed(3); if (geo.provAt(lon, lat) === pick && command(st, geo, { type: 'found', by: id, lon, lat }).ok) break; }
+  }
 }
 
 // ---------- invariants: every test run and every published build must return [] ----------
@@ -145,6 +217,14 @@ export function invariants(st, geo) {
     if (!st.countries[a.owner]) bad.push(`army ${a.id} owner`);
     for (const [u, v] of Object.entries(a.units)) if (!UNIT_TYPES[u] || !(v >= 0) || !Number.isInteger(v)) bad.push(`army ${a.id} unit ${u}=${v}`);
     if (a.path && !geo.adj[a.prov].some(e => e[0] === a.path[0])) bad.push(`army ${a.id} path not adjacent`);
+  }
+  const sid = new Set();
+  for (const s of st.settlements) {
+    if (sid.has(s.id) || ids.has(s.id)) bad.push(`dup settlement ${s.id}`); sid.add(s.id);
+    if (!(s.prov >= 0 && s.prov < n)) bad.push(`settlement ${s.id} off map`);
+    if (!Number.isInteger(s.pop) || s.pop < 0) bad.push(`settlement ${s.id} pop ${s.pop}`);
+    for (const [k, l] of Object.entries(s.b)) if (!BUILDINGS[k] || !(l >= 1 && l <= RULES.maxLevel)) bad.push(`settlement ${s.id} building ${k}=${l}`);
+    if (!s.seat) { if (geo.provAt(s.lon, s.lat) !== s.prov) bad.push(`settlement ${s.id} not on its province`); if (st.settlements.some(o => o !== s && dist(o, s) < RULES.spacingKm)) bad.push(`settlement ${s.id} too close`); }
   }
   for (const [id, co] of Object.entries(st.countries)) if (!(co.treasury >= 0) || !(co.manpower >= 0) || !Number.isFinite(co.treasury)) bad.push(`country ${id} money/manpower`);
   return bad;
