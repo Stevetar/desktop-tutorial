@@ -314,7 +314,8 @@ function found(lon, lat) {
   toast([`${co.ruler} แห่ง ${co.name}`, co.story.slice(0, 160), 'กด ▶ ให้เวลาเดิน แล้วสั่งการผ่านแชท']);
 }
 function simBrief() {
-  const recent = state.events.slice(-15).map(e => `- ${e.ep}: ${e.text}`).join('\n') || '(ยังไม่มี)';
+  // ponytail: routine shipyard and monthly naval news would crowd a fallen capital out of the host's last 15 events
+  const naval = state.events.filter(e => e.text.startsWith('⚓')).slice(-2), recent = state.events.filter(e => !e.text.includes('ต่อเรือเสร็จ') && (!e.text.startsWith('⚓') || naval.includes(e))).slice(-15).map(e => `- ${e.ep}: ${e.text}`).join('\n') || '(ยังไม่มี)';
   return `คุณคือโฮสต์ของเกมวางแผนประวัติศาสตร์ เริ่ม ${eraOf().short} วันนี้ ${dTH(sim.day)} แบบ Europa Universalis ผสม WorldBox ผู้เล่นคือ ${sim.countries[sim.player]?.ruler || 'ผู้ปกครอง'} ผู้ปกครองฝ่าย "${cname(sim.player)}" (id ${sim.player}) · เรื่องตัวละคร: ${sim.countries[sim.player]?.story || '-'}
 โลกเดินเองตามกฎของแผนที่ (เศรษฐกิจ การรบลูกเต๋า ล้อมเมือง AI ทุกฝ่าย) คุณเปลี่ยนโลกเองไม่ได้ ไม่มีโหมดพระเจ้า สิ่งที่ผู้เล่นสั่งให้แปลงเป็นคำสั่งของฝ่ายผู้เล่นในบล็อก \`\`\`orders (JSON array) ระบบจะตรวจและรันให้ อาจถูกปฏิเสธได้ (เงินไม่พอ เทคไม่ถึง ไม่มีทาง ฯลฯ) ผลจะแจ้งในตาถัดไปเป็น [ระบบแผนที่: …]
 ${eraOf().hist} เว้นแต่การกระทำของผู้เล่นเปลี่ยนเงื่อนไข อย่าเฉลยล่วงหน้า แต่เล่าข่าวลือ/ลางร้ายได้

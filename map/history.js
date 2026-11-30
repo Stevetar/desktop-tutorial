@@ -316,7 +316,7 @@ const BRIDGE = [ // พ.ศ. 2231-2307: Ayutthaya's last century, until the worl
   { id: 'vientiane-id', at: D(1713, 7, 1), until: D(1764, 1, 1), run(st, geo) { // the 1764 script knows Vientiane by its own id
     const l = st.countries.lanxang; if (!l || st.player === 'lanxang' || st.countries.vientiane) return false;
     const s = l.capital; for (const p of st.provinces) { if (p.owner === 'lanxang') p.owner = '_'; if (p.controller === 'lanxang') p.controller = '_'; }
-    for (const a of st.armies) if (a.owner === 'lanxang') a.owner = '_'; const co = { ...l }; removeRealm(st, 'lanxang'); st.countries.vientiane = co;
+    for (const a of st.armies) if (a.owner === 'lanxang') a.owner = '_'; const co = { ...l, allies: [], access: [] }; removeRealm(st, 'lanxang'); st.countries.vientiane = co; // ponytail: the renamed realm starts without ties (removeRealm already cut the other side)
     for (const p of st.provinces) { if (p.owner === '_') p.owner = 'vientiane'; if (p.controller === '_') p.controller = 'vientiane'; } for (const a of st.armies) if (a.owner === '_') a.owner = 'vientiane';
     co.capital = s; return null;
   } },
