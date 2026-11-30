@@ -165,6 +165,16 @@ const LOGTXT = {
   bankrupt: e => [`${cname(e.by)} คลังว่าง`, 'trade'], order: e => [`คำสั่ง ${e.order?.type}: ${e.ok ? 'รับแล้ว' : '✗ ' + e.reason}`, 'story'],
 };
 const mine = e => e.t === 'order' || [e.by, e.target, e.from, e.owner].includes(sim.player);
+// fog of war: provinces we have held, stood in with an army, or bordered stay explored (sim.seen, saved with the game)
+let seenR = null;
+function explore() {
+  const seen = new Set(sim.seen ??= []), look = i => { for (const j of [i, ...geo.adj[i].map(e => e[0])]) if (!seen.has(j)) { seen.add(j); sim.seen.push(j); } };
+  sim.provinces.forEach((p, i) => { if (p.controller === sim.player || p.owner === sim.player) look(i); });
+  for (const a of sim.armies) if (a.owner === sim.player) look(a.prov);
+  // hole size ~ the province's reach toward its farthest neighbour, 1-4°
+  seenR ??= geo.adj.map(l => Math.min(4, Math.max(1, ...l.map(([, km]) => km / 111 * .7))));
+  return sim.seen.map(i => [geo.seats[i].lon, geo.seats[i].lat, seenR[i]]);
+}
 function simView() {
   const factions = {}, co = sim.countries[sim.player];
   for (const [id, c] of Object.entries(sim.countries)) factions[id] = { name: c.name, color: c.color, army: { tech: c.tech.land } };
@@ -174,7 +184,7 @@ function simView() {
   const tasks = sim.queue.filter(q => q.by === sim.player && q.start != null).map((q, k) => ({ id: 'q' + k, label: LBL[q.kind](q), kind: 'build', start: q.start, days: q.due - q.start, at: q.settlement ? 's' + q.settlement : q.prov != null ? atProv(q.prov) : undefined }));
   const events = sim.log.filter(mine).map(e => { const f = LOGTXT[e.t]?.(e); return f && { ep: dateTH(e.day), text: f[0], kind: f[1], ...(f[2] ? { at: f[2] } : {}) }; }).filter(Boolean);
   return { meta: { episode: 0, pending: '', treaties: [] }, res: co ? { treasury: Math.floor(co.treasury), manpower: co.manpower, ships: co.ships, techLand: co.tech.land, ...(foes.length ? { wars: foes.join(', ') } : {}) } : {},
-    sites, fleets: [], factions, events, explored: [[100, 15, 400]], clock: { day: sim.day }, tasks, mods: [], arrows: [], armies: [] };
+    sites, fleets: [], factions, events, explored: sim.player ? explore() : [[100, 15, 400]], clock: { day: sim.day }, tasks, mods: [], arrows: [], armies: [] };
 }
 function simStacks() {
   return sim.armies.map(a => {
