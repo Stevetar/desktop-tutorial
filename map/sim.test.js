@@ -1,7 +1,7 @@
 // node map/sim.test.js — headless checks for the simulation core: geography, routing, a 10-year soak, determinism
 import assert from 'node:assert/strict';
 import { SEED, LAND } from './world.js';
-import { landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind } from './sim.js';
+import { landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor } from './sim.js';
 
 const t0 = Date.now(), geo = buildGeo(SEED.sites, landRaster(LAND));
 const N = geo.seats.length, P = id => geo.index[id];
@@ -64,17 +64,84 @@ assert.equal(st.armies.filter(a => a.owner === 'fort').reduce((n, a) => n + army
   assert.deepEqual(invariants(g, geo), []);
 }
 
+// combat: EU-style dice, multi-day battles, retreat, reinforcements, sieges, occupation
+{
+  const W = geo.seats.findIndex((s, i) => !newGame(geo, SEED.factions).provinces[i].owner && route(geo, P('fort'), i)); // wilderness reachable from home
+  const field = seed => { const g = newGame(geo, SEED.factions, { seed }); Object.values(g.countries).forEach(c => c.auto = false); g.armies = []; command(g, geo, { type: 'declare', by: 'fort', target: 'ava' }); return g; };
+  const army = (g, owner, prov, units) => { const a = { id: g.nextId++, owner, prov, units, morale: 1, path: null, km: 0 }; g.armies.push(a); return a; };
+  // run until nobody fights at W; winner = who still stands there
+  const fight = (g, days = 120) => { let n = 0; for (let d = 0; d < days; d++) { if (!step(g, geo).some(e => e.t === 'battle')) break; n++; } assert.deepEqual(invariants(g, geo), []); return { days: n, win: g.armies.find(a => a.prov === W && !a.retreat)?.owner }; };
+
+  const g0 = field(1);
+  assert.equal(command(g0, geo, { type: 'declare', by: 'fort', target: 'fort' }).ok, false);
+  assert.equal(command(g0, geo, { type: 'declare', by: 'fort', target: 'nope' }).ok, false);
+  assert.equal(command(g0, geo, { type: 'declare', by: 'ava', target: 'fort' }).ok, false, 'already at war');
+  assert.ok(atWar(g0, 'ava', 'fort') && !atWar(g0, 'fort', 'krung'));
+
+  // luck matters between equals, numbers win between unequals, better weapons win more often
+  // returns [fort wins, ava wins] of 30; the rest broke on the same day
+  const odds = (fu, au) => { const w = [0, 0]; for (let s = 1; s <= 30; s++) { const g = field(s); army(g, 'fort', W, { ...fu }); army(g, 'ava', W, { ...au }); const o = fight(g).win; if (o) w[o === 'fort' ? 0 : 1]++; } return w; };
+  const even = odds({ levy: 10000 }, { levy: 10000 }), big = odds({ levy: 20000 }, { levy: 10000 }), gun = odds({ musket: 10000 }, { levy: 10000 });
+  console.log(`combat (fort-ava of 30): even ${even.join('-')}, 2:1 ${big.join('-')}, musket vs levy ${gun.join('-')}`);
+  assert.ok(even[0] >= 3 && even[1] >= 3, 'dice decide even battles'); assert.ok(big[0] >= 27, 'numbers win'); assert.ok(gun[0] >= 20 && gun[1] === 0, 'per-unit tech counts');
+
+  // a battle lasts days; the loser breaks and retreats home, never stays on the field
+  { const g = field(3), f = army(g, 'fort', W, { levy: 20000 }), a = army(g, 'ava', W, { levy: 5000 }); let broke = null;
+    for (let d = 0; d < 60 && !broke; d++) { const ev = step(g, geo); broke = ev.find(e => e.t === 'shattered' || e.t === 'destroyed'); if (!broke) assert.equal(a.prov, W); }
+    assert.ok(broke && broke.army === a.id, 'small army breaks'); assert.ok(g.day > 2, `battle lasted ${g.day} days`);
+    assert.ok(armyMen(f) < 20000 && armyMen(f) > armyMen(a), 'both sides bleed, loser more');
+    if (g.armies.includes(a)) { assert.ok(a.retreat && a.path, 'broken army retreats'); for (let d = 0; d < 200 && a.retreat; d++) step(g, geo); assert.ok(!a.retreat && g.provinces[a.prov].controller === 'ava' && a.prov !== W, 'reaches its own land'); }
+  }
+
+  // reinforcements marching in join the fight
+  { const g = field(4), f = army(g, 'fort', W, { levy: 8000 }); army(g, 'ava', W, { levy: 10000 }); const j = geo.adj[W][0][0], r = army(g, 'fort', j, { levy: 8000 });
+    step(g, geo); assert.ok(command(g, geo, { type: 'move', army: r.id, to: W, by: 'fort' }).ok);
+    assert.equal(command(g, geo, { type: 'move', army: f.id, to: j, by: 'fort' }).ok, false, 'engaged armies must retreat, not march');
+    let joined = false; for (let d = 0; d < 60; d++) if (step(g, geo).some(e => e.t === 'battle' && [...e.att, ...e.def].includes(r.id))) joined = true;
+    assert.ok(joined && g.armies.find(a => a.prov === W && !a.retreat)?.owner === 'fort', 'reinforced side wins');
+  }
+
+  // retreat mid-battle: leave, take no more losses, end up home
+  { const g = field(5), f = army(g, 'fort', W, { levy: 5000 }); army(g, 'ava', W, { levy: 30000 }); step(g, geo);
+    assert.equal(command(g, geo, { type: 'retreat', army: g.armies.find(a => a.owner === 'ava').id, by: 'fort' }).ok, false);
+    const rt = command(g, geo, { type: 'retreat', army: f.id, by: 'fort' }); assert.ok(rt.ok, rt.reason); const men = armyMen(f);
+    for (let d = 0; d < rt.days + 2; d++) step(g, geo);
+    assert.equal(armyMen(f), men, 'no losses while retreating'); assert.ok(!f.retreat && g.provinces[f.prov].controller === 'fort', 'home');
+    assert.equal(command(g, geo, { type: 'retreat', army: f.id, by: 'fort' }).ok, false, 'not in a battle');
+  }
+
+  // siege: an uncontested army takes control (not ownership); forts take longer; peace hands it back
+  { const g = field(6), A = P('ava'), f = army(g, 'fort', A, { levy: 30000 }), fortLv = g.provinces[A].fort; let took = 0;
+    for (let d = 0; d < 200 && !took; d++) if (step(g, geo).some(e => e.t === 'occupied' && e.prov === A)) took = g.day;
+    assert.ok(took >= RULES.occupyDays + fortLv * RULES.siegeDaysPerFort * .7 - 1, `Ava (fort ${fortLv}) fell on day ${took}`);
+    assert.ok(g.provinces[A].controller === 'fort' && g.provinces[A].owner === 'ava', 'occupied, still owned by Ava');
+    assert.deepEqual(mapColor(g, A), { fill: g.countries.fort.color, stripe: g.countries.ava.color });
+    assert.equal(command(g, geo, { type: 'recruit', by: 'ava', prov: A, unit: 'levy', men: 500 }).ok, false, 'no drafting in occupied land');
+    const k = geo.adj[W].find(([j]) => !g.provinces[j].owner)?.[0] ?? W; army(g, 'fort', k, { levy: 1000 }); let quick = 0;
+    for (let d = 0; d < 20 && !quick; d++) quick = step(g, geo).some(e => e.t === 'occupied' && e.prov === k);
+    assert.ok(!quick, 'wilderness has no controller to besiege');
+    assert.ok(command(g, geo, { type: 'peace', by: 'ava', target: 'fort' }).ok); assert.equal(g.provinces[A].controller, 'ava', 'white peace returns land');
+    assert.equal(command(g, geo, { type: 'peace', by: 'ava', target: 'fort' }).ok, false); assert.deepEqual(invariants(g, geo), []);
+  }
+}
+
 // soak: 10 years, every country gets random (valid or invalid) orders; the world must never break
 function soak(seed) {
-  const s = newGame(geo, SEED.factions, { seed }); let r = seed, rej = 0;
-  const rand = n => { r = Math.imul(r ^ r >>> 15, 2246822519) + 1 | 0; return Math.abs(r) % n; };
+  const s = newGame(geo, SEED.factions, { seed }); let r = seed, rej = 0; const seen = { battle: 0, occupied: 0, shattered: 0, destroyed: 0 };
+  const rand = n => { r = Math.imul(r ^ r >>> 15, 2246822519) + 1 | 0; return Math.abs(r) % n; }, ids = Object.keys(s.countries);
   for (let d = 0; d < 3650; d++) {
-    if (d % 7 === 0) for (let k = 0; k < 6; k++) { const a = s.armies[rand(s.armies.length)]; if (!command(s, geo, rand(3) ? { type: 'move', army: a.id, to: rand(N), by: a.owner } : { type: 'recruit', by: a.owner, prov: rand(N), unit: rand(2) ? 'levy' : 'musket', men: 100 + rand(3000) }).ok) rej++; }
+    // wars break out and end at random; armies at war head for enemy land half the time
+    if (d % 30 === 0) { const x = ids[rand(ids.length)], y = ids[rand(ids.length)]; if (!command(s, geo, { type: atWar(s, x, y) && rand(3) === 0 ? 'peace' : 'declare', by: x, target: y }).ok) rej++; }
+    if (d % 7 === 0 && s.armies.length) for (let k = 0; k < 6; k++) {
+      const a = s.armies[rand(s.armies.length)], foe = s.provinces.map((p, i) => i).filter(i => atWar(s, a.owner, s.provinces[i].controller)), to = foe.length && rand(2) ? foe[rand(foe.length)] : rand(N);
+      const c = rand(5) === 0 ? { type: 'retreat', army: a.id, by: a.owner } : rand(3) ? { type: 'move', army: a.id, to, by: a.owner } : { type: 'recruit', by: a.owner, prov: rand(N), unit: rand(2) ? 'levy' : 'musket', men: 100 + rand(3000) };
+      if (!command(s, geo, c).ok) rej++;
+    }
     if (d % 7 === 0) { const t = s.settlements[rand(s.settlements.length)], o = s.provinces[t.prov].owner; if (o && !command(s, geo, { type: 'build', by: o, settlement: t.id, building: ['farm', 'market', 'barracks', 'fort'][rand(4)] }).ok) rej++; }
-    step(s, geo);
+    for (const e of step(s, geo)) if (e.t in seen) seen[e.t]++;
     if (d % 365 === 0) assert.deepEqual(invariants(s, geo), [], `invariants at day ${d}`);
   }
-  assert.deepEqual(invariants(s, geo), []); return { s, rej };
+  assert.deepEqual(invariants(s, geo), []); return { s, rej, seen };
 }
 const t1 = Date.now(), a = soak(42), b = soak(42), c = soak(7);
 assert.equal(JSON.stringify(a.s), JSON.stringify(b.s), 'same seed + same orders = identical world');
@@ -83,4 +150,6 @@ const founded = a.s.settlements.filter(x => !x.seat).length, ownedNow = a.s.prov
 assert.ok(founded > 20 && ownedNow > ownedStart, 'the world settles itself');
 console.log(`settle: ${founded} new villages, owned provinces ${ownedStart} → ${ownedNow}, biggest new ${Math.max(...a.s.settlements.filter(x => !x.seat).map(x => x.pop))}`);
 console.log(`soak: 3 × 10 years in ${Date.now() - t1} ms, ${a.s.armies.length} armies, ${a.rej} orders rejected cleanly, day ${a.s.day}`);
+assert.ok(a.seen.battle > 50 && a.seen.occupied > 5 && a.seen.shattered > 0, 'wars actually get fought');
+console.log(`war soak: ${a.s.wars.length} wars open, battle-days ${a.seen.battle}, occupied ${a.seen.occupied}, broken ${a.seen.shattered}, destroyed ${a.seen.destroyed}, held by an enemy now ${a.s.provinces.filter(p => p.controller !== p.owner).length}`);
 console.log('ok');

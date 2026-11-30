@@ -1,4 +1,4 @@
-// Simulation core (rewrite, phase 1-2): deterministic world rules with no DOM and no LLM.
+// Simulation core (rewrite, phase 1-3): deterministic world rules with no DOM and no LLM.
 // geo = static geography (provinces + adjacency), state = everything that changes. step() advances one day.
 // The only ways to change state are step() and command(); both are checked by invariants() in the tests.
 
@@ -52,12 +52,14 @@ export function buildGeo(sites, R, { filler = 5 } = {}) { // R = landRaster(...)
 }
 
 // shortest land route between provinces (Dijkstra over adjacency, km); null when not connected by land
+// to = a province index, or a predicate (i => bool) for "the nearest province that…"
 export function route(geo, from, to) {
-  if (from === to) return [from];
+  const goal = typeof to === 'function' ? to : u => u === to;
+  if (goal(from)) return [from];
   const n = geo.seats.length, d = new Float64Array(n).fill(Infinity), prev = new Int32Array(n).fill(-1), done = new Uint8Array(n); d[from] = 0;
   for (;;) {
     let u = -1, best = Infinity; for (let i = 0; i < n; i++) if (!done[i] && d[i] < best) { best = d[i]; u = i; } // ponytail: O(n²) scan, a heap if provinces grow past a few thousand
-    if (u < 0) return null; if (u === to) break; done[u] = 1;
+    if (u < 0) return null; if (goal(u)) { to = u; break; } done[u] = 1;
     for (const [v, km] of geo.adj[u]) if (d[u] + km < d[v]) { d[v] = d[u] + km; prev[v] = u; }
   }
   const path = []; for (let u = to; u >= 0; u = prev[u]) path.unshift(u); return path;
@@ -69,7 +71,9 @@ export const UNIT_TYPES = { // tech = weapon level (1-10); cost in treasury per 
   levy: { name: 'ทหารเกณฑ์', tech: 2, cost: 10 }, musket: { name: 'ทหารปืนคาบศิลา', tech: 3, cost: 25 },
 };
 export const RULES = { armySpeed: 20, monthDays: 30, taxPerPop: .002, manpowerPerPop: .0005, manpowerCapPerPop: .05, popGrowth: .001, upkeepPer1000: 1, recruitDays: 30,
-  rural: 2000, settlers: 200, foundCost: 20, foundDays: 60, spacingKm: 15, villageCap: 3000, maxLevel: 3, townGrowth: .02, settleChance: .06 };
+  rural: 2000, settlers: 200, foundCost: 20, foundDays: 60, spacingKm: 15, villageCap: 3000, maxLevel: 3, townGrowth: .02, settleChance: .06,
+  // combat (EU-style): daily casualties = strength × killRate × luck (die 0-9 → ×0.7…1.3) ÷ fort; morale falls with losses, 0 = army breaks and retreats
+  killRate: .03, moraleHit: 3, moraleDaily: .02, moraleRegen: .05, fortDefense: .25, occupyDays: 5, siegeDaysPerFort: 30 };
 // buildings live in a settlement; level 1-3; effects are per level
 export const BUILDINGS = {
   farm: { name: 'ไร่นา', cost: 15, days: 60, cap: 5000, growth: 1 },
@@ -82,7 +86,7 @@ export const capOf = s => RULES.villageCap + Object.entries(s.b).reduce((n, [k, 
 const NAMES = ['ใหม่', 'นา', 'ทุ่ง', 'ไร่', 'สวน', 'โคก', 'หนอง', 'ท่า', 'ดอน', 'บึง', 'เขา', 'ป่า', 'คลอง', 'โพธิ์', 'ไผ่', 'ตาล'];
 
 export function newGame(geo, factions, { seed = 1771, player = 'fort' } = {}) {
-  const st = { v: 1, rng: seed | 0, day: 0, player, nextId: 1, countries: {}, provinces: [], armies: [], queue: [], log: [] };
+  const st = { v: 1, rng: seed | 0, day: 0, player, nextId: 1, countries: {}, provinces: [], armies: [], wars: [], queue: [], log: [] };
   st.settlements = []; // free-placement towns: initial ones sit on the old sites, new ones anywhere on land
   st.provinces = geo.seats.map((s, i) => { if (!s.filler) st.settlements.push({ id: st.nextId++, name: s.name, prov: i, lon: s.lon, lat: s.lat, pop: s.pop, b: s.fort ? { fort: Math.min(RULES.maxLevel, s.fort) } : {}, seat: true }); return { owner: s.owner, controller: s.owner, pop: RULES.rural, fort: s.fort }; });
   const tot = popBy(st);
@@ -95,6 +99,21 @@ export function newGame(geo, factions, { seed = 1771, player = 'fort' } = {}) {
   return st;
 }
 export const armyMen = a => Object.values(a.units).reduce((n, v) => n + v, 0);
+// ---------- war ----------
+// wars are pairs [a, b]; no alliances yet (phase 4)
+export const atWar = (st, a, b) => !!a && !!b && a !== b && (st.wars || []).some(w => w.includes(a) && w.includes(b));
+const engaged = (st, a) => !a.retreat && st.armies.some(o => o.prov === a.prov && !o.retreat && atWar(st, a.owner, o.owner));
+// fighting power: each unit type counts with its own weapon tech (×1.3 per level, same scale as the old power sheet)
+export const strength = side => side.reduce((n, a) => n + Object.entries(a.units).reduce((m, [u, v]) => m + v * 1.3 ** (UNIT_TYPES[u].tech - 2), 0), 0);
+// map colour: fill by controller, stripe by owner when occupied
+export const mapColor = (st, i) => { const p = st.provinces[i], c = st.countries[p.controller]?.color ?? null, o = st.countries[p.owner]?.color ?? null; return { fill: c, stripe: o !== c ? o : null }; };
+const pathDays = (geo, from, path) => Math.ceil(path.reduce((s, v, i) => s + geo.adj[i ? path[i - 1] : from].find(e => e[0] === v)[1], 0) / RULES.armySpeed);
+// retreat to the nearest province we control with no enemy army in it; false = nowhere to go
+function fallBack(st, geo, a) {
+  const safe = i => i !== a.prov && st.provinces[i].controller === a.owner && !st.armies.some(o => o.prov === i && atWar(st, a.owner, o.owner));
+  const p = route(geo, a.prov, safe); if (!p) return false;
+  a.path = p.slice(1); a.km = 0; a.retreat = true; return true;
+}
 // people a controller taxes and drafts: rural pop + settlements (markets raise tax, barracks raise manpower)
 function popBy(st) {
   const o = {}, add = (id, k, v) => { if (id) { const r = o[id] ??= { pop: 0, tax: 0, mp: 0 }; r[k] += v; } };
@@ -111,9 +130,32 @@ export function command(st, geo, c) {
     case 'move': { // { army, to: province index }
       const a = st.armies.find(x => x.id === c.army); if (!a) return no('ไม่พบกองทัพ');
       if (c.by && a.owner !== c.by) return no('ไม่ใช่กองทัพของฝ่ายนี้');
+      if (a.retreat) return no('กองทัพกำลังถอย');
+      if (engaged(st, a)) return no('กำลังรบอยู่ ต้องสั่งถอย (retreat)');
       if (!(c.to >= 0 && c.to < geo.seats.length)) return no('ไม่พบจังหวัดปลายทาง');
       const p = route(geo, a.prov, c.to); if (!p) return no('ไม่มีเส้นทางบกไปถึง (ต้องใช้เรือ)');
-      a.path = p.length > 1 ? p.slice(1) : null; a.km = 0; return { ok: true, days: Math.ceil(p.slice(1).reduce((s, v, i) => s + geo.adj[p[i]].find(e => e[0] === v)[1], 0) / RULES.armySpeed) };
+      a.path = p.length > 1 ? p.slice(1) : null; a.km = 0; return { ok: true, days: pathDays(geo, a.prov, p.slice(1)) };
+    }
+    case 'retreat': { // { army, by } leave a battle toward the nearest safe province of ours; can't be caught on the way
+      const a = st.armies.find(x => x.id === c.army); if (!a) return no('ไม่พบกองทัพ');
+      if (c.by && a.owner !== c.by) return no('ไม่ใช่กองทัพของฝ่ายนี้');
+      if (!engaged(st, a)) return no('ไม่ได้อยู่ในการรบ');
+      return fallBack(st, geo, a) ? { ok: true, days: pathDays(geo, a.prov, a.path) } : no('ไม่มีที่ให้ถอย');
+    }
+    case 'declare': { // { by, target }
+      if (!st.countries[c.by] || !st.countries[c.target] || c.by === c.target) return no('ไม่พบฝ่ายคู่สงคราม');
+      if (atWar(st, c.by, c.target)) return no('อยู่ในสงครามกันอยู่แล้ว');
+      (st.wars ??= []).push([c.by, c.target]); return { ok: true };
+    }
+    case 'peace': { // { by, target } ponytail: white peace (occupied land goes back to its owner); peace terms come with diplomacy in phase 4
+      const i = (st.wars || []).findIndex(w => w.includes(c.by) && w.includes(c.target));
+      if (c.by === c.target || i < 0) return no('ไม่ได้อยู่ในสงครามกัน');
+      st.wars.splice(i, 1); const pair = [c.by, c.target];
+      for (const p of st.provinces) {
+        if (pair.includes(p.owner) && pair.includes(p.controller)) p.controller = p.owner;
+        if (p.siege && !atWar(st, p.siege.by, p.controller)) delete p.siege;
+      }
+      return { ok: true };
     }
     case 'recruit': { // { by, prov, unit, men }
       const co = st.countries[c.by], u = UNIT_TYPES[c.unit], p = st.provinces[c.prov], men = Math.round(c.men);
@@ -159,7 +201,12 @@ export function step(st, geo) {
   for (const a of st.armies) { // movement along the planned route
     if (!a.path) continue;
     a.km += RULES.armySpeed;
-    for (;;) { const leg = geo.adj[a.prov].find(e => e[0] === a.path[0]); if (!leg || a.km < leg[1]) break; a.km -= leg[1]; a.prov = a.path.shift(); if (!a.path.length) { a.path = null; a.km = 0; ev.push({ t: 'arrive', army: a.id, prov: a.prov }); break; } }
+    for (;;) {
+      const leg = geo.adj[a.prov].find(e => e[0] === a.path[0]); if (!leg || a.km < leg[1]) break; a.km -= leg[1]; a.prov = a.path.shift();
+      if (!a.path.length) { a.path = null; a.km = 0; delete a.retreat; ev.push({ t: 'arrive', army: a.id, prov: a.prov }); break; }
+      // marching into enemies stops the march (a retreating army slips through)
+      if (!a.retreat && engaged(st, a)) { a.path = null; a.km = 0; ev.push({ t: 'engage', army: a.id, prov: a.prov }); break; }
+    }
   }
   for (let i = st.queue.length - 1; i >= 0; i--) { // finished orders
     const q = st.queue[i]; if (q.due > st.day) continue; st.queue.splice(i, 1);
@@ -172,6 +219,8 @@ export function step(st, geo) {
     }
     if (q.kind === 'build') { const s = st.settlements.find(x => x.id === q.settlement); if (s && st.provinces[s.prov].controller === q.by) { s.b[q.building] = (s.b[q.building] || 0) + 1; if (q.building === 'fort') st.provinces[s.prov].fort++; ev.push({ t: 'built', by: q.by, settlement: s.id, building: q.building }); } }
   }
+  const fought = battles(st, geo, ev); sieges(st, ev, fought);
+  for (const a of st.armies) if (!fought.has(a.id)) a.morale = Math.min(1, a.morale + RULES.moraleRegen);
   if (st.day % RULES.monthDays === 0) { // monthly economy
     const men = {}; for (const a of st.armies) men[a.owner] = (men[a.owner] || 0) + armyMen(a);
     for (const p of st.provinces) p.pop = Math.round(p.pop * (1 + RULES.popGrowth));
@@ -189,6 +238,51 @@ export function step(st, geo) {
   }
   if (st.day % RULES.monthDays === 0) colonize(st, geo);
   return ev;
+}
+
+// One battle round per province per day between hostile armies. Stateless: whoever is there today fights,
+// so armies marching in join and armies that retreat drop out. ponytail: one pair of sides per province (no alliances yet)
+function battles(st, geo, ev) {
+  const fought = new Set(), at = new Map();
+  for (const a of st.armies) if (!a.retreat) { if (!at.has(a.prov)) at.set(a.prov, []); at.get(a.prov).push(a); }
+  const luck = r => 1 + (r - 4.5) / 15;
+  for (const [prov, here] of at) {
+    if (here.length < 2) continue;
+    const p = st.provinces[prov], owners = [...new Set(here.map(a => a.owner))].sort((x, y) => (y === p.controller) - (x === p.controller));
+    const d = owners.find(o => here.some(a => atWar(st, o, a.owner))); if (!d) continue;
+    const def = here.filter(a => a.owner === d), att = here.filter(a => atWar(st, d, a.owner));
+    const fortMul = d === p.controller ? 1 / (1 + RULES.fortDefense * p.fort) : 1, ra = Math.floor(rnd(st) * 10), rd = Math.floor(rnd(st) * 10);
+    const hitD = Math.round(strength(att) * luck(ra) * fortMul * RULES.killRate), hitA = Math.round(strength(def) * luck(rd) * RULES.killRate);
+    const lost = [wound(att, hitA), wound(def, hitD)];
+    for (const a of [...att, ...def]) { a.path = null; a.km = 0; fought.add(a.id); }
+    ev.push({ t: 'battle', prov, att: att.map(a => a.id), def: def.map(a => a.id), lost, rolls: [ra, rd] });
+  }
+  for (let i = st.armies.length - 1; i >= 0; i--) {
+    const a = st.armies[i]; if (!fought.has(a.id)) continue;
+    if (armyMen(a) > 0 && (a.morale > 0 || fallBack(st, geo, a))) { if (a.morale <= 0) ev.push({ t: 'shattered', army: a.id, prov: a.prov }); continue; }
+    st.armies.splice(i, 1); ev.push({ t: 'destroyed', army: a.id, prov: a.prov });
+  }
+  return fought;
+}
+// spread casualties over a side by size and unit type; morale drops with the share lost
+function wound(side, hit) {
+  const men = side.reduce((n, a) => n + armyMen(a), 0); if (!men) return 0; hit = Math.min(hit, men); let lost = 0;
+  for (const a of side) {
+    for (const u of Object.keys(a.units)) { const k = Math.min(a.units[u], Math.round(hit * a.units[u] / men)); a.units[u] -= k; lost += k; if (!a.units[u]) delete a.units[u]; }
+    a.morale = Math.max(0, a.morale - RULES.moraleHit * hit / men - RULES.moraleDaily);
+  }
+  return lost;
+}
+// An army that holds an enemy-controlled province uncontested takes it after occupyDays + fort × siegeDaysPerFort × roll (0.7…1.3).
+// Control changes, ownership doesn't (until peace). ponytail: any army size can siege; a fight that day resets the siege
+function sieges(st, ev, fought) {
+  const by = new Map();
+  for (const a of st.armies) if (!a.retreat && !a.path && !fought.has(a.id) && !by.has(a.prov) && atWar(st, a.owner, st.provinces[a.prov].controller)) by.set(a.prov, a.owner);
+  st.provinces.forEach((p, i) => {
+    const b = by.get(i); if (!b) { delete p.siege; return; }
+    if (p.siege?.by !== b) p.siege = { by: b, days: 0, need: Math.ceil(RULES.occupyDays + p.fort * RULES.siegeDaysPerFort * (1.3 - Math.floor(rnd(st) * 10) / 15)) };
+    if (++p.siege.days >= p.siege.need) { ev.push({ t: 'occupied', prov: i, by: b, from: p.controller, owner: p.owner }); p.controller = b; delete p.siege; }
+  });
 }
 
 // WorldBox-style automation: every realm (the player's too, unless auto === false) settles new land when it has people and money to spare.
@@ -209,7 +303,14 @@ function colonize(st, geo) {
 export function invariants(st, geo) {
   const bad = [], n = geo.seats.length;
   if (st.provinces.length !== n) bad.push('province count');
-  st.provinces.forEach((p, i) => { if (!(p.pop >= 0) || !Number.isFinite(p.pop)) bad.push(`pop ${i}`); if (p.owner && !st.countries[p.owner]) bad.push(`owner ${i} ${p.owner}`); });
+  st.provinces.forEach((p, i) => {
+    if (!(p.pop >= 0) || !Number.isFinite(p.pop)) bad.push(`pop ${i}`); if (p.owner && !st.countries[p.owner]) bad.push(`owner ${i} ${p.owner}`);
+    if (p.controller && !st.countries[p.controller]) bad.push(`controller ${i} ${p.controller}`);
+    if (p.siege && (!atWar(st, p.siege.by, p.controller) || !st.armies.some(a => a.prov === i && a.owner === p.siege.by))) bad.push(`siege ${i}`);
+  });
+  const wars = st.wars || [];
+  for (const w of wars) if (w.length !== 2 || w[0] === w[1] || !st.countries[w[0]] || !st.countries[w[1]]) bad.push(`war ${w}`);
+  if (new Set(wars.map(w => [...w].sort().join())).size !== wars.length) bad.push('dup war');
   const ids = new Set();
   for (const a of st.armies) {
     if (ids.has(a.id)) bad.push(`dup army ${a.id}`); ids.add(a.id);
@@ -217,6 +318,10 @@ export function invariants(st, geo) {
     if (!st.countries[a.owner]) bad.push(`army ${a.id} owner`);
     for (const [u, v] of Object.entries(a.units)) if (!UNIT_TYPES[u] || !(v >= 0) || !Number.isInteger(v)) bad.push(`army ${a.id} unit ${u}=${v}`);
     if (a.path && !geo.adj[a.prov].some(e => e[0] === a.path[0])) bad.push(`army ${a.id} path not adjacent`);
+    if (!(armyMen(a) > 0)) bad.push(`army ${a.id} empty`);
+    if (!(a.morale >= 0 && a.morale <= 1)) bad.push(`army ${a.id} morale ${a.morale}`);
+    // a beaten army never stays put: it is either retreating along a path or gone
+    if (a.retreat && !a.path) bad.push(`army ${a.id} retreat without path`);
   }
   const sid = new Set();
   for (const s of st.settlements) {
