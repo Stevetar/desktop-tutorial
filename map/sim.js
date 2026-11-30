@@ -106,9 +106,15 @@ const POOLS = [ // [lon0, lon1, lat0, lat1, pool]
 const goodAt = (s, coast) => { if (s.res && GOODS[s.res]) return s.res; let h = 0; for (const ch of s.id) h = (h * 31 + ch.charCodeAt(0)) | 0; h = Math.abs(h);
   if (coast && h % 4 === 0) return 'fish'; const p = POOLS.find(([a, b, c, d]) => s.lon >= a && s.lon < b && s.lat >= c && s.lat < d); return p ? p[4][(h >> 2) % p[4].length] : 'wheat'; };
 export const UNIT_TYPES = { // tech = weapon level (1-10); cost in treasury per 1000 men; the same scale the old power sheet used
-  levy: { name: 'ทหารเกณฑ์', tech: 2, cost: 10 }, musket: { name: 'ทหารปืนคาบศิลา', tech: 3, cost: 25 },
-  rifles: { name: 'ทหารปืนไรเฟิล', tech: 5, cost: 40 }, infantry: { name: 'ทหารราบสมัยใหม่', tech: 7, cost: 60 }, armor: { name: 'กองพลยานเกราะ', tech: 9, cost: 100 },
+  levy: { name: 'ทหารเกณฑ์', tech: 2, cost: 10, supply: 1 }, musket: { name: 'ทหารปืนคาบศิลา', tech: 3, cost: 25, supply: 2 },
+  rifles: { name: 'ทหารปืนไรเฟิล', tech: 5, cost: 40, supply: 3 }, infantry: { name: 'ทหารราบสมัยใหม่', tech: 7, cost: 60, supply: 4 }, armor: { name: 'กองพลยานเกราะ', tech: 9, cost: 100, supply: 4 },
 };
+// supply: months an army lasts outside friendly land before it starts to waste away; a mixed army goes by its worst unit (invented units: by their tech)
+export const supplyOf = (st, a) => Math.min(...Object.keys(a.units).map(u => { const t = unitOf(st, u); return t?.supply ?? Math.min(4, Math.max(1, Math.floor((t?.tech || 2) / 2))); }));
+// the monsoon (May-October) doubles attrition across monsoon Asia: fever and mud. ponytail: one box, no other climates
+export const monsoon = (st, seat) => { const m = new Date(Date.UTC(st.year0 || 1764, 0, 1) + st.day * 864e5).getUTCMonth(); return m >= 4 && m <= 9 && seat.lon > 60 && seat.lon < 150 && seat.lat > -10 && seat.lat < 30; };
+// a coastal army is fed from the sea while its realm has ships for it and no blockade
+const seaFed = (st, geo, a) => { const co = st.countries[a.owner]; return geo.seats[a.prov].coast && !(co.blockade > st.day) && co.ships * RULES.shipMen >= armyMen(a); };
 export const RULES = { truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays: 5, taxPerPop: .0003, court: .03, manpowerPerPop: .0005, manpowerCapPerPop: .05, popGrowth: .001, upkeepPer1000: .3, recruitDays: 30,
   // projects: cost = projectCost × (tech−1), days = projectDays × (tech−1); a project may reach at most one tech level above the realm's
   projectCost: 100, projectDays: 60, logMax: 500,
@@ -331,7 +337,7 @@ export function command(st, geo, c) {
         if (pair.includes(p.owner) && pair.includes(p.controller)) p.controller = p.owner;
         if (p.siege && !atWar(st, p.siege.by, p.controller)) delete p.siege;
       }
-      if (c.target !== st.player && !st.provinces.some(p => p.owner === c.target)) removeRealm(st, c.target); // a realm that signed away its last town is gone, not a ghost
+      if (c.target !== st.player && !st.provinces.some(p => p.owner === c.target)) { for (const p of st.provinces) if (p.controller === c.target) { p.controller = p.owner; delete p.siege; } removeRealm(st, c.target); } // a realm that signed away its last town is gone, not a ghost
       return { ok: true };
     }
     case 'recruit': { // { by, prov, unit, men }
@@ -432,7 +438,9 @@ export function step(st, geo) {
   if (st.day % RULES.monthDays === 0) { // monthly economy
     const men = {}, home = (id, i) => { const c = st.provinces[i].controller; return c === id || allies(st, id).includes(c); };
     for (const a of st.armies) { const away = a.goal == null && !home(a.owner, a.prov); // ponytail: scripted campaigns carry their own supply
-      if (away) { const cut = !geo.adj[a.prov].some(([j]) => home(a.owner, j)), f = 1 - RULES.attrition * (cut ? 2 : 1) * (st.countries[a.owner].goods?.some(g => GOODS[g][2] === 'food') ? .5 : 1); for (const u in a.units) a.units[u] = Math.max(1, Math.round(a.units[u] * f)); }
+      a.abroad = away ? (a.abroad || 0) + 1 : 0; const co = st.countries[a.owner];
+      if (away && a.abroad > supplyOf(st, a) && !seaFed(st, geo, a)) { const cut = !geo.adj[a.prov].some(([j]) => home(a.owner, j)), dry = a.units.armor && !co.goods?.includes('oil');
+        const f = 1 - RULES.attrition * (cut ? 2 : 1) * (monsoon(st, geo.seats[a.prov]) ? 2 : 1) * (dry ? 2 : 1) * (co.goods?.some(g => GOODS[g][2] === 'food') ? .5 : 1); for (const u in a.units) a.units[u] = Math.max(1, Math.round(a.units[u] * f)); }
       men[a.owner] = (men[a.owner] || 0) + armyMen(a) * (away ? 2 : 1); }
     for (const p of st.provinces) p.pop = Math.round(p.pop * (1 + RULES.popGrowth));
     for (let i = st.settlements.length - 1; i >= 0; i--) { // towns grow toward their cap (farms, markets raise it), shrink when the realm is broke, die out under 50
@@ -645,7 +653,7 @@ export function orderGuide(st, geo) {
     'การทูต (อีกฝ่ายอาจปฏิเสธ ระบบจะบอกเหตุผล): {"type":"alliance","target":"ฝ่าย"} · {"type":"vassal","target":"ฝ่าย"} (ให้เขาเป็นประเทศราชเรา) · {"type":"submit","target":"ฝ่าย"} (เรายอมเป็นประเทศราช) · {"type":"break","target":"ฝ่าย"} (ยกเลิกพันธมิตร/สิทธิ์ผ่านแดน) · {"type":"access","target":"ฝ่าย"} (ขอทางผ่านแดนเขา) · {"type":"access","target":"ฝ่าย","give":true} (ให้เขาผ่านแดนเรา) · {"type":"gift","target":"ฝ่าย","gold":N} · {"type":"general","army":ID,"name":"ชื่อแม่ทัพ"}',
     `วัน ${st.day} · กำลังทัพเรา ${Math.round(might(st, me))} · เงิน ${Math.floor(co.treasury)} · กำลังพล ${co.manpower} · เรือ ${co.ships} · เทค ${co.tech.land} · สงคราม: ${st.wars.filter(w => w.includes(me)).map(w => w[0] === me ? w[1] : w[0]).map(f => `${f} (เรือ ${st.countries[f].ships} · เรายึดเขา ${st.provinces.filter(p => p.owner === f && p.controller === me).length} เขายึดเรา ${st.provinces.filter(p => p.owner === me && p.controller === f).length} จังหวัด)`).join(', ') || '-'}${co.blockade > st.day ? ' · ⚓ ถูกปิดอ่าว ภาษีลด' : ''}`,
     'ทัพเรือ: ข้ามทะเลขณะศัตรูมีเรือมากกว่าและมีท่าในระยะ จะถูกสกัดจมทหารได้ถึง 30% · กองเรือของคู่สงครามที่อยู่ในระยะรบกันทุกเดือน ฝ่ายแพ้ถูกปิดอ่าว (ต่อเรือเพิ่มด้วย ships)',
-    `เสบียง: ทัพที่อยู่นอกแดนเราและแดนพันธมิตร ค่าบำรุง 2 เท่า และล้มตายเดือนละ ${RULES.attrition * 100}% (2 เท่าถ้าไม่มีแดนเราติดกัน · ครึ่งเดียวถ้าเรามีแหล่งอาหาร) · ระบบอัตโนมัติจะไม่ยกทัพไปไกลเกิน ${RULES.autoDays} วันเดิน ศึกไกลต้องสั่ง move เอง`,
+    `เสบียง: ทัพนอกแดนเรา/พันธมิตร ค่าบำรุง 2 เท่า · อยู่ได้โดยไม่เสียคน ไพร่ 1 เดือน ปืนคาบศิลา 2 ไรเฟิล 3 ทหารราบ/ยานเกราะ 4 (ทัพผสมนับหน่วยที่แย่สุด) เลยจากนั้นล้มตายเดือนละ ${RULES.attrition * 100}% (×2 ไม่มีแดนเราติดกัน · ×2 หน้าฝน พ.ค.–ต.ค. ในเอเชีย · ×2 ยานเกราะไม่มีน้ำมัน · ×½ มีแหล่งอาหาร) · ทัพริมทะเลไม่เสียคนถ้าเรือเราพอขนทั้งทัพและไม่ถูกปิดอ่าว · ${monsoon(st, geo.seats[co.capital]) ? '🌧 ตอนนี้หน้าฝน ไม่ควรยกทัพลึก' : 'ตอนนี้หน้าแล้ง'} · ทัพเรานอกแดน: ${st.armies.filter(a => a.owner === me && a.abroad).map(a => `${a.id} ${a.abroad}/${supplyOf(st, a)} เดือน`).join(', ') || '-'} · ระบบอัตโนมัติจะไม่ยกทัพไปไกลเกิน ${RULES.autoDays} วันเดิน ศึกไกลต้องสั่ง move เอง`,
     'วัสดุก่อสร้าง (ไม่มีในแดน = ต้องนำเข้า ราคา ×' + RULES.importCost + '): ' + Object.entries(BUILD_NEEDS).map(([k, g]) => `${BUILDINGS[k]?.name || 'เรือ'} ใช้${GOODS[g]?.[0] || (g === 'food' ? 'แหล่งอาหาร' : 'สินค้าการค้า')}${dear(co, k) > 1 ? ' ✗' : ' ✓'}`).join(' · '),
     'กองทัพ: ' + st.armies.filter(a => a.owner === me).map(a => `${a.id}@${name(a.prov)} ${armyMen(a)} นาย`).join(' · '),
     'แหล่งใต้ดินที่เทคเราเห็นแล้วแต่ยังไม่ได้คุม (ใกล้สุด): ' + (geo.seats.map((x, i) => i).filter(i => seesDeep(co, geo.seats[i].deep) && st.provinces[i].controller !== me).sort((i, j) => dist(geo.seats[i], geo.seats[co.capital]) - dist(geo.seats[j], geo.seats[co.capital])).slice(0, 6).map(i => `${GOODS[geo.seats[i].deep][0]}@${i} ${name(i)} (${st.provinces[i].controller || 'ว่าง'})`).join(' · ') || '-'),

@@ -171,3 +171,4 @@ Branch: `ccr-d6153f1d-if0nqc` · ทดสอบ: `cd map && npm test` (ต้�
 - BUILD_NEEDS: ships→teak, fort/barracks→iron, farm→any food, market→any trade good; without it cost × RULES.importCost.
 - Player automation marches at most RULES.autoDays from where the army stands; every realm rebuilds ships toward `co.fleet` (its biggest fleet so far).
 - The yearly tech floor now includes the player. Generals retire/die (`retired` event). Player-Ayutthaya (1657) gets the chronicle's heirs.
+- Supply range (`supplyOf`): months abroad before attrition — levy 1, musket 2, rifles 3, infantry/armor 4; a mixed army uses its worst unit; `a.abroad` counts months. Monsoon (May–Oct, monsoon Asia box) ×2, armor without oil ×2, coastal army fed by sea (ships × shipMen ≥ men, no blockade).

@@ -1,7 +1,7 @@
 // node map/sim.test.js — headless checks for the simulation core: geography, routing, a 10-year soak, determinism
 import assert from 'node:assert/strict';
 import { SEED, LAND } from './world.js';
-import { landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor, addRealm, orderGuide, applyOrders, unitOf, resolveProv, canPass, truce, opinion } from './sim.js';
+import { landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor, addRealm, orderGuide, applyOrders, unitOf, resolveProv, canPass, truce, opinion, supplyOf } from './sim.js';
 
 const t0 = Date.now(), geo = buildGeo(SEED.sites, landRaster(LAND));
 const N = geo.seats.length, P = id => geo.index[id];
@@ -267,8 +267,12 @@ console.log(`war soak: ${a.s.wars.length} wars open, battle-days ${a.seen.battle
 { const g = newGame(geo, SEED.factions, { player: 'fort' }); Object.values(g.countries).forEach(c => c.auto = false); const fo = g.countries.fort; fo.treasury = 1e4;
   const a = g.armies.find(x => x.owner === 'fort'), home = armyMen(a), port = g.provinces.findIndex((p, i) => p.controller === 'fort' && geo.seats[i].coast);
   for (let d = 0; d < RULES.monthDays; d++) step(g, geo); assert.equal(armyMen(a), home, 'no attrition at home');
-  a.prov = g.provinces.findIndex(p => p.controller === 'ava'); a.path = null; const t0 = fo.treasury; for (let d = 0; d < RULES.monthDays; d++) step(g, geo);
-  assert.ok(armyMen(a) < home && armyMen(a) >= home * (1 - RULES.attrition * 2) - 1, `abroad the army wastes away (${home} → ${armyMen(a)})`);
+  a.prov = g.provinces.findIndex((p, i) => p.controller === 'ava' && !geo.seats[i].coast); a.path = null; a.units = { levy: home };
+  for (let d = 0; d < RULES.monthDays; d++) step(g, geo); assert.equal(armyMen(a), home, 'levies carry a month of rice');
+  for (let d = 0; d < RULES.monthDays; d++) step(g, geo); assert.ok(armyMen(a) < home && armyMen(a) >= home * (1 - RULES.attrition * 4) - 1, `then the army wastes away (${home} → ${armyMen(a)})`);
+  a.units = { levy: 1000, musket: 1000 }; assert.equal(supplyOf(g, a), 1, 'a mixed army goes by its worst unit');
+  a.prov = g.provinces.findIndex((p, i) => p.controller === 'ava' && geo.seats[i].coast); a.abroad = 5; fo.ships = 100; const n = armyMen(a);
+  for (let d = 0; d < RULES.monthDays; d++) step(g, geo); assert.equal(armyMen(a), n, 'a coastal army is fed from the sea');
   fo.goods = ['rice']; const dearShips = command(g, geo, { type: 'ships', by: 'fort', prov: port, n: 10 }).cost; fo.goods = ['rice', 'teak']; const ships = command(g, geo, { type: 'ships', by: 'fort', prov: port, n: 10 }).cost;
   assert.deepEqual([ships, dearShips], [10 * RULES.shipCost, 10 * RULES.shipCost * RULES.importCost], 'no teak, dearer ships'); assert.deepEqual(invariants(g, geo), []); }
 console.log('ok');
