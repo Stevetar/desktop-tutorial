@@ -77,7 +77,7 @@ const rnd = st => { let t = st.rng = st.rng + 0x6D2B79F5 | 0; t = Math.imul(t ^ 
 export const UNIT_TYPES = { // tech = weapon level (1-10); cost in treasury per 1000 men; the same scale the old power sheet used
   levy: { name: 'ทหารเกณฑ์', tech: 2, cost: 10 }, musket: { name: 'ทหารปืนคาบศิลา', tech: 3, cost: 25 },
 };
-export const RULES = { armySpeed: 20, monthDays: 30, marchDays: 5, taxPerPop: .002, manpowerPerPop: .0005, manpowerCapPerPop: .05, popGrowth: .001, upkeepPer1000: 1, recruitDays: 30,
+export const RULES = { armySpeed: 20, monthDays: 30, marchDays: 5, taxPerPop: .0003, court: .03, manpowerPerPop: .0005, manpowerCapPerPop: .05, popGrowth: .001, upkeepPer1000: .3, recruitDays: 30,
   // projects: cost = projectCost × (tech−1), days = projectDays × (tech−1); a project may reach at most one tech level above the realm's
   projectCost: 100, projectDays: 60, logMax: 500,
   rural: 2000, settlers: 200, foundCost: 20, foundDays: 60, spacingKm: 15, villageCap: 3000, maxLevel: 3, townGrowth: .02, settleChance: .06,
@@ -358,7 +358,8 @@ export function step(st, geo) {
       const P = pop[id] || { pop: 0, tax: 0, mp: 0 }; co.treasury += P.tax * RULES.taxPerPop * (co.blockade > st.day ? RULES.blockadeTax : 1) - (men[id] || 0) / 1000 * RULES.upkeepPer1000;
       co.manpower = Math.min(Math.max(Math.round(P.mp * RULES.manpowerCapPerPop), co.manpower), co.manpower + Math.round(P.mp * RULES.manpowerPerPop)); // ponytail: above the cap it just stops growing, so a fresh realm keeps its starting draft
       if (co.overlord && st.countries[co.overlord]) { const t = P.tax * RULES.taxPerPop * RULES.vassalTax; co.treasury -= t; st.countries[co.overlord].treasury += t; }
-      if (co.treasury < 0) { co.treasury = 0; ev.push({ t: 'bankrupt', by: id }); } // ponytail: unpaid armies just zero the treasury for now; desertion comes with combat
+      co.treasury -= Math.max(0, co.treasury) * RULES.court; // court, palaces and graft eat a share of any hoard, so gold stays worth spending
+      if (co.treasury < 0) { co.treasury = 0; ev.push({ t: 'bankrupt', by: id }); for (const a of st.armies) if (a.owner === id) for (const u in a.units) a.units[u] = Math.max(1, Math.round(a.units[u] * .97)); } // unpaid troops desert 3% a month
     }
   }
   if (st.day % RULES.monthDays === 0) { colonize(st, geo); fleets(st, geo, ev); ai(st, geo, ev); events(st, ev); rulers(st, ev);

@@ -9,7 +9,7 @@ const has = (st, ...ids) => ids.every(id => st.countries[id]);
 const army = (st, owner, prov, units, general, goal) => { const a = { id: st.nextId++, owner, prov, units, morale: 1, path: null, km: 0, ...(general ? { general } : {}), ...(goal != null ? { goal } : {}) }; st.armies.push(a); return a; };
 // a scripted war: allies are called in as usual, and the AI won't sign peace before `lock`
 // end: 'white' or 'annex' makes it a campaign that the script closes at `lock` (the attacker keeps what it holds when annex is allowed)
-const war = (st, geo, by, target, lock, end) => { if (atWar(st, by, target) || !command(st, geo, { type: 'declare', by, target }).ok) return false; for (const w of st.wars) if (w.includes(by) && w.includes(target)) { w[3] = lock; if (end) w[4] = end; } return true; };
+const war = (st, geo, by, target, lock, end) => { if (atWar(st, by, target) || !command(st, geo, { type: 'declare', by, target }).ok) return false; for (const w of st.wars) if (w.includes(by) && w.includes(target) || w[2] === st.day && w.length === 3 && (w.includes(by) || w.includes(target))) { w[3] = lock; if (end) w[4] = end; } return true; }; // the allies it calls in fight the same campaign
 const free = (st, id) => !!st.countries[id] && st.player !== id; // the player's own realm is never moved by the script
 
 const CHUMNUM = [ // the realms that rise when Ayutthaya falls (seat site id, realm id, name, colour, ruler, born)

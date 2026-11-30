@@ -27,11 +27,16 @@ ADD: [ // id, name, lon, lat, owner, pop, walls
   ['songkhla', 'สงขลา', 100.6, 7.2, 'ayutthaya', 6000, 1], ['pattani', 'ปัตตานี', 101.25, 6.87, 'ayutthaya', 15000, 1],
   ['tavoy', 'ทวาย', 98.19, 14.08, 'ava', 8000, 1], ['mergui', 'มะริด', 98.6, 12.44, 'ayutthaya', 5000, 1],
 ] };
+// starting ships for realms the old story left without a navy (ponytail: rough sizes of each sea power's war fleet, both eras)
+const SHIPS = { qing: 300, ming: 0, japan: 100, joseon: 80, trinh: 100, nguyen: 120, khmer: 30, arakan: 80, aceh: 60, johor: 50, mataram: 40, bugis: 60, maguindanao: 30,
+  spain: 200, portugal: 150, britain: 300, france: 200, mughal: 60, maratha: 50, nizam: 20, mysore: 10, kandy: 5, oman: 80, zand: 20, ottoman: 200, russia: 30,
+  sweden: 150, denmark: 120, prussia: 20, habsburg: 20, poland: 10, morocco: 30, lanxang: 0 };
 const DROP_SITES = new Set(['krung']); // the ruin; the living capital is added
 
 function build(SEED, { DROP, FACTIONS, RENAME, SITES, ADD }) {
   const factions = Object.fromEntries(Object.entries(SEED.factions).filter(([id]) => !DROP.has(id)).map(([id, f]) => [id, { ...f, ...(RENAME[id] ? { name: RENAME[id] } : {}) }]));
   Object.assign(factions, FACTIONS); for (const k in factions) if (!factions[k]) delete factions[k];
+  for (const [id, f] of Object.entries(factions)) if (f.army?.naval == null && SHIPS[id]) f.army = { ...f.army, naval: SHIPS[id] };
   const sites = SEED.sites.filter(x => !DROP_SITES.has(x.id) && (SITES[x.id] || !DROP.has(x.owner))).map(x => {
     const [owner, name, pop, walls] = SITES[x.id] || [];
     return { ...x, name: name || x.name.split(' · ')[0], ...(owner ? { owner } : {}), ...(pop ? { pop, kind: 'city' } : {}), ...(walls ? { walls } : {}), note: '' };
