@@ -1,7 +1,7 @@
 // node map/sim.test.js — headless checks for the simulation core: geography, routing, a 10-year soak, determinism
 import assert from 'node:assert/strict';
 import { SEED, LAND } from './world.js';
-import { landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor, addRealm, orderGuide, applyOrders, unitOf } from './sim.js';
+import { landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor, addRealm, orderGuide, applyOrders, unitOf, resolveProv } from './sim.js';
 
 const t0 = Date.now(), geo = buildGeo(SEED.sites, landRaster(LAND));
 const N = geo.seats.length, P = id => geo.index[id];
@@ -185,6 +185,11 @@ assert.equal(st.armies.filter(a => a.owner === 'fort').reduce((n, a) => n + army
   assert.deepEqual(applyOrders(g, geo, '{"type":"declare","target":"ava"}'), [], 'orders only count inside an orders block');
   assert.ok(applyOrders(g, geo, '```orders\n{"type":"declare","target":"ava"}\n```')[0].ok && atWar(g, 'me', 'ava'));
   assert.equal(g.log.filter(e => e.t === 'order').length, 4);
+  // town names the host writes loosely still find the province
+  const ay = geo.seats.findIndex(x => x.name === 'ซากกรุง (อยุธยา)');
+  for (const v of ['ซากกรุง (อยุธยา)', 'อยุธยา', 'krung', String(ay), ay, { lon: geo.seats[ay].lon, lat: geo.seats[ay].lat }]) assert.equal(resolveProv(g, geo, v), ay, `resolve ${JSON.stringify(v)}`);
+  assert.equal(resolveProv(g, geo, 'ไม่มีเมืองนี้'), -1);
+  assert.match(orderGuide(g, geo), /จังหวัดรอบตัว/);
   for (let d = 0; d < 365; d++) step(g, geo); assert.deepEqual(invariants(g, geo), []);
   assert.ok(g.log.length > 0 && g.log.length <= RULES.logMax && g.log.every((e, i) => !i || e.day >= g.log[i - 1].day), 'history is capped and in order');
 }

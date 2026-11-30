@@ -400,6 +400,9 @@ export function addRealm(st, geo, { id, name, color = '#8e2b2b', prov, men = 200
 }
 
 // ---------- chat → orders: the host LLM answers with a ```orders JSON block; only the player's realm can be ordered ----------
+// our provinces, where our armies stand, and two rings of neighbours (capped)
+const near = (st, geo, me) => { const set = new Set(); st.provinces.forEach((p, i) => { if (p.controller === me) set.add(i); }); for (const a of st.armies) if (a.owner === me) set.add(a.prov);
+  for (let k = 0; k < 2; k++) for (const i of [...set]) for (const [j] of geo.adj[i]) set.add(j); return [...set].slice(0, 80); };
 export function orderGuide(st, geo) {
   const me = st.player, co = st.countries[me], name = i => geo.seats[i].name || geo.seats[i].id;
   return [`คำสั่งที่ใช้ได้ (ตอบเป็นบล็อก \`\`\`orders [ ... ] \`\`\` ฝ่าย ${me} เท่านั้น จังหวัดใส่เป็น id ได้):`,
@@ -408,11 +411,23 @@ export function orderGuide(st, geo) {
     '{"type":"declare","target":"ฝ่าย"} · {"type":"peace","target":"ฝ่าย","annex":true|false} · {"type":"project","id":"a-z","name":"ชื่อ","tech":N,"needs":["musket","barracks"]}',
     `วัน ${st.day} · เงิน ${Math.floor(co.treasury)} · กำลังพล ${co.manpower} · เรือ ${co.ships} · เทค ${co.tech.land} · สงคราม: ${st.wars.filter(w => w.includes(me)).map(w => w[0] === me ? w[1] : w[0]).join(', ') || '-'}`,
     'กองทัพ: ' + st.armies.filter(a => a.owner === me).map(a => `${a.id}@${name(a.prov)} ${armyMen(a)} นาย`).join(' · '),
-    'เมือง: ' + st.settlements.filter(s => st.provinces[s.prov].controller === me).map(s => `${s.id} ${s.name}`).join(' · ')].join('\n');
+    'เมือง: ' + st.settlements.filter(s => st.provinces[s.prov].controller === me).map(s => `${s.id} ${s.name}`).join(' · '),
+    'จังหวัดรอบตัว (ใช้เลขนี้ใน to/prov ได้เลย): ' + near(st, geo, me).map(i => `${i} ${name(i)}${st.provinces[i].owner ? '/' + st.provinces[i].owner : '/ว่าง'}`).join(' · ')].join('\n');
+}
+// a province from whatever the host wrote: index, site id, {lon,lat}, or a town name that only partly matches ("บางกอก" → "บางกอก (ธนบุรี)")
+export function resolveProv(st, geo, v) {
+  if (typeof v === 'number') return v;
+  if (v && typeof v === 'object') return Number.isFinite(+v.lon) && Number.isFinite(+v.lat) ? geo.provAt(+v.lon, +v.lat) : -1;
+  if (typeof v !== 'string') return -1;
+  const t = v.trim(); if (/^\d+$/.test(t)) return +t; if (geo.index[t] != null) return geo.index[t];
+  const bare = x => x.replace(/\s*\(.*?\)\s*/g, ' ').replace(/^(เมือง|จังหวัด|กรุง)/, '').trim(), b = bare(t);
+  const hit = x => !!x.name && (x.name === t || bare(x.name) === b || (b.length > 1 && (x.name.includes(b) || b.includes(bare(x.name)))));
+  const i = geo.seats.findIndex(hit); if (i >= 0) return i;
+  const town = st.settlements.find(hit); return town ? town.prov : -1;
 }
 // pull every ```orders block out of a reply, run each order as the player, log it, report what happened (for the host to narrate)
 export function applyOrders(st, geo, text) {
-  const out = [], prov = v => typeof v === 'string' ? geo.index[v] ?? geo.seats.findIndex(s => s.name === v) : v;
+  const out = [], prov = v => resolveProv(st, geo, v);
   for (const m of String(text).matchAll(/```orders\s*([\s\S]*?)```/g)) {
     let list; try { list = JSON.parse(m[1]); } catch { out.push({ ok: false, reason: 'อ่านบล็อกคำสั่งไม่ได้ (JSON ผิด)' }); continue; }
     for (const raw of [].concat(list)) {

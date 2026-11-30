@@ -237,20 +237,26 @@ function conjure(spec, story) {
   const take = typeof spec.takeover === 'string' && sim.countries[spec.takeover] && sim.provinces.some(p => p.owner === spec.takeover) ? spec.takeover : null;
   const lon = +spec.lon, lat = +spec.lat, p = Number.isFinite(lon) && Number.isFinite(lat) ? geo.provAt(lon, lat) : -1;
   picking = { spec, story, take };
-  if (take || p >= 0) return found(p);
+  if (take || p >= 0) return found(lon, lat);
   $('newRealm').hidden = true; const b = el('div', null, 'toast panel'), back = el('button', '◂ กลับไปแก้เรื่อง');
   b.append(el('div', `เรื่องไม่ได้ระบุที่ตั้ง: แตะบนแผนที่ตรงที่อยากให้ ${String(spec.name || 'อาณาจักร').slice(0, 40)} ตั้งอยู่`), back);
   back.onclick = () => { picking = null; simSetup(); }; $('toasts').append(b); worldView();
 }
 function setupTap(x, y) {
   if (!picking) return simSetup();
-  const p = geo.provAt(cam.lon + (x - W / 2) / cam.s, cam.lat - (y - H / 2) / cam.s);
-  if (p < 0) return toast(['ตรงนั้นเป็นทะเล']); found(p);
+  const lon = cam.lon + (x - W / 2) / cam.s, lat = cam.lat - (y - H / 2) / cam.s;
+  if (geo.provAt(lon, lat) < 0) return toast(['ตรงนั้นเป็นทะเล']); found(lon, lat);
 }
-function found(p) {
+function found(lon, lat) {
   const { spec, story, take } = picking, name = String(spec.name || 'อาณาจักรของเรา').slice(0, 40);
   let id = take;
-  if (!id) { const color = /^#[0-9a-f]{6}$/i.test(spec.color) ? spec.color : '#c23b3b'; addRealm(sim, geo, { id: 'me', name, color, prov: p, men: 1, force: true }); id = 'me'; sim.armies = sim.armies.filter(a => a.owner !== 'me'); }
+  if (!id) {
+    // the capital becomes a new town and province of its own; neighbours keep their cities (the world is still at day 0, so it is rebuilt around it)
+    const site = { id: 'me', name, lon: +(+lon).toFixed(3), lat: +(+lat).toFixed(3), owner: 'neutral', pop: clampN(spec.pop, 200, 1e6, 2000), walls: 0, reach: 1 };
+    geo = makeGeo([site]); polProv = seenR = null; polSig = '';
+    sim = newGame(geo, WORLD_FACTIONS, { seed: sim.rng, player: null }); sim.extraSites = [site];
+    const color = /^#[0-9a-f]{6}$/i.test(spec.color) ? spec.color : '#c23b3b'; addRealm(sim, geo, { id: 'me', name, color, prov: geo.index.me, men: 1 }); id = 'me'; sim.armies = sim.armies.filter(a => a.owner !== 'me');
+  }
   const co = sim.countries[id], capP = co.capital, town = sim.settlements.find(t => t.prov === capP);
   co.ruler = String(spec.ruler || 'ผู้ปกครอง').slice(0, 40); co.story = String(spec.story || story).slice(0, 1500);
   co.treasury = clampN(spec.treasury, 0, 1e5, co.treasury); co.manpower = clampN(spec.manpower, 0, 1e6, co.manpower); co.ships = clampN(spec.ships, 0, 5000, co.ships);
@@ -331,14 +337,17 @@ const SIM = (localStorage.getItem('ironfort.mode') || 'sim') === 'sim', SKEY = '
 // a new world starts in 1764, before the Burmese-Siamese war (era.js); the old story's realm and places are not in it
 const { sites: WORLD_SITES, factions: WORLD_FACTIONS } = eraWorld(SEED);
 // sim dates count from 1 Jan 1764; dateTH counts from 1771
+// the map's provinces: the era's towns plus the capitals players founded (sim.extraSites), so a new realm gets its own province
+let LANDR = null;
+const makeGeo = (extra = []) => buildGeo([...WORLD_SITES, ...extra], LANDR ??= landRaster(LAND));
 const dTH = d => dateTH(SIM ? d - ERA.shift : d);
 const CHAT = SIM ? 'simchat' : 'chat', MEMDOC = SIM ? 'sim/memory' : 'memory/main';
 let geo = null, sim = null, simSaved = 0;
 if (SIM) {
-  geo = buildGeo(WORLD_SITES, landRaster(LAND));
   try { sim = JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch { sim = null; }
+  geo = makeGeo(sim?.extraSites);
   // a fresh world waits for the player to create a realm (sim.player null = setup); saves on another map layout are dropped
-  if (sim?.provinces?.length !== geo.seats.length) sim = newWorld();
+  if (sim?.provinces?.length !== geo.seats.length) { geo = makeGeo(); sim = newWorld(); }
   if (sim.player) PLAYER = sim.player;
   state = simView();
 }
@@ -1252,8 +1261,8 @@ const syncTimer = setTimeout(() => { if ($('sync').dataset.k === 'wait') setSync
   // sim: the shared save wins when it is further along (another device played on); it must pass the invariants to be loaded
   if (SIM) { clearTimeout(syncTimer); setSync('ok'); db.doc('sim/main').get().then(doc => {
     const r = doc.data(); if (!r?.json || (sim.player && !(r.day > sim.day))) return;
-    let n; try { n = JSON.parse(r.json); } catch { return; } if (n?.provinces?.length !== geo.seats.length || invariants(n, geo).length) return;
-    sim = n; PLAYER = sim.player || P0; $('toasts').replaceChildren(); resetTo(simView(), false); if (!sim.player) simSetup(); else toast([`โหลดเซฟจากคลาวด์: ${dTH(sim.day)}`]);
+    let n; try { n = JSON.parse(r.json); } catch { return; } const g = makeGeo(n?.extraSites); if (n?.provinces?.length !== g.seats.length || invariants(n, g).length) return;
+    sim = n; geo = g; polProv = seenR = null; polSig = ''; PLAYER = sim.player || P0; $('toasts').replaceChildren(); resetTo(simView(), false); if (!sim.player) simSetup(); else toast([`โหลดเซฟจากคลาวด์: ${dTH(sim.day)}`]);
   }, () => {}); }
   db.collection('patches').onSnapshot(snap => { if (!snap.metadata.fromCache) clearTimeout(syncTimer); onRemote(snap); },
     e => { clearTimeout(syncTimer); setSync(e?.code === 'revoked' || e?.code === 'not_granted' ? 'local' : 'err'); });
@@ -1447,7 +1456,7 @@ async function send(given) {
       catch { notes.push('⚠ อ่าน worldpatch ไม่ได้ แผนที่ไม่เปลี่ยน พิมพ์ขอให้โฮสต์ส่ง patch ใหม่ได้'); }
     } else notes.push('ตอนนี้ไม่มีการเปลี่ยนแผนที่');
     if (mm && mm[2].trim()) {
-      const add = mm[2].trim(), next = (mm[1] ? add : (memory ? memory + '\n\n' : '') + `[ตอน ${state.meta.episode}] ` + add).slice(0, 40000);
+      const add = mm[2].trim(), next = (mm[1] ? add : (memory ? memory + '\n\n' : '') + `[${SIM ? dTH(sim.day) : 'ตอน ' + state.meta.episode}] ` + add).slice(0, 40000);
       try { await db.doc(MEMDOC).set({ text: next, t: Date.now() }); memory = next; notes.push(mm[1] ? '🧠 เรียบเรียงความจำเรื่องใหม่' : '🧠 จดเพิ่มในความจำเรื่อง'); } catch { notes.push('⚠ จดความจำเรื่องไม่สำเร็จ'); }
     }
     const cm = r.text.match(CHOICE_RE), choices = cm ? cm[1].split('\n').map(l => l.replace(/^\s*(?:\d+[.)]|[-*•])\s*/, '').trim()).filter(Boolean).slice(0, 5).map(c => c.slice(0, 200)) : [];
