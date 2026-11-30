@@ -1,4 +1,4 @@
-// Simulation core (rewrite, phase 1-4): deterministic world rules with no DOM and no LLM.
+// Simulation core (rewrite, phase 1-5): deterministic world rules with no DOM and no LLM.
 // geo = static geography (provinces + adjacency), state = everything that changes. step() advances one day.
 // The only ways to change state are step() and command(); both are checked by invariants() in the tests.
 
@@ -78,6 +78,8 @@ export const UNIT_TYPES = { // tech = weapon level (1-10); cost in treasury per 
   levy: { name: 'ทหารเกณฑ์', tech: 2, cost: 10 }, musket: { name: 'ทหารปืนคาบศิลา', tech: 3, cost: 25 },
 };
 export const RULES = { armySpeed: 20, monthDays: 30, taxPerPop: .002, manpowerPerPop: .0005, manpowerCapPerPop: .05, popGrowth: .001, upkeepPer1000: 1, recruitDays: 30,
+  // projects: cost = projectCost × (tech−1), days = projectDays × (tech−1); a project may reach at most one tech level above the realm's
+  projectCost: 100, projectDays: 60, logMax: 500,
   rural: 2000, settlers: 200, foundCost: 20, foundDays: 60, spacingKm: 15, villageCap: 3000, maxLevel: 3, townGrowth: .02, settleChance: .06,
   // combat (EU-style): daily casualties = strength × killRate × luck (die 0-9 → ×0.7…1.3) ÷ fort; morale falls with losses, 0 = army breaks and retreats
   killRate: .03, moraleHit: 3, moraleDaily: .02, moraleRegen: .05, fortDefense: .25, occupyDays: 5, siegeDaysPerFort: 30,
@@ -92,12 +94,14 @@ export const BUILDINGS = {
   barracks: { name: 'ค่ายทหาร', cost: 25, days: 60, manpower: .5 },
   fort: { name: 'ป้อมปราการ', cost: 50, days: 180 },
 };
+// unit types: the built-in ones plus those a realm invented through a project (st.units, recruitable only by their inventor)
+export const unitOf = (st, u) => UNIT_TYPES[u] || st.units?.[u];
 export const kind = s => s.pop < 2000 ? 'village' : s.pop < 10000 ? 'town' : 'city';
 export const capOf = s => RULES.villageCap + Object.entries(s.b).reduce((n, [k, l]) => n + (BUILDINGS[k].cap || 0) * l, 0);
 const NAMES = ['ใหม่', 'นา', 'ทุ่ง', 'ไร่', 'สวน', 'โคก', 'หนอง', 'ท่า', 'ดอน', 'บึง', 'เขา', 'ป่า', 'คลอง', 'โพธิ์', 'ไผ่', 'ตาล'];
 
 export function newGame(geo, factions, { seed = 1771, player = 'fort' } = {}) {
-  const st = { v: 1, rng: seed | 0, day: 0, player, nextId: 1, countries: {}, provinces: [], armies: [], wars: [], queue: [], log: [] };
+  const st = { v: 1, rng: seed | 0, day: 0, player, nextId: 1, countries: {}, provinces: [], armies: [], wars: [], units: {}, queue: [], log: [] };
   st.settlements = []; // free-placement towns: initial ones sit on the old sites, new ones anywhere on land
   st.provinces = geo.seats.map((s, i) => { if (!s.filler) st.settlements.push({ id: st.nextId++, name: s.name, prov: i, lon: s.lon, lat: s.lat, pop: s.pop, b: s.fort ? { fort: Math.min(RULES.maxLevel, s.fort) } : {}, seat: true }); return { owner: s.owner, controller: s.owner, pop: RULES.rural, fort: s.fort }; });
   const tot = popBy(st);
@@ -115,7 +119,7 @@ export const armyMen = a => Object.values(a.units).reduce((n, v) => n + v, 0);
 export const atWar = (st, a, b) => !!a && !!b && a !== b && (st.wars || []).some(w => w.includes(a) && w.includes(b));
 const engaged = (st, a) => !a.retreat && st.armies.some(o => o.prov === a.prov && !o.retreat && atWar(st, a.owner, o.owner));
 // fighting power: each unit type counts with its own weapon tech (×1.3 per level, same scale as the old power sheet)
-export const strength = side => side.reduce((n, a) => n + Object.entries(a.units).reduce((m, [u, v]) => m + v * 1.3 ** (UNIT_TYPES[u].tech - 2), 0), 0);
+export const strength = (st, side) => side.reduce((n, a) => n + Object.entries(a.units).reduce((m, [u, v]) => m + v * 1.3 ** (unitOf(st, u).tech - 2), 0), 0);
 // map colour: fill by controller, stripe by owner when occupied
 export const mapColor = (st, i) => { const p = st.provinces[i], c = st.countries[p.controller]?.color ?? null, o = st.countries[p.owner]?.color ?? null; return { fill: c, stripe: o !== c ? o : null }; };
 const pathDays = (geo, from, path) => Math.ceil(path.reduce((s, v, i) => s + edge(geo, i ? path[i - 1] : from, v)[1], 0) / RULES.armySpeed);
@@ -174,8 +178,9 @@ export function command(st, geo, c) {
       return { ok: true };
     }
     case 'recruit': { // { by, prov, unit, men }
-      const co = st.countries[c.by], u = UNIT_TYPES[c.unit], p = st.provinces[c.prov], men = Math.round(c.men);
+      const co = st.countries[c.by], u = unitOf(st, c.unit), p = st.provinces[c.prov], men = Math.round(c.men);
       if (!co || !u || !p) return no('คำสั่งเกณฑ์ไม่ครบ');
+      if (u.by && u.by !== c.by) return no('ยูนิตนี้เป็นของฝ่ายอื่น');
       if (p.controller !== c.by) return no('เกณฑ์ได้เฉพาะในจังหวัดที่เราควบคุม');
       if (!(men >= 100)) return no('เกณฑ์ขั้นต่ำ 100 นาย');
       if (u.tech > co.tech.land) return no(`เทคอาวุธยังไม่ถึงระดับ ${u.tech}`);
@@ -203,6 +208,18 @@ export function command(st, geo, c) {
       if (st.provinces[c.prov].controller !== c.by || !geo.seats[c.prov].coast) return no('ต่อเรือได้เฉพาะเมืองท่าที่เราควบคุม');
       const cost = n * RULES.shipCost; if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost})`);
       co.treasury -= cost; st.queue.push({ kind: 'ships', by: c.by, n, due: st.day + RULES.shipDays }); return { ok: true, days: RULES.shipDays, cost };
+    }
+    case 'project': { // { by, id, name, tech, needs?: [unit or building ids] } research a new unit type
+      const co = st.countries[c.by], tech = Math.round(c.tech), needs = c.needs || [];
+      if (!co || !/^[a-z][a-z0-9_]{1,23}$/.test(c.id || '') || !c.name) return no('โครงการต้องมี id (a-z) และชื่อ');
+      if (unitOf(st, c.id) || st.queue.some(q => q.kind === 'project' && q.id === c.id)) return no('มียูนิต/โครงการ id นี้แล้ว');
+      if (!(tech >= 2 && tech <= 10)) return no('ระดับเทค 2-10');
+      if (tech > co.tech.land + 1) return no(`เทคของเรายังอยู่ระดับ ${co.tech.land} ทำได้ถึงระดับ ${co.tech.land + 1} เท่านั้น`);
+      if (st.queue.some(q => q.kind === 'project' && q.by === c.by)) return no('มีโครงการกำลังทำอยู่แล้ว');
+      const has = n => { const u = unitOf(st, n); if (u) return u.by ? u.by === c.by : u.tech <= co.tech.land; return st.settlements.some(s => s.b[n] && st.provinces[s.prov].controller === c.by); };
+      const miss = needs.filter(n => !has(n)); if (miss.length) return no(`ยังขาดเงื่อนไข: ${miss.join(', ')}`);
+      const cost = RULES.projectCost * (tech - 1), days = RULES.projectDays * (tech - 1); if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost})`);
+      co.treasury -= cost; st.queue.push({ kind: 'project', by: c.by, id: c.id, name: String(c.name).slice(0, 40), tech, due: st.day + days }); return { ok: true, days, cost };
     }
     case 'build': { // { by, settlement, building }
       const co = st.countries[c.by], s = st.settlements.find(x => x.id === c.settlement), B = BUILDINGS[c.building];
@@ -240,6 +257,7 @@ export function step(st, geo) {
       if (!p.owner) { p.owner = p.controller = q.by; ev.push({ t: 'claimed', by: q.by, prov: q.prov }); }
       const s = { id: st.nextId++, name: q.name, prov: q.prov, lon: q.lon, lat: q.lat, pop: RULES.settlers, b: {} }; st.settlements.push(s); ev.push({ t: 'founded', by: q.by, settlement: s.id });
     }
+    if (q.kind === 'project') { (st.units ??= {})[q.id] = { name: q.name, tech: q.tech, cost: Math.round(10 * 1.6 ** (q.tech - 2)), by: q.by }; const co = st.countries[q.by]; co.tech.land = Math.max(co.tech.land, q.tech); ev.push({ t: 'project', by: q.by, unit: q.id }); }
     if (q.kind === 'ships') { st.countries[q.by].ships += q.n; ev.push({ t: 'ships', by: q.by, n: q.n }); }
     if (q.kind === 'build') { const s = st.settlements.find(x => x.id === q.settlement); if (s && st.provinces[s.prov].controller === q.by) { s.b[q.building] = (s.b[q.building] || 0) + 1; if (q.building === 'fort') st.provinces[s.prov].fort++; ev.push({ t: 'built', by: q.by, settlement: s.id, building: q.building }); } }
   }
@@ -261,6 +279,7 @@ export function step(st, geo) {
     }
   }
   if (st.day % RULES.monthDays === 0) { colonize(st, geo); ai(st, geo, ev); events(st, ev); }
+  record(st, ev.filter(e => LOGGED.has(e.t)));
   return ev;
 }
 
@@ -276,7 +295,7 @@ function battles(st, geo, ev) {
     const d = owners.find(o => here.some(a => atWar(st, o, a.owner))); if (!d) continue;
     const def = here.filter(a => a.owner === d), att = here.filter(a => atWar(st, d, a.owner));
     const fortMul = d === p.controller ? 1 / (1 + RULES.fortDefense * p.fort) : 1, ra = Math.floor(rnd(st) * 10), rd = Math.floor(rnd(st) * 10);
-    const hitD = Math.round(strength(att) * luck(ra) * fortMul * RULES.killRate), hitA = Math.round(strength(def) * luck(rd) * RULES.killRate);
+    const hitD = Math.round(strength(st, att) * luck(ra) * fortMul * RULES.killRate), hitA = Math.round(strength(st, def) * luck(rd) * RULES.killRate);
     const lost = [wound(att, hitA), wound(def, hitD)];
     for (const a of [...att, ...def]) { a.path = null; a.km = 0; fought.add(a.id); }
     ev.push({ t: 'battle', prov, att: att.map(a => a.id), def: def.map(a => a.id), lost, rolls: [ra, rd] });
@@ -326,7 +345,7 @@ function colonize(st, geo) {
 // Monthly AI for every realm with auto on. The player's realm also recruits and marches (orders already given come first:
 // only idle armies are moved), but war and peace stay the player's call. ponytail: greedy rules, no planning or alliances
 function ai(st, geo, ev) {
-  const power = {}; for (const a of st.armies) power[a.owner] = (power[a.owner] || 0) + strength([a]);
+  const power = {}; for (const a of st.armies) power[a.owner] = (power[a.owner] || 0) + strength(st, [a]);
   for (const [id, co] of Object.entries(st.countries)) {
     if (co.auto === false) continue;
     const held = st.provinces.flatMap((p, i) => p.controller === id ? [i] : []); if (!held.length) continue;
@@ -363,6 +382,47 @@ function events(st, ev) {
   }
 }
 
+// ---------- history: notable events and the player's orders, newest last, capped ----------
+const LOGGED = new Set(['war', 'peace', 'occupied', 'shattered', 'destroyed', 'founded', 'built', 'project', 'ships', 'event', 'bankrupt', 'abandoned']);
+const record = (st, list) => { if (!list.length) return; st.log.push(...list.map(e => ({ day: st.day, ...e }))); if (st.log.length > RULES.logMax) st.log.splice(0, st.log.length - RULES.logMax); };
+
+// ---------- new save: the player founds a realm of their own on unclaimed land ----------
+export function addRealm(st, geo, { id, name, color = '#8e2b2b', prov, men = 2000 }) {
+  if (!/^[a-z][a-z0-9_]{1,23}$/.test(id || '') || st.countries[id]) return { ok: false, reason: 'id ฝ่ายไม่ถูกต้องหรือซ้ำ' };
+  const p = st.provinces[prov]; if (!p) return { ok: false, reason: 'ไม่พบจังหวัด' }; if (p.owner) return { ok: false, reason: 'จังหวัดนี้มีเจ้าของแล้ว' };
+  const s = geo.seats[prov]; p.owner = p.controller = id;
+  st.countries[id] = { name, color, treasury: 100, manpower: 2000, tech: { land: 2 }, ships: 0, capital: prov };
+  st.settlements.push({ id: st.nextId++, name: name.slice(0, 20), prov, lon: s.lon, lat: s.lat, pop: 1000, b: {}, seat: true });
+  st.armies.push({ id: st.nextId++, owner: id, prov, units: { levy: men }, morale: 1, path: null, km: 0 });
+  return { ok: true };
+}
+
+// ---------- chat → orders: the host LLM answers with a ```orders JSON block; only the player's realm can be ordered ----------
+export function orderGuide(st, geo) {
+  const me = st.player, co = st.countries[me], name = i => geo.seats[i].name || geo.seats[i].id;
+  return [`คำสั่งที่ใช้ได้ (ตอบเป็นบล็อก \`\`\`orders [ ... ] \`\`\` ฝ่าย ${me} เท่านั้น จังหวัดใส่เป็น id ได้):`,
+    '{"type":"move","army":ID,"to":"จังหวัด"} · {"type":"retreat","army":ID} · {"type":"recruit","prov":"จังหวัด","unit":"levy|musket|<ยูนิตเรา>","men":N}',
+    '{"type":"found","lon":X,"lat":Y,"name":"ชื่อ"} · {"type":"build","settlement":ID,"building":"farm|market|barracks|fort"} · {"type":"ships","prov":"จังหวัด","n":N}',
+    '{"type":"declare","target":"ฝ่าย"} · {"type":"peace","target":"ฝ่าย","annex":true|false} · {"type":"project","id":"a-z","name":"ชื่อ","tech":N,"needs":["musket","barracks"]}',
+    `วัน ${st.day} · เงิน ${Math.floor(co.treasury)} · กำลังพล ${co.manpower} · เรือ ${co.ships} · เทค ${co.tech.land} · สงคราม: ${st.wars.filter(w => w.includes(me)).map(w => w[0] === me ? w[1] : w[0]).join(', ') || '-'}`,
+    'กองทัพ: ' + st.armies.filter(a => a.owner === me).map(a => `${a.id}@${name(a.prov)} ${armyMen(a)} นาย`).join(' · '),
+    'เมือง: ' + st.settlements.filter(s => st.provinces[s.prov].controller === me).map(s => `${s.id} ${s.name}`).join(' · ')].join('\n');
+}
+// pull every ```orders block out of a reply, run each order as the player, log it, report what happened (for the host to narrate)
+export function applyOrders(st, geo, text) {
+  const out = [], prov = v => typeof v === 'string' ? geo.index[v] ?? geo.seats.findIndex(s => s.name === v) : v;
+  for (const m of String(text).matchAll(/```orders\s*([\s\S]*?)```/g)) {
+    let list; try { list = JSON.parse(m[1]); } catch { out.push({ ok: false, reason: 'อ่านบล็อกคำสั่งไม่ได้ (JSON ผิด)' }); continue; }
+    for (const raw of [].concat(list)) {
+      if (!raw || typeof raw !== 'object') { out.push({ ok: false, reason: 'คำสั่งไม่ถูกต้อง' }); continue; }
+      // no god mode: every order is the player's own, whatever "by" the text claims
+      const c = { ...raw, by: st.player }; for (const k of ['to', 'prov']) if (k in c) c[k] = prov(c[k]);
+      const r = command(st, geo, c); out.push({ ...r, order: c }); record(st, [{ t: 'order', by: st.player, order: c, ok: r.ok, reason: r.reason }]);
+    }
+  }
+  return out;
+}
+
 // ---------- invariants: every test run and every published build must return [] ----------
 export function invariants(st, geo) {
   const bad = [], n = geo.seats.length;
@@ -380,7 +440,7 @@ export function invariants(st, geo) {
     if (ids.has(a.id)) bad.push(`dup army ${a.id}`); ids.add(a.id);
     if (!(a.prov >= 0 && a.prov < n)) bad.push(`army ${a.id} off map`);
     if (!st.countries[a.owner]) bad.push(`army ${a.id} owner`);
-    for (const [u, v] of Object.entries(a.units)) if (!UNIT_TYPES[u] || !(v >= 0) || !Number.isInteger(v)) bad.push(`army ${a.id} unit ${u}=${v}`);
+    for (const [u, v] of Object.entries(a.units)) if (!unitOf(st, u) || !(v >= 0) || !Number.isInteger(v)) bad.push(`army ${a.id} unit ${u}=${v}`);
     if (a.path && !edge(geo, a.prov, a.path[0])) bad.push(`army ${a.id} path not adjacent`);
     if (!(armyMen(a) > 0)) bad.push(`army ${a.id} empty`);
     if (!(a.morale >= 0 && a.morale <= 1)) bad.push(`army ${a.id} morale ${a.morale}`);
@@ -395,6 +455,7 @@ export function invariants(st, geo) {
     for (const [k, l] of Object.entries(s.b)) if (!BUILDINGS[k] || !(l >= 1 && l <= RULES.maxLevel)) bad.push(`settlement ${s.id} building ${k}=${l}`);
     if (!s.seat) { if (geo.provAt(s.lon, s.lat) !== s.prov) bad.push(`settlement ${s.id} not on its province`); if (st.settlements.some(o => o !== s && dist(o, s) < RULES.spacingKm)) bad.push(`settlement ${s.id} too close`); }
   }
+  if (st.log.length > RULES.logMax) bad.push('log too long');
   for (const [id, co] of Object.entries(st.countries)) if (!(co.treasury >= 0) || !(co.manpower >= 0) || !Number.isFinite(co.treasury) || !(co.ships >= 0)) bad.push(`country ${id} money/manpower`);
   return bad;
 }

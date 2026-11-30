@@ -1,7 +1,7 @@
 // node map/sim.test.js — headless checks for the simulation core: geography, routing, a 10-year soak, determinism
 import assert from 'node:assert/strict';
 import { SEED, LAND } from './world.js';
-import { landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor } from './sim.js';
+import { landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor, addRealm, orderGuide, applyOrders, unitOf } from './sim.js';
 
 const t0 = Date.now(), geo = buildGeo(SEED.sites, landRaster(LAND));
 const N = geo.seats.length, P = id => geo.index[id];
@@ -149,6 +149,44 @@ assert.equal(st.armies.filter(a => a.owner === 'fort').reduce((n, a) => n + army
   const co = g.countries[who], spot = geo.seats[j], found = () => command(g, geo, { type: 'found', by: who, lon: spot.lon, lat: spot.lat }); co.treasury = co.manpower = 1e4;
   co.ships = 0; assert.equal(found().ok, false, 'overseas needs ships'); co.ships = 1; const r = found(); assert.ok(r.ok, `${who}: ${r.reason}`);
   assert.deepEqual(invariants(g, geo), []);
+}
+
+// projects: time + money + prerequisites + one tech level at a time → a new unit only its inventor can raise
+{
+  const g = newGame(geo, SEED.factions); Object.values(g.countries).forEach(c => c.auto = false); const fo = g.countries.fort; fo.treasury = 1e4; fo.manpower = 1e5; fo.tech.land = 3;
+  const pj = c => command(g, geo, { type: 'project', by: 'fort', ...c });
+  assert.match(pj({ id: 'tank', name: 'รถถัง', tech: 9 }).reason, /ระดับ 3/, 'tanks are far beyond musket tech');
+  assert.equal(pj({ id: 'levy', name: 'x', tech: 3 }).ok, false, 'no overriding built-in units');
+  assert.match(pj({ id: 'rifle', name: 'ปืนไรเฟิล', tech: 4, needs: ['musket', 'nope'] }).reason, /nope/, 'missing prerequisite');
+  const r = pj({ id: 'rifle', name: 'ปืนไรเฟิล', tech: 4, needs: ['musket'] }); assert.ok(r.ok, r.reason); assert.equal(r.cost, 300);
+  assert.equal(pj({ id: 'cannon', name: 'ปืนใหญ่', tech: 4 }).ok, false, 'one project at a time');
+  assert.equal(command(g, geo, { type: 'recruit', by: 'fort', prov: P('fort'), unit: 'rifle', men: 500 }).ok, false, 'not invented yet');
+  for (let d = 0; d <= r.days; d++) step(g, geo);
+  assert.ok(unitOf(g, 'rifle')?.tech === 4 && fo.tech.land === 4, 'invented; realm tech rises');
+  assert.ok(command(g, geo, { type: 'recruit', by: 'fort', prov: P('fort'), unit: 'rifle', men: 500 }).ok);
+  assert.equal(command(g, geo, { type: 'recruit', by: 'ava', prov: P('ava'), unit: 'rifle', men: 500 }).reason, 'ยูนิตนี้เป็นของฝ่ายอื่น');
+  assert.ok(pj({ id: 'tank1', name: 'รถถังรุ่นแรก', tech: 5, needs: ['rifle'] }).ok, 'chains onward one level at a time');
+  for (let d = 0; d < 31; d++) step(g, geo); assert.deepEqual(invariants(g, geo), []);
+  assert.ok(g.log.some(e => e.t === 'project' && e.unit === 'rifle'), 'history records the invention');
+}
+
+// new save: the player founds their own realm on free land, then gives orders from chat
+{
+  const g = newGame(geo, SEED.factions, { player: 'me' }), wild = g.provinces.findIndex(p => !p.owner);
+  assert.equal(addRealm(g, geo, { id: 'me', name: 'อาณาจักรใหม่', prov: P('krung') }).ok, false, 'not on someone else\'s land');
+  assert.equal(addRealm(g, geo, { id: 'ava', name: 'x', prov: wild }).ok, false, 'id taken');
+  assert.ok(addRealm(g, geo, { id: 'me', name: 'อาณาจักรใหม่', prov: wild }).ok); assert.deepEqual(invariants(g, geo), []);
+  const mine = g.armies.find(a => a.owner === 'me'), theirs = g.armies.find(a => a.owner === 'ava'), to = geo.adj[wild][0][0];
+  assert.match(orderGuide(g, geo), new RegExp(`${mine.id}@`), 'the host sees our army ids');
+  const reply = `ท่านสั่งเดินทัพและเกณฑ์ไพร่\n\`\`\`orders\n[{"type":"move","army":${mine.id},"to":${to}},{"type":"move","army":${theirs.id},"to":${to},"by":"ava"},{"type":"recruit","prov":${wild},"unit":"levy","men":300}]\n\`\`\`\nและ\n\`\`\`orders\n{oops\n\`\`\``;
+  const res = applyOrders(g, geo, reply);
+  assert.deepEqual(res.map(r => r.ok), [true, false, true, false], 'own orders run; other realms\' armies and broken JSON are refused');
+  assert.equal(res[1].reason, 'ไม่ใช่กองทัพของฝ่ายนี้', 'no god mode even if the text claims another realm');
+  assert.deepEqual(applyOrders(g, geo, '{"type":"declare","target":"ava"}'), [], 'orders only count inside an orders block');
+  assert.ok(applyOrders(g, geo, '```orders\n{"type":"declare","target":"ava"}\n```')[0].ok && atWar(g, 'me', 'ava'));
+  assert.equal(g.log.filter(e => e.t === 'order').length, 4);
+  for (let d = 0; d < 365; d++) step(g, geo); assert.deepEqual(invariants(g, geo), []);
+  assert.ok(g.log.length > 0 && g.log.length <= RULES.logMax && g.log.every((e, i) => !i || e.day >= g.log[i - 1].day), 'history is capped and in order');
 }
 
 // soak: 10 years, every country gets random (valid or invalid) orders; the world must never break

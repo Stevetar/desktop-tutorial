@@ -31,8 +31,8 @@ Branch: `ccr-d6153f1d-if0nqc` · ทดสอบ: `cd map && npm test` (ต้�
 | 2 | เศรษฐกิจรายเดือน, กำลังพล, เกณฑ์ทหาร, หมู่บ้านอิสระ, สิ่งก่อสร้าง, ทุกฝ่ายขยายเอง | ✅ (commit 5a602dd) |
 | 3 | การรบลูกเต๋าแบบ EU หลายวัน (ถอย/เสริมกำลังกลางศึกได้), ล้อมเมือง, ยึดครอง (controller ≠ owner), สีแผนที่ตาม controller | ✅ |
 | 4 | AI ทุกฝ่าย, การทูต สงคราม/สันติภาพ, เรือ + การเดินทางทางทะเล (ข้ามช่องแคบ/ตั้งหมู่บ้านข้ามทะเล), เหตุการณ์โลก | ✅ |
-| 5 | **ทำต่อจากตรงนี้** · แชท → คำสั่งที่ถูกตรวจ (LLM แปลงข้อความเป็น `command()`), โครงการกำหนดเอง, ขั้นสร้างโลกสำหรับเซฟใหม่, บันทึกประวัติ | |
-| 6 | ต่อ sim เข้าหน้าแผนที่ (`app.js`) แทนระบบ patch | |
+| 5 | แชท → คำสั่งที่ถูกตรวจ (LLM แปลงข้อความเป็น `command()`), โครงการกำหนดเอง, ขั้นสร้างโลกสำหรับเซฟใหม่, บันทึกประวัติ | ✅ |
+| 6 | **ทำต่อจากตรงนี้** · ต่อ sim เข้าหน้าแผนที่ (`app.js`) แทนระบบ patch | |
 
 ## `map/sim.js` — โครงสร้าง
 - `landRaster(LAND)` → raster บก 0.25° · `buildGeo(SEED.sites, R)` → `{ seats, adj, cell, provAt(lon,lat), index }`
@@ -42,7 +42,7 @@ Branch: `ccr-d6153f1d-if0nqc` · ทดสอบ: `cd map && npm test` (ต้�
 - state `st` (JSON ล้วน, deterministic, RNG mulberry32 เก็บใน `st.rng`):
   `{ v, rng, day, player, nextId, countries, provinces[{owner,controller,pop(ชนบท),fort,siege?:{by,days,need}}], settlements[{id,name,prov,lon,lat,pop,b:{building:level},seat?}], armies[{id,owner,prov,units,morale,path,km,retreat?}], wars[[a,b,วันเริ่ม]], queue, log }`, countries มี `ships` (จำนวนเรือขนส่ง)
 - `command(st, geo, c)` → `{ok, reason|days, cost}` — ทางเดียวที่เปลี่ยนโลกนอกกฎรายวัน:
-  `move {army,to,by}` · `retreat {army,by}` · `declare {by,target}` · `peace {by,target,annex?}` · `ships {by,prov,n}` · `recruit {by,prov,unit,men}` · `found {by,lon,lat,name?}` · `build {by,settlement,building}`
+  `move {army,to,by}` · `retreat {army,by}` · `declare {by,target}` · `peace {by,target,annex?}` · `ships {by,prov,n}` · `project {by,id,name,tech,needs?}` · `recruit {by,prov,unit,men}` · `found {by,lon,lat,name?}` · `build {by,settlement,building}`
 - `step(st, geo)` หนึ่งวัน: เดินทัพ (เข้าจังหวัดที่มีศัตรู = หยุด) → งานในคิวที่ครบกำหนด → `battles()` → `sieges()` → ขวัญฟื้นวันละ 0.05 → (ทุก 30 วัน) `colonize()` + `ai()` + `events()` + เศรษฐกิจ + หมู่บ้านโต/หด/ร้าง + `colonize()` AI
 - `invariants(st, geo)` ต้องคืน `[]` เสมอ (เทสต์ + soak เรียก)
 - ค่าคงที่: `UNIT_TYPES` (levy tech2, musket tech3), `BUILDINGS` (farm/market/barracks/fort ระดับ 1-3), `RULES` (ปรับสมดุลที่นี่ เช่น `settleChance .06`, `townGrowth .02`, `spacingKm 15`)
@@ -79,6 +79,19 @@ Branch: `ccr-d6153f1d-if0nqc` · ทดสอบ: `cd map && npm test` (ต้�
 - `events()` รายเดือนต่อฝ่าย: ข้าวดี 2% (+20 เงิน), โรคระบาด 1% (เมืองหนึ่ง −20% คน)
 - soak 10 ปี: ~40 สงครามที่ AI ประกาศ, ~42 สันติภาพแบบผนวก, ~180 เหตุการณ์, invariants ผ่าน · soak ช้าลงเป็น ~8 วินาที (กองทัพ ~330 กอง ทำให้ `route` O(n²) ทำงานบ่อย)
 - ponytail ที่ตั้งใจไว้: เรือเป็นแค่ความจุ (ไม่มีกองเรือ/รบทางเรือ/ค่าบำรุงเรือ), เส้นเรือเป็นเส้นตรงอาจพาดผ่านแหลม, AI ไม่วางแผน ไม่มีพันธมิตร, AI ไม่ต่อเรือเอง, กองทัพ AI ไม่รวมกอง (ถ้าช้าเกินให้รวมกองก่อน แล้วค่อยใช้ heap ใน `route`)
+
+## ขั้น 5 (เสร็จแล้ว) — แชท→คำสั่ง, โครงการ, สร้างโลก, ประวัติ
+- โครงการ `project {by,id,name,tech,needs}`: ทำได้ทีละโครงการ, เทคสูงสุด = เทคฝ่าย + 1, `needs` = ยูนิตที่เราเกณฑ์ได้หรือสิ่งก่อสร้างในเมืองที่เราควบคุม
+  - ราคา `100×(tech−1)` · เวลา `60×(tech−1)` วัน · เสร็จแล้วเพิ่ม `st.units[id] = {name,tech,cost,by}` และยกเทคฝ่ายเป็น tech นั้น
+  - ยูนิตจากโครงการเกณฑ์ได้เฉพาะฝ่ายเจ้าของ · `unitOf(st,u)` ใช้แทน `UNIT_TYPES[u]` ทุกที่ · `strength(st, side)` (เปลี่ยน signature)
+  - "โครงการรถถัง" (tech 9) ต้องไต่ทีละขั้น เช่น rifle 4 → tank1 5 → … จึงไม่มีทางลัด
+- เซฟใหม่: `newGame(geo, SEED.factions, {player:'me'})` แล้ว `addRealm(st, geo, {id,name,color,prov,men})` ตั้งฝ่ายผู้เล่นบนจังหวัดที่ไม่มีเจ้าของ (เงิน 100, กำลังพล 2000, ทัพทหารเกณฑ์ 2000, เมือง 1000 คน)
+  - ponytail: ยังไม่มีหน้าเลือกตำแหน่ง/สุ่มโลก ขั้น 6 ทำ UI ให้แตะเลือกจังหวัดแล้วเรียก `addRealm`
+- แชท→คำสั่ง: `orderGuide(st, geo)` = ข้อความสำหรับใส่ใน prompt ของโฮสต์ (รูปแบบคำสั่ง + สถานะฝ่ายผู้เล่น + id กองทัพ/เมือง)
+  - โฮสต์ตอบพร้อมบล็อก ```` ```orders [ {...}, ... ] ``` ```` → `applyOrders(st, geo, text)` รันทีละคำสั่งในนาม `st.player` เสมอ (บังคับ `by` ทับ = ไม่มีโหมดพระเจ้า) จังหวัดใส่เป็น id/ชื่อเมืองได้
+  - คืน `[{ok, reason|days, cost, order}]` ให้โฮสต์เล่าผลต่อ · JSON เสียไม่ทำให้พัง (ได้ `ok:false`)
+- ประวัติ `st.log`: เหตุการณ์สำคัญ (สงคราม, สันติภาพ, ยึด, ทัพแตก, ตั้งหมู่บ้าน, สร้าง, โครงการ, เรือ, เหตุการณ์โลก, ล้มละลาย, ร้าง) + คำสั่งผู้เล่นทุกคำสั่ง `{day, t, ...}` เก็บล่าสุด 500 รายการ
+- ขั้น 6 ต้องทำ: เรียก `sample` ด้วย `HOST_PROMPT` ใหม่ที่รวม `orderGuide()` แทน worldpatch, เก็บ state sim ลง db (เช่น `sim/main` + seed), วาดสีตาม `mapColor`, UI สร้างเซฟใหม่ (`addRealm`), แสดง `st.log`
 
 ## กฎการทำงานที่ต้องจำ (บทเรียนจากบั๊ก)
 - **ห้ามแทรกคอมเมนต์ `//` กลางบรรทัดโค้ดที่เขียนบรรทัดเดียว** — มันกลืนโค้ดที่เหลือ (เกิดบั๊กแบบนี้ 4 ครั้งแล้ว) ใส่คอมเมนต์บรรทัดของตัวเองเท่านั้น
