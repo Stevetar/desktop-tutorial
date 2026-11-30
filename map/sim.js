@@ -70,7 +70,7 @@ export function route(geo, from, to, bySea = false) {
 }
 
 // a leg between neighbouring provinces: by land, else by sea
-const edge = (geo, a, b) => geo.adj[a].find(e => e[0] === b) || geo.sea[a].find(e => e[0] === b);
+export const edge = (geo, a, b) => geo.adj[a].find(e => e[0] === b) || geo.sea[a].find(e => e[0] === b);
 
 // ---------- game state ----------
 const rnd = st => { let t = st.rng = st.rng + 0x6D2B79F5 | 0; t = Math.imul(t ^ t >>> 15, 1 | t); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -188,7 +188,7 @@ export function command(st, geo, c) {
       if (co.manpower < men) return no(`กำลังพลสำรองไม่พอ (มี ${co.manpower})`);
       if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost} มี ${Math.floor(co.treasury)})`);
       co.manpower -= men; co.treasury -= cost;
-      st.queue.push({ kind: 'recruit', by: c.by, prov: c.prov, unit: c.unit, men, due: st.day + RULES.recruitDays }); return { ok: true, days: RULES.recruitDays, cost };
+      st.queue.push({ kind: 'recruit', by: c.by, prov: c.prov, unit: c.unit, men, start: st.day, due: st.day + RULES.recruitDays }); return { ok: true, days: RULES.recruitDays, cost };
     }
     case 'found': { // { by, lon, lat, name? } a new village anywhere on land we own or on unowned land next to ours
       const co = st.countries[c.by], pv = geo.provAt(c.lon, c.lat), p = st.provinces[pv];
@@ -199,7 +199,7 @@ export function command(st, geo, c) {
       if (co.manpower < RULES.settlers) return no(`ต้องใช้ผู้บุกเบิก ${RULES.settlers} คน`);
       if (co.treasury < RULES.foundCost) return no(`เงินไม่พอ (ต้องใช้ ${RULES.foundCost})`);
       co.manpower -= RULES.settlers; co.treasury -= RULES.foundCost;
-      st.queue.push({ kind: 'found', by: c.by, prov: pv, lon: c.lon, lat: c.lat, name: c.name || 'บ้าน' + NAMES[Math.floor(rnd(st) * NAMES.length)], due: st.day + RULES.foundDays });
+      st.queue.push({ kind: 'found', by: c.by, prov: pv, lon: c.lon, lat: c.lat, name: c.name || 'บ้าน' + NAMES[Math.floor(rnd(st) * NAMES.length)], start: st.day, due: st.day + RULES.foundDays });
       return { ok: true, days: RULES.foundDays, cost: RULES.foundCost };
     }
     case 'ships': { // { by, prov, n } transports, built in a port we control
@@ -207,7 +207,7 @@ export function command(st, geo, c) {
       if (!co || !geo.seats[c.prov] || !(n >= 1)) return no('คำสั่งต่อเรือไม่ครบ');
       if (st.provinces[c.prov].controller !== c.by || !geo.seats[c.prov].coast) return no('ต่อเรือได้เฉพาะเมืองท่าที่เราควบคุม');
       const cost = n * RULES.shipCost; if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost})`);
-      co.treasury -= cost; st.queue.push({ kind: 'ships', by: c.by, n, due: st.day + RULES.shipDays }); return { ok: true, days: RULES.shipDays, cost };
+      co.treasury -= cost; st.queue.push({ kind: 'ships', by: c.by, n, start: st.day, due: st.day + RULES.shipDays }); return { ok: true, days: RULES.shipDays, cost };
     }
     case 'project': { // { by, id, name, tech, needs?: [unit or building ids] } research a new unit type
       const co = st.countries[c.by], tech = Math.round(c.tech), needs = c.needs || [];
@@ -219,7 +219,7 @@ export function command(st, geo, c) {
       const has = n => { const u = unitOf(st, n); if (u) return u.by ? u.by === c.by : u.tech <= co.tech.land; return st.settlements.some(s => s.b[n] && st.provinces[s.prov].controller === c.by); };
       const miss = needs.filter(n => !has(n)); if (miss.length) return no(`ยังขาดเงื่อนไข: ${miss.join(', ')}`);
       const cost = RULES.projectCost * (tech - 1), days = RULES.projectDays * (tech - 1); if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost})`);
-      co.treasury -= cost; st.queue.push({ kind: 'project', by: c.by, id: c.id, name: String(c.name).slice(0, 40), tech, due: st.day + days }); return { ok: true, days, cost };
+      co.treasury -= cost; st.queue.push({ kind: 'project', by: c.by, id: c.id, name: String(c.name).slice(0, 40), tech, start: st.day, due: st.day + days }); return { ok: true, days, cost };
     }
     case 'build': { // { by, settlement, building }
       const co = st.countries[c.by], s = st.settlements.find(x => x.id === c.settlement), B = BUILDINGS[c.building];
@@ -228,7 +228,7 @@ export function command(st, geo, c) {
       if ((s.b[c.building] || 0) >= RULES.maxLevel) return no('สร้างถึงระดับสูงสุดแล้ว');
       if (st.queue.some(q => q.kind === 'build' && q.settlement === s.id)) return no('เมืองนี้กำลังก่อสร้างอยู่');
       const cost = B.cost * ((s.b[c.building] || 0) + 1); if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost})`);
-      co.treasury -= cost; st.queue.push({ kind: 'build', by: c.by, settlement: s.id, building: c.building, due: st.day + B.days });
+      co.treasury -= cost; st.queue.push({ kind: 'build', by: c.by, settlement: s.id, building: c.building, start: st.day, due: st.day + B.days });
       return { ok: true, days: B.days, cost };
     }
     default: return no('ไม่รู้จักคำสั่ง');
@@ -302,8 +302,8 @@ function battles(st, geo, ev) {
   }
   for (let i = st.armies.length - 1; i >= 0; i--) {
     const a = st.armies[i]; if (!fought.has(a.id)) continue;
-    if (armyMen(a) > 0 && (a.morale > 0 || fallBack(st, geo, a))) { if (a.morale <= 0) ev.push({ t: 'shattered', army: a.id, prov: a.prov }); continue; }
-    st.armies.splice(i, 1); ev.push({ t: 'destroyed', army: a.id, prov: a.prov });
+    if (armyMen(a) > 0 && (a.morale > 0 || fallBack(st, geo, a))) { if (a.morale <= 0) ev.push({ t: 'shattered', army: a.id, by: a.owner, prov: a.prov }); continue; }
+    st.armies.splice(i, 1); ev.push({ t: 'destroyed', army: a.id, by: a.owner, prov: a.prov });
   }
   return fought;
 }
@@ -392,7 +392,8 @@ export function addRealm(st, geo, { id, name, color = '#8e2b2b', prov, men = 200
   const p = st.provinces[prov]; if (!p) return { ok: false, reason: 'ไม่พบจังหวัด' }; if (p.owner) return { ok: false, reason: 'จังหวัดนี้มีเจ้าของแล้ว' };
   const s = geo.seats[prov]; p.owner = p.controller = id;
   st.countries[id] = { name, color, treasury: 100, manpower: 2000, tech: { land: 2 }, ships: 0, capital: prov };
-  st.settlements.push({ id: st.nextId++, name: name.slice(0, 20), prov, lon: s.lon, lat: s.lat, pop: 1000, b: {}, seat: true });
+  // a free town already standing there becomes our capital; otherwise a new one is founded on the seat
+  if (!st.settlements.some(t => t.prov === prov && t.seat)) st.settlements.push({ id: st.nextId++, name: name.slice(0, 20), prov, lon: s.lon, lat: s.lat, pop: 1000, b: {}, seat: true });
   st.armies.push({ id: st.nextId++, owner: id, prov, units: { levy: men }, morale: 1, path: null, km: 0 });
   return { ok: true };
 }

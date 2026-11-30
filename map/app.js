@@ -1,4 +1,6 @@
-import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, marchPos, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
+import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER as P0, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, marchPos, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
+import { landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, unitOf, kind as simKind, RULES as SR, BUILDINGS as SB } from './sim.js';
+let PLAYER = P0; // the sim mode plays whichever realm the save chose
 
 // ---------- utils ----------
 const $ = id => document.getElementById(id);
@@ -109,6 +111,7 @@ const pol = document.createElement('canvas'); pol.width = WCOLS; pol.height = WR
 let factionLabels = [];
 const siteReach = s => s.reach ?? Math.min(6, .45 + Math.sqrt(s.pop) / 55);
 function buildPolitical() {
+  if (SIM) { showRealm(); return buildSimPolitical(); }
   const g = pol.getContext('2d'), img = g.createImageData(WCOLS, WROWS), d = img.data, n = WCOLS * WROWS, land = WR.land;
   const best = new Float32Array(n).fill(1), own = new Int16Array(n).fill(-1);
   const ss = state.sites.filter(s => s.pop > 0), cols = ss.map(s => rgb(state.factions[s.owner]?.color || '#9a8f7a')), acc = ss.map(() => [0, 0, 0]);
@@ -131,6 +134,98 @@ function buildPolitical() {
   g.putImageData(img, 0, 0);
   const top = {}; ss.forEach((s, k) => { if (acc[k][2] && (!top[s.owner] || s.pop > top[s.owner].s.pop)) top[s.owner] = { s, k }; });
   factionLabels = Object.entries(top).filter(([fid]) => fid !== 'neutral').sort((a, b) => acc[b[1].k][2] - acc[a[1].k][2]).map(([fid, { k }]) => ({ fid, lon: acc[k][0] / acc[k][2], lat: acc[k][1] / acc[k][2], text: (state.factions[fid]?.name || fid).replace(/\s*\(.*\)/, '') }));
+}
+
+// sim: colour by controller, stripes of the owner's colour on occupied land; skipped when no province changed hands
+let polProv = null, polSig = '';
+function buildSimPolitical() {
+  const n = WCOLS * WROWS, land = WR.land;
+  if (!polProv) { polProv = new Int32Array(n).fill(-1); for (let i = 0; i < n; i++) if (land[i]) polProv[i] = geo.provAt(WB.lon0 + (i % WCOLS + .5) * RES_W, WB.lat1 - ((i / WCOLS | 0) + .5) * RES_W); }
+  const sig = sim.provinces.map(p => p.owner + '/' + p.controller).join() + Object.keys(sim.countries).length; if (sig === polSig) return; polSig = sig;
+  const g = pol.getContext('2d'), img = g.createImageData(WCOLS, WROWS), d = img.data, cols = sim.provinces.map((p, i) => { const m = mapColor(sim, i); return [m.fill && rgb(m.fill), m.stripe && rgb(m.stripe)]; }), acc = {};
+  const ctl = i => polProv[i] < 0 ? null : sim.provinces[polProv[i]].controller;
+  for (let i = 0; i < n; i++) {
+    const c = ctl(i); if (!c) continue; const p = polProv[i], x = i % WCOLS, y = i / WCOLS | 0, [fill, stripe] = cols[p];
+    const a = acc[c] ??= [0, 0, 0]; a[0] += WB.lon0 + (x + .5) * RES_W; a[1] += WB.lat1 - (y + .5) * RES_W; a[2]++;
+    const border = [i - 1, i + 1, i - WCOLS, i + WCOLS].some(m => m >= 0 && m < n && land[m] && ctl(m) !== c), [r, gg, b] = stripe && (x + y) % 6 < 2 ? stripe : fill, f = border ? .55 : 1;
+    d.set([r * f, gg * f, b * f, border ? 255 : 205], i * 4);
+  }
+  g.putImageData(img, 0, 0);
+  factionLabels = Object.entries(acc).filter(([, a]) => a[2] > 40).sort((a, b) => b[1][2] - a[1][2]).map(([fid, a]) => ({ fid, lon: a[0] / a[2], lat: a[1] / a[2], text: (sim.countries[fid]?.name || fid).replace(/\s*\(.*\)/, '') }));
+}
+// the sim's state as the shape the renderer already draws (sites, factions, events, tasks, res)
+const simName = i => geo.seats[i]?.name || sim.settlements.find(t => t.prov === i)?.name || 'จังหวัด ' + i, cname = id => sim.countries[id]?.name || id || 'ดินแดนว่าง';
+const atProv = i => { const t = sim.settlements.find(x => x.prov === i); return t ? 's' + t.id : undefined; };
+const LOGTXT = {
+  war: e => [`${cname(e.by)} ประกาศสงครามกับ ${cname(e.target)}`, 'war'], peace: e => [`${cname(e.by)} สงบศึกกับ ${cname(e.target)}${e.annex ? ' และผนวกดินแดนที่ยึดไว้' : ''}`, 'diplo'],
+  occupied: e => [`${cname(e.by)} ยึด${simName(e.prov)}จาก${cname(e.from)}`, 'war', atProv(e.prov)], shattered: e => [`ทัพของ${cname(e.by)}แตกถอยที่${simName(e.prov)}`, 'war', atProv(e.prov)],
+  destroyed: e => [`ทัพของ${cname(e.by)}ถูกทำลายที่${simName(e.prov)}`, 'death', atProv(e.prov)], founded: e => [`${cname(e.by)} ตั้งหมู่บ้านใหม่`, 'build', 's' + e.settlement],
+  built: e => [`${cname(e.by)} สร้าง${SB[e.building]?.name || e.building}เสร็จ`, 'build', 's' + e.settlement], project: e => [`${cname(e.by)} สำเร็จโครงการ: ${unitOf(sim, e.unit)?.name || e.unit}`, 'build'],
+  ships: e => [`${cname(e.by)} ต่อเรือเสร็จ ${e.n} ลำ`, 'build'], event: e => [e.kind === 'harvest' ? `ข้าวดีใน${cname(e.by)} (+${e.gain})` : `โรคระบาดใน${cname(e.by)}`, 'story', e.settlement && 's' + e.settlement],
+  bankrupt: e => [`${cname(e.by)} คลังว่าง`, 'trade'], order: e => [`คำสั่ง ${e.order?.type}: ${e.ok ? 'รับแล้ว' : '✗ ' + e.reason}`, 'story'],
+};
+const mine = e => e.t === 'order' || [e.by, e.target, e.from, e.owner].includes(sim.player);
+function simView() {
+  const factions = {}, co = sim.countries[sim.player];
+  for (const [id, c] of Object.entries(sim.countries)) factions[id] = { name: c.name, color: c.color, army: { tech: c.tech.land } };
+  const sites = sim.settlements.map(t => { const p = sim.provinces[t.prov]; return { id: 's' + t.id, name: t.name, lon: t.lon, lat: t.lat, owner: p.controller || 'neutral', pop: t.pop, kind: simKind(t) === 'city' ? 'city' : 'town', walls: t.b.fort || 0, industry: 0, buildings: Object.keys(t.b).filter(k => k !== 'fort'), status: p.siege ? 'siege' : 'ok' }; });
+  const foes = co ? sim.wars.filter(w => w.includes(sim.player)).map(w => cname(w[0] === sim.player ? w[1] : w[0])) : [];
+  const LBL = { recruit: q => `เกณฑ์ ${unitOf(sim, q.unit)?.name || q.unit} ${q.men} นาย`, found: q => 'ตั้ง' + q.name, build: q => 'สร้าง' + (SB[q.building]?.name || q.building), ships: q => `ต่อเรือ ${q.n} ลำ`, project: q => 'โครงการ' + q.name };
+  const tasks = sim.queue.filter(q => q.by === sim.player && q.start != null).map((q, k) => ({ id: 'q' + k, label: LBL[q.kind](q), kind: 'build', start: q.start, days: q.due - q.start, at: q.settlement ? 's' + q.settlement : q.prov != null ? atProv(q.prov) : undefined }));
+  const events = sim.log.filter(mine).map(e => { const f = LOGTXT[e.t]?.(e); return f && { ep: dateTH(e.day), text: f[0], kind: f[1], ...(f[2] ? { at: f[2] } : {}) }; }).filter(Boolean);
+  return { meta: { episode: 0, pending: '', treaties: [] }, res: co ? { treasury: Math.floor(co.treasury), manpower: co.manpower, ships: co.ships, techLand: co.tech.land, ...(foes.length ? { wars: foes.join(', ') } : {}) } : {},
+    sites, fleets: [], factions, events, explored: [[100, 15, 400]], clock: { day: sim.day }, tasks, mods: [], arrows: [], armies: [] };
+}
+function simStacks() {
+  return sim.armies.map(a => {
+    const s = geo.seats[a.prov], nx = a.path && geo.seats[a.path[0]], leg = nx && edge(geo, a.prov, a.path[0]), f = leg ? Math.min(1, a.km / leg[1]) : 0;
+    const lon = s.lon + (nx ? (nx.lon - s.lon) * f : 0), lat = s.lat + (nx ? (nx.lat - s.lat) * f : 0), men = armyMen(a);
+    const units = Object.entries(a.units).map(([u, c]) => { const t = unitOf(sim, u); return { label: t?.name || u, count: c, tech: t?.tech || 2, power: Math.round(c * 1.3 ** ((t?.tech || 2) - 2)) }; });
+    const tech = Math.max(2, ...units.map(u => u.tech)), km = a.path ? a.path.reduce((n, v, i) => n + edge(geo, i ? a.path[i - 1] : a.prov, v)[1], 0) - a.km : 0;
+    return { id: a.id, owner: a.owner, label: `กองทัพ ${a.id}${a.retreat ? ' (กำลังถอย)' : ''}`, lon, lat, men, tech, stars: tech >= 8 ? 3 : tech >= 5 ? 2 : tech >= 3 ? 1 : 0, morale: Math.round(a.morale * 100),
+      power: units.reduce((n, u) => n + u.power, 0), units, battle: !a.retreat && sim.armies.some(o => o.prov === a.prov && !o.retreat && atWar(sim, a.owner, o.owner)),
+      ...(a.path ? { path: [[lon, lat], ...a.path.map(i => [geo.seats[i].lon, geo.seats[i].lat])], dep: sim.day, days: Math.max(1, km / SR.armySpeed) } : {}) };
+  });
+}
+const commitSim = animate => commit(state, simView(), animate);
+// header: the realm we play, in its colour
+const showRealm = () => { const c = sim.countries[sim.player]; $('realm').textContent = c ? c.name.replace(/\s*\(.*\)/, '') : 'โลกใหม่'; document.querySelector('#bar .flag').style.background = c?.color || ''; };
+function saveSim(remote = true) {
+  simSaved = sim.day; const json = JSON.stringify(sim); try { localStorage.setItem(SKEY, json); } catch {}
+  if (remote && db) db.doc('sim/main').set({ json, day: sim.day, t: Date.now() }).then(() => setSync('ok'), e => setSync(e?.code === 'invalid_argument' ? 'ro' : 'err'));
+}
+// setup: tap free land to found a realm (name = whatever is typed in the chat box), or take the iron captain's realm
+function simSetup() {
+  const b = el('div', null, 'toast panel'), go = el('button', 'เล่นเป็นท่านเรือเหล็ก', 'gold');
+  b.append(el('div', '🌍 โลกใหม่: แตะดินแดนว่าง (สีพื้น ไม่มีสีฝ่าย) เพื่อตั้งอาณาจักรของคุณ พิมพ์ชื่ออาณาจักรในช่องแชทก่อนได้'), go);
+  go.onclick = () => { if (sim.player) return; sim.player = PLAYER = 'fort'; b.remove(); saveSim(); commitSim(false); homeView(); toast(['เริ่มแล้ว: ท่านเรือเหล็ก', 'กด ▶ ให้เวลาเดิน แล้วสั่งการผ่านแชท']); };
+  $('toasts').append(b);
+}
+function setupTap(x, y) {
+  const lon = cam.lon + (x - W / 2) / cam.s, lat = cam.lat - (y - H / 2) / cam.s, p = geo.provAt(lon, lat);
+  if (p < 0) return toast(['ตรงนั้นเป็นทะเล']);
+  const name = $('chatIn').value.trim().slice(0, 40) || 'อาณาจักรของเรา', r = addRealm(sim, geo, { id: 'me', name, color: '#c23b3b', prov: p });
+  if (!r.ok) return toast(['✗ ' + r.reason + ' เลือกดินแดนว่าง']);
+  sim.player = PLAYER = 'me'; $('chatIn').value = ''; $('toasts').replaceChildren(); saveSim(); commitSim(false); focus(geo.seats[p].lon, geo.seats[p].lat, 300);
+  toast([`ก่อตั้ง ${name} แล้ว`, 'กด ▶ ให้เวลาเดิน แล้วสั่งการผ่านแชท']);
+}
+function simBrief() {
+  const recent = state.events.slice(-15).map(e => `- ${e.ep}: ${e.text}`).join('\n') || '(ยังไม่มี)';
+  return `คุณคือโฮสต์ของเกมวางแผนโลกปี 1771 (พ.ศ. 2314) แบบ Europa Universalis ผสม WorldBox ผู้เล่นคือฝ่าย "${cname(sim.player)}" (id ${sim.player})
+โลกเดินเองตามกฎของแผนที่ (เศรษฐกิจ การรบลูกเต๋า ล้อมเมือง AI ทุกฝ่าย) คุณเปลี่ยนโลกเองไม่ได้ ไม่มีโหมดพระเจ้า สิ่งที่ผู้เล่นสั่งให้แปลงเป็นคำสั่งของฝ่ายผู้เล่นในบล็อก \`\`\`orders (JSON array) ระบบจะตรวจและรันให้ อาจถูกปฏิเสธได้ (เงินไม่พอ เทคไม่ถึง ไม่มีทาง ฯลฯ) ผลจะแจ้งในตาถัดไปเป็น [ระบบแผนที่: …]
+ถ้าผู้เล่นขอสิ่งที่ยุคนี้ทำไม่ได้ (เช่นรถถัง) ให้เสนอเป็นโครงการ project ที่ไต่เทคทีละขั้น อย่าเล่าว่าได้มาทันที
+ตอบภาษาไทย 60-150 คำ แบบรายงานของขุนนาง: รับคำสั่งอะไร ใช้เวลา/เงินเท่าไร ความเสี่ยง แล้วต่อท้ายด้วย
+1. \`\`\`orders [ ... ] \`\`\` (ไม่มีคำสั่งใส่ [])
+2. \`\`\`memory ถ้ามีเรื่องที่ต้องจำระยะยาว (ไม่บังคับ)
+3. \`\`\`choices 3 ข้อ ข้อละบรรทัด เป็นคำสั่งที่ผู้เล่นส่งได้ทันที
+
+${orderGuide(sim, geo)}
+
+## เหตุการณ์ล่าสุดของเรา
+${recent}
+
+## ความจำเรื่อง
+${memory || '(ยังไม่มี)'}`;
 }
 
 // ---------- fog of war on the world grid ----------
@@ -171,10 +266,22 @@ let pending = new Set();
 try { const v = JSON.parse(localStorage.getItem(KEY + '.pending') || 'null'); pending = new Set(Array.isArray(v) ? v : patches.map(p => p.ep)); } catch {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(patches)); localStorage.setItem(KEY + '.pending', JSON.stringify([...pending])); } catch {} };
 let state = replay(SEED, patches).state;
+// ---------- world simulation (sim.js) is the default; the old patch story stays reachable from the menu ----------
+const SIM = (localStorage.getItem('ironfort.mode') || 'sim') === 'sim', SKEY = 'ironfort.sim.v1';
+const CHAT = SIM ? 'simchat' : 'chat', MEMDOC = SIM ? 'sim/memory' : 'memory/main';
+let geo = null, sim = null, simSaved = 0;
+if (SIM) {
+  geo = buildGeo(SEED.sites, landRaster(LAND));
+  try { sim = JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch { sim = null; }
+  // a fresh world waits for the player to pick a realm (sim.player null = setup)
+  if (!sim?.provinces) sim = newGame(geo, SEED.factions, { seed: Math.floor(Math.random() * 1e9), player: null });
+  if (sim.player) PLAYER = sim.player;
+  state = simView();
+}
 // ---------- real-time clock: the page owns game time; patches carry it in a `clock` op so replays and other devices agree ----------
 const SPEEDS = [1, 2, 5], DAY_SEC = 1.5; // 1× = one game day per 1.5 s
 let simDay = state.clock?.day ?? 0, speed = 1, running = false, anT = 0, shownDay = -1, clockSaved = 0, reports = [];
-try { simDay = Math.max(simDay, +localStorage.getItem(KEY + '.day') || 0); reports = JSON.parse(localStorage.getItem(KEY + '.reports') || '[]'); } catch {}
+if (!SIM) try { simDay = Math.max(simDay, +localStorage.getItem(KEY + '.day') || 0); reports = JSON.parse(localStorage.getItem(KEY + '.reports') || '[]'); } catch {}
 const stuck = new Set(); // tasks whose completion patch was refused, so the loop doesn't retry every frame
 const anim = { sites: {}, fleets: {} };
 let ghosts = [], pings = [], parts = [], tracers = [], splashes = [], flashes = [];
@@ -296,6 +403,7 @@ const KICON = { war: '⚔', trade: '⚖', build: '⚒', diplo: '✉', story: '�
 const RES_LABEL = { shells127: 'กระสุน 127 มม.', oilPerMonth: 'น้ำมัน/ด.', steelKgPerMonth: 'เหล็กกล้า กก./ด.', ironKgPerMonth: 'เหล็ก กก./ด.', partsPerMonth: 'ชิ้นส่วน/ด.',
   oil: 'น้ำมัน', steelKg: 'เหล็กกล้า กก.', ironKg: 'เหล็ก กก.', parts: 'ชิ้นส่วน',
   riflemen: 'ทหารปืน', sailors: 'ทหารเรือ', sharpshooters: 'แม่นปืน', crew: 'ลูกเรือ', inspectionTeam: 'ทีมตรวจ', antibioticBatch: 'ยาปฏิชีวนะ', rice: 'ข้าว' };
+if (SIM) Object.assign(RES_LABEL, { treasury: 'เงิน', manpower: 'กำลังพลสำรอง', ships: 'เรือ', techLand: 'เทคทหาร', wars: 'สงครามกับ' });
 const RES_ORDER = ['shells127', 'oil', 'steelKg', 'ironKg', 'parts', 'crew', 'rice', 'antibioticBatch', 'riflemen', 'sailors', 'sharpshooters'];
 const RES_WARN = { shells127: v => v < 100, crew: v => v < 120 };
 const BUILD_TH = { shipyard: 'อู่ต่อเรือ', factory: 'โรงงาน', refinery: 'โรงกลั่น', airfield: 'สนามบิน', radar: 'สถานีเรดาร์', hospital: 'โรงพยาบาล', school: 'โรงเรียน',
@@ -343,7 +451,7 @@ function renderClock() { // date, projected stockpiles, task chips: runs once pe
   }));
 }
 function setRunning(on) { running = on && !replaying; $('bPlay').textContent = running ? '⏸' : '▶'; $('bPlay').classList.toggle('paused', !running); if (!running) saveClock(); }
-function saveClock() { clockSaved = now; try { localStorage.setItem(KEY + '.day', String(simDay)); localStorage.setItem(KEY + '.reports', JSON.stringify(reports)); } catch {} if (db) db.doc('clock/main').set({ day: simDay, t: Date.now() }).catch(() => {}); }
+function saveClock() { if (SIM) return sim.player && saveSim(); clockSaved = now; try { localStorage.setItem(KEY + '.day', String(simDay)); localStorage.setItem(KEY + '.reports', JSON.stringify(reports)); } catch {} if (db) db.doc('clock/main').set({ day: simDay, t: Date.now() }).catch(() => {}); }
 $('bPlay').onclick = () => setRunning(!running);
 $('bSpeed').onclick = () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; $('bSpeed').textContent = speed + '×'; };
 function completeTask(t) { // a due task becomes an ordinary patch: its `then` ops, an event, and the task's removal
@@ -359,6 +467,14 @@ function completeTask(t) { // a due task becomes an ordinary patch: its `then` o
   }
 }
 function tickSim(dt) {
+  if (SIM) {
+    if (!sim.player) return setRunning(false);
+    simDay += dt * speed / DAY_SEC; anT += dt * 1000 * speed;
+    let moved = false; for (let k = 0; k < 10 && sim.day < Math.floor(simDay); k++) { step(sim, geo); moved = true; }
+    simDay = Math.min(simDay, sim.day + 1);
+    if (moved) { commitSim(true); if (sim.day - simSaved >= SR.monthDays) saveSim(); }
+    return;
+  }
   simDay += dt * speed / DAY_SEC; anT += dt * 1000 * speed;
   if (Math.floor(simDay) !== shownDay) renderClock();
   const due = (state.tasks || []).filter(t => taskDue(t) <= simDay && !stuck.has(t.id)).sort((a, b) => taskDue(a) - taskDue(b))[0];
@@ -376,7 +492,7 @@ function drawTaskRings() { // progress arc around the site each visible task bel
 }
 function card(ev, isNew) {
   const c = el('div', null, 'card' + (isNew ? ' new' : '')); c.style.setProperty('--k', KCOL[ev.kind] || '#888');
-  c.append(el('small', `${KICON[ev.kind] || '•'} ตอน ${ev.ep}`), document.createTextNode(String(ev.text)));
+  c.append(el('small', `${KICON[ev.kind] || '•'} ${SIM ? ev.ep : 'ตอน ' + ev.ep}`), document.createTextNode(String(ev.text)));
   c.onclick = () => { const s = state.sites.find(x => x.id === ev.at); if (s) { $('logSheet').hidden = true; focus(s.lon, s.lat, 2600); } };
   return c;
 }
@@ -442,6 +558,7 @@ $('info').onclick = () => { $('info').hidden = true; };
 let replaying = false;
 function applyText(text, quiet, stay) { // stay: don't move the camera (routine completions while time runs) // quiet: the chat shows the result in its own message
   if (replaying) return toast(['กำลังเล่นย้อน รอสักครู่']);
+  if (SIM) return toast(['โลกจำลองสั่งการผ่านแชท ไม่ใช้ worldpatch']);
   const { patches: ps, errors } = extractPatches(text), lines = [...errors.map(e => '✗ ' + e)];
   let firstAt = null;
   for (const p of ps) {
@@ -511,6 +628,7 @@ function armyInfo(a) {
   info.hidden = false;
 }
 function tap(x, y) {
+  if (SIM && !sim.player) return setupTap(x, y);
   for (const [kind, list, b] of [...counterHits].reverse()) if (x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]) {
     if (kind === 'army') return armyInfo(list[0]);
     const info = $('info'), MODE = { patrol: 'ลาดตระเวน', transit: 'เดินเรือประจำ', idle: 'จอด', battle: '⚔ กำลังรบ', goto: 'กำลังเดินทาง' };
@@ -952,7 +1070,7 @@ function drawMarch(a, lon, lat) { // dashed route from where the army is now to 
 function drawCounters() {
   counterHits = [];
   if (cam.s < 6) return;
-  stacksCache ??= armyStacks(state);
+  stacksCache ??= SIM ? simStacks() : armyStacks(state);
   const placed = [], place = (x, y, naval) => { // greedy: slide down until it doesn't cover an earlier counter
     const w = (naval ? 36 : 46) + 16, h = naval ? 19 : 25;
     for (let k = 0; k < 6; k++, y += h) if (!placed.some(r => x < r[2] && x + w > r[0] && y - h / 2 < r[3] && y + h / 2 > r[1])) break;
@@ -1013,6 +1131,18 @@ function frame(t) {
 }
 
 commit(null, state, false);
+if (SIM) {
+  if (!sim.player) simSetup();
+  for (const id of ['bPower', 'bPatch', 'bReplay']) $(id).hidden = true;
+  $('bMode').textContent = '📖 กลับไปเรื่องเดิม (ระบบ worldpatch)';
+  let armW = 0;
+  $('bNewWorld').onclick = () => {
+    const b = $('bNewWorld'); if (!armW) { b.textContent = 'แตะอีกครั้งเพื่อเริ่มโลกใหม่'; armW = setTimeout(() => { armW = 0; b.textContent = '🔄 เริ่มโลกใหม่'; }, 3000); return; }
+    clearTimeout(armW); armW = 0; b.textContent = '🔄 เริ่มโลกใหม่'; setRunning(false);
+    sim = newGame(geo, SEED.factions, { seed: Math.floor(Math.random() * 1e9), player: null }); PLAYER = P0; saveSim(); resetTo(simView(), false); $('menu').hidden = true; simSetup(); worldView();
+  };
+} else $('bNewWorld').hidden = true;
+$('bMode').onclick = () => { try { localStorage.setItem('ironfort.mode', SIM ? 'patch' : 'sim'); } catch {} location.reload(); };
 if (RM.matches) homeView(); else setTimeout(homeView, 900); // opening: start near the fort, pull out through the clouds like the reference clip
 requestAnimationFrame(frame);
 // ---------- sync: artifact db shared by every device; localStorage is only the offline cache ----------
@@ -1033,6 +1163,7 @@ async function wipeRemote() {
 }
 const canon = x => JSON.stringify(x, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a < b ? -1 : 1)) : v);
 function onRemote(snap) {
+  if (SIM) return;
   // remote rows were written by any viewer: untrusted data, applyPatch validates every op
   const remote = snap.docs.map(d => d.data()?.patch).filter(p => p && typeof p === 'object' && Number.isFinite(p.ep));
   const have = new Set(remote.map(p => p.ep));
@@ -1053,6 +1184,12 @@ setSync('wait');
 const syncTimer = setTimeout(() => { if ($('sync').dataset.k === 'wait') setSync(db ? 'err' : 'local'); }, 10000);
 (window.claude?.use ? window.claude.use('db') : Promise.resolve(null)).then(d => {
   db = d; if (!db) { clearTimeout(syncTimer); return setSync('local'); }
+  // sim: the shared save wins when it is further along (another device played on); it must pass the invariants to be loaded
+  if (SIM) { clearTimeout(syncTimer); setSync('ok'); db.doc('sim/main').get().then(doc => {
+    const r = doc.data(); if (!r?.json || (sim.player && !(r.day > sim.day))) return;
+    let n; try { n = JSON.parse(r.json); } catch { return; } if (!n?.provinces || invariants(n, geo).length) return;
+    sim = n; PLAYER = sim.player || P0; $('toasts').replaceChildren(); resetTo(simView(), false); if (!sim.player) simSetup(); else toast([`โหลดเซฟจากคลาวด์: ${dateTH(sim.day)}`]);
+  }, () => {}); }
   db.collection('patches').onSnapshot(snap => { if (!snap.metadata.fromCache) clearTimeout(syncTimer); onRemote(snap); },
     e => { clearTimeout(syncTimer); setSync(e?.code === 'revoked' || e?.code === 'not_granted' ? 'local' : 'err'); });
 }, () => setSync('local'));
@@ -1090,7 +1227,7 @@ async function loadArchive(force) {
   $('archInfo').textContent = archive.length ? `(มี ${archive.length} ส่วน · ${fmt(archive.reduce((n, a) => n + a.text.length, 0))} ตัวอักษร)` : '';
   return archive;
 }
-async function allChat() { try { const snap = await db.collection('chat').orderBy('t', 'desc').limit(1000).get(); return snap.docs.map(d => d.data()).sort((a, b) => a.t - b.t); } catch { return chatMsgs; } }
+async function allChat() { try { const snap = await db.collection(CHAT).orderBy('t', 'desc').limit(1000).get(); return snap.docs.map(d => d.data()).sort((a, b) => a.t - b.t); } catch { return chatMsgs; } }
 function snippet(t, terms) { // terms are lower-case; cut ~600 chars around the earliest hit
   const low = t.toLowerCase(); let at = -1; for (const q of terms) { const i = low.indexOf(q); if (i >= 0 && (at < 0 || i < at)) at = i; }
   const a = Math.max(0, at - 250); return (a ? '…' : '') + t.slice(a, a + 600) + (a + 600 < t.length ? '…' : '');
@@ -1210,18 +1347,19 @@ ${String(m.text).slice(-6000)}`, { modelTier: hostTier });
     const choices = (Array.isArray(list) ? list : []).map(c => String(c).trim()).filter(Boolean).slice(0, 5).map(c => c.slice(0, 200));
     if (!choices.length) throw { code: 'empty' };
     m.choices = choices;
-    if (m._id) try { await db.collection('chat').doc(m._id).update({ choices }); } catch {}
+    if (m._id) try { await db.collection(CHAT).doc(m._id).update({ choices }); } catch {}
   } catch (e) { toast(['✗ ขอตัวเลือกไม่สำเร็จ: ' + (CHAT_ERR[e?.code] || 'ลองอีกครั้ง')]); }
   finally { m.asking = false; renderChat(); }
 }
-async function saveMsg(m) { chatMsgs.push(m); renderChat(); m._id = 'm-' + m.t + '-' + Math.random().toString(36).slice(2, 6); const { _id, ...doc } = m; try { await db.collection('chat').doc(_id).set(doc); } catch {} }
+async function saveMsg(m) { chatMsgs.push(m); renderChat(); m._id = 'm-' + m.t + '-' + Math.random().toString(36).slice(2, 6); const { _id, ...doc } = m; try { await db.collection(CHAT).doc(_id).set(doc); } catch {} }
 async function send(given) {
   if (chatCtl) { chatCtl.abort(); return; }
   const text = (typeof given === 'string' ? given : $('chatIn').value).trim(); if (!text) return;
   setRunning(false); // orders are given with the clock stopped; the player presses ▶ to let time run again
   if (replaying) return toast(['กำลังเล่นย้อน รอสักครู่']);
-  let base; try { base = await rules(); } catch (e) { return toast(['✗ ' + e.message]); }
-  const head = hostBrief(base); let budget = 240000 - bytes(head) - bytes(text); const hist = [];
+  let base = ''; if (!SIM) try { base = await rules(); } catch (e) { return toast(['✗ ' + e.message]); }
+  if (SIM && !sim.player) return toast(['เลือกอาณาจักรบนแผนที่ก่อน']);
+  const head = SIM ? simBrief() : hostBrief(base); let budget = 240000 - bytes(head) - bytes(text); const hist = [];
   for (let i = chatMsgs.length - 1; i >= 0 && hist.length < 30; i--) { const m = chatMsgs[i], c = (String(m.text) + (m.note ? `\n[ระบบแผนที่: ${m.note}]` : '')).slice(0, 8000), b = bytes(c); if (b > budget) break; budget -= b; hist.unshift({ role: chatMsgs[i].role, content: c }); }
   if (typeof given !== 'string') { $('chatIn').value = ''; grow(); } openDock(true);
   const turnEp = state.meta.episode + 1; // the episode this turn will create; tags both messages for readEpisode
@@ -1230,10 +1368,14 @@ async function send(given) {
   live = el('div', 'โฮสต์กำลังคิด…', 'msg assistant'); renderChat();
   try {
     const r = await sample([{ role: 'user', content: head }, ...hist, { role: 'user', content: text }],
-      { modelTier: hostTier, cache: false, ...(toolsOn ? { tools: storyTools } : {}), signal: chatCtl.signal, onText: ({ text: t }) => { if (live) fill(live, storyOnly(t) || 'โฮสต์กำลังเขียน…'); renderChat(); } });
+      { modelTier: hostTier, cache: false, ...(toolsOn && !SIM ? { tools: storyTools } : {}), signal: chatCtl.signal, onText: ({ text: t }) => { if (live) fill(live, storyOnly(t) || 'โฮสต์กำลังเขียน…'); renderChat(); } });
     $('chatModel').textContent = hostTier === 'inherit' ? '· โมเดลเดียวกับในแอป Claude' : `· ${r.modelTierApplied}`;
     const notes = [], pm = r.text.match(PATCH_RE), mm = r.text.match(MEM_RE);
-    if (pm) {
+    if (SIM) {
+      const res = applyOrders(sim, geo, r.text), ok = res.filter(x => x.ok).length;
+      if (res.length) { notes.push(`🗺 คำสั่ง ${ok}/${res.length} ผ่าน` + res.filter(x => !x.ok).map(x => ` · ✗ ${x.order?.type || ''} ${x.reason}`).join('')); commitSim(true); saveSim(); }
+      else notes.push('ไม่มีคำสั่งใหม่');
+    } else if (pm) {
       try { let p; try { p = JSON.parse(pm[1]); } catch { p = JSON.parse(pm[1].replace(/^\s*\/\/.*$/gm, '').replace(/,(\s*[}\]])/g, '$1')); } if (!p || !Array.isArray(p.ops)) throw 0; p.ep = state.meta.episode + 1;
         const lines = applyText('```worldpatch\n' + JSON.stringify(p) + '\n```', true) || [], warns = lines.filter(l => l.startsWith('⚠')).length;
         notes.push(`🗺 อัปเดตแผนที่ ตอน ${p.ep}` + (warns ? ` · ${lines.filter(l => l.startsWith('⚠')).map(l => l.slice(2)).join(' / ')}` : '')); }
@@ -1241,7 +1383,7 @@ async function send(given) {
     } else notes.push('ตอนนี้ไม่มีการเปลี่ยนแผนที่');
     if (mm && mm[2].trim()) {
       const add = mm[2].trim(), next = (mm[1] ? add : (memory ? memory + '\n\n' : '') + `[ตอน ${state.meta.episode}] ` + add).slice(0, 40000);
-      try { await db.doc('memory/main').set({ text: next, t: Date.now() }); memory = next; notes.push(mm[1] ? '🧠 เรียบเรียงความจำเรื่องใหม่' : '🧠 จดเพิ่มในความจำเรื่อง'); } catch { notes.push('⚠ จดความจำเรื่องไม่สำเร็จ'); }
+      try { await db.doc(MEMDOC).set({ text: next, t: Date.now() }); memory = next; notes.push(mm[1] ? '🧠 เรียบเรียงความจำเรื่องใหม่' : '🧠 จดเพิ่มในความจำเรื่อง'); } catch { notes.push('⚠ จดความจำเรื่องไม่สำเร็จ'); }
     }
     const cm = r.text.match(CHOICE_RE), choices = cm ? cm[1].split('\n').map(l => l.replace(/^\s*(?:\d+[.)]|[-*•])\s*/, '').trim()).filter(Boolean).slice(0, 5).map(c => c.slice(0, 200)) : [];
     if (r.truncated) notes.push('⚠ คำตอบถูกตัดเพราะยาวเกิน');
@@ -1262,7 +1404,7 @@ $('chatIn').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaK
 async function saveMem() {
   const v = $('memText').value.trim(); if (v === memory) return true;
   if (!db) { $('memInfo').textContent = '✗ เซฟไม่ได้: ไม่ได้เชื่อมคลาวด์'; return false; }
-  try { await db.doc('memory/main').set({ text: v, t: Date.now() }); memory = v; $('memInfo').textContent = `✓ บันทึกแล้ว ${fmt(v.length)} ตัวอักษร`; return true; }
+  try { await db.doc(MEMDOC).set({ text: v, t: Date.now() }); memory = v; $('memInfo').textContent = `✓ บันทึกแล้ว ${fmt(v.length)} ตัวอักษร`; return true; }
   catch (e) { $('memInfo').textContent = '✗ บันทึกไม่สำเร็จ' + (e?.code === 'invalid_argument' ? ' (สิทธิ์ดูอย่างเดียว หรือยาวเกิน)' : ' ลองอีกครั้ง'); return false; }
 }
 function closeMem() { if ($('memBox').hidden) return; saveMem(); $('memBox').hidden = true; $('dock').classList.remove('mem'); }
@@ -1273,14 +1415,14 @@ function chatOff(why) { $('chatIn').disabled = true; $('bSend').disabled = true;
 Promise.all([window.claude?.use?.('sample'), window.claude?.use?.('db')]).then(([sm, d]) => {
   if (d) {
     setTimeout(() => loadArchive(), 0);
-    d.collection('chat').orderBy('t', 'desc').limit(80).onSnapshot(snap => { chatMsgs = [...snap.docs.map(x => ({ ...x.data(), _id: x.id })), ...chatMsgs.filter(m => m.local)].sort((a, b) => a.t - b.t); renderChat(); }, () => {});
-    d.doc('clock/main').onSnapshot(doc => { const dd = +doc.data()?.day; if (!running && dd > simDay) { simDay = dd; renderClock(); } }, () => {});
-    d.doc('memory/main').onSnapshot(doc => { if ($('memBox').hidden) memory = doc.data()?.text || ''; }, () => {});
+    d.collection(CHAT).orderBy('t', 'desc').limit(80).onSnapshot(snap => { chatMsgs = [...snap.docs.map(x => ({ ...x.data(), _id: x.id })), ...chatMsgs.filter(m => m.local)].sort((a, b) => a.t - b.t); renderChat(); }, () => {});
+    if (!SIM) d.doc('clock/main').onSnapshot(doc => { const dd = +doc.data()?.day; if (!running && dd > simDay) { simDay = dd; renderClock(); } }, () => {});
+    d.doc(MEMDOC).onSnapshot(doc => { if ($('memBox').hidden) memory = doc.data()?.text || ''; }, () => {});
   }
-  if (!sm || !d) return chatOff('คุยกับโฮสต์ไม่ได้ที่นี่ ใช้ 📜 วาง patch แทน');
+  if (!sm || !d) return chatOff(SIM ? 'คุยกับโฮสต์ได้เฉพาะในหน้า artifact บน claude.ai' : 'คุยกับโฮสต์ไม่ได้ที่นี่ ใช้ 📜 วาง patch แทน');
   sample = sm; renderChat();
   sm.limits?.().then(l => { if (l?.modelTiers?.includes('inherit')) hostTier = 'inherit'; toolsOn = !!l?.tools; }, () => {});
-}, () => chatOff('คุยกับโฮสต์ไม่ได้ที่นี่ ใช้ 📜 วาง patch แทน'));
+}, () => chatOff(SIM ? 'คุยกับโฮสต์ได้เฉพาะในหน้า artifact บน claude.ai' : 'คุยกับโฮสต์ไม่ได้ที่นี่ ใช้ 📜 วาง patch แทน'));
 renderChat();
 
-window.__map = { applyText, cam, get simDay() { return simDay; }, set simDay(v) { simDay = v; }, get state() { return state; } }; // console/test hook
+window.__map = { applyText, cam, get simDay() { return simDay; }, set simDay(v) { simDay = v; }, get state() { return state; }, get sim() { return sim; } }; // console/test hook

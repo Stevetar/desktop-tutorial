@@ -26,7 +26,7 @@
 ## เผยแพร่เป็น Artifact (เปิดจากมือถือ/iPad)
 
 ลิงก์: https://claude.ai/artifact/QRy6S6skXyAQF6dDc3GuyU
-หน้า artifact คือ index.html ที่ตัดโครงเอกสารออก (ตัวเผยแพร่ใส่โครงให้เอง) แล้วส่ง app.js, world.js, land.js, thumb.png (รูปการ์ดแกลเลอรี) ไปด้วย และประกาศ capability `{db:{}, sample:{}}` (ส่ง HOST_PROMPT.md ไปด้วย):
+หน้า artifact คือ index.html ที่ตัดโครงเอกสารออก (ตัวเผยแพร่ใส่โครงให้เอง) แล้วส่ง app.js, world.js, sim.js, land.js, thumb.png (รูปการ์ดแกลเลอรี) ไปด้วย และประกาศ capability `{db:{}, sample:{}}` (ส่ง HOST_PROMPT.md ไปด้วย):
 
     sed -E '/^<!doctype html>|^<\/?html|^<\/?head>|^<\/?body>|<meta charset|<meta name="viewport"/d' index.html > ironfort.html
 
@@ -39,5 +39,5 @@
 - ขั้น 3 เสร็จ: สงคราม (`declare`/`peace`), รบรายวันลูกเต๋าแบบ EU (เทคต่อยูนิต, ป้อม, ขวัญ, แตกถอย), `retreat`, ทัพเสริมเข้าร่วมเอง, ล้อมเมือง → ยึดครอง (controller ≠ owner), `mapColor`
 - ขั้น 4 เสร็จ: AI ทุกฝ่าย (ประกาศสงคราม/สงบศึก/ผนวก/เกณฑ์/เดินทัพ), `peace {annex}`, เรือขนส่ง (`ships`) + เดินทัพ/ตั้งหมู่บ้านข้ามทะเล, เหตุการณ์โลก (ข้าวดี/โรคระบาด)
 - ขั้น 5 เสร็จ: โครงการกำหนดเอง (`project` → ยูนิตใหม่ ไต่เทคทีละขั้น), เซฟใหม่สร้างฝ่ายเอง (`addRealm`), แชท→คำสั่ง (`orderGuide` + `applyOrders` บล็อก ```` ```orders ````), ประวัติ `st.log`
-- ต่อไป: 6 ต่อเข้าหน้าแผนที่แทนระบบ patch
+- ขั้น 6 เสร็จ: หน้าแผนที่เปิดเป็นโลกจำลองใหม่ (ไฟล์ `sim.js` ต้องส่งไปกับ artifact ด้วย) ระบบ patch เดิมเข้าได้จากเมนู "📖 กลับไปเรื่องเดิม" รายละเอียดใน HANDOFF.md
 - ข้อตกลงกับผู้เล่น: ฝ่ายผู้เล่นมีระบบอัตโนมัติ (แบบ WorldBox), ไม่มีโหมดพระเจ้า, เริ่มเซฟใหม่แบบสร้างเอง
