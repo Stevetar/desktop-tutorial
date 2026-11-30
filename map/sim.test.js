@@ -123,11 +123,37 @@ assert.equal(st.armies.filter(a => a.owner === 'fort').reduce((n, a) => n + army
     assert.ok(command(g, geo, { type: 'peace', by: 'ava', target: 'fort' }).ok); assert.equal(g.provinces[A].controller, 'ava', 'white peace returns land');
     assert.equal(command(g, geo, { type: 'peace', by: 'ava', target: 'fort' }).ok, false); assert.deepEqual(invariants(g, geo), []);
   }
+
+  // annex: keep what we hold, only while the enemy holds none of ours
+  { const g = field(7), A = P('ava'); army(g, 'fort', A, { levy: 30000 });
+    assert.equal(command(g, geo, { type: 'peace', by: 'fort', target: 'ava', annex: true }).ok, false, 'nothing occupied yet');
+    for (let d = 0; d < 200 && g.provinces[A].controller !== 'fort'; d++) step(g, geo);
+    const r = command(g, geo, { type: 'peace', by: 'fort', target: 'ava', annex: true }); assert.ok(r.ok, r.reason);
+    assert.ok(g.provinces[A].owner === 'fort' && g.provinces[A].controller === 'fort' && !atWar(g, 'fort', 'ava'), 'Ava annexed'); assert.deepEqual(invariants(g, geo), []);
+  }
+}
+
+// sea: no land route = ships; transports are built in ports; villages across a strait need ships
+{
+  assert.ok(route(geo, P('fort'), P('edo'), true), 'Japan by sea');
+  const g = newGame(geo, SEED.factions); Object.values(g.countries).forEach(c => c.auto = false); const fo = g.countries.fort; fo.treasury = 1e4; fo.manpower = 1e4;
+  const a = g.armies.find(x => x.owner === 'fort'); a.units = { levy: 1000 }; fo.ships = 9;
+  assert.match(command(g, geo, { type: 'move', army: a.id, to: P('edo'), by: 'fort' }).reason, /เรือ 10 ลำ/);
+  const inland = g.provinces.findIndex((p, i) => p.controller === 'fort' && !geo.seats[i].coast), port = g.provinces.findIndex((p, i) => p.controller === 'fort' && geo.seats[i].coast);
+  if (inland >= 0) assert.equal(command(g, geo, { type: 'ships', by: 'fort', prov: inland, n: 1 }).ok, false, 'no shipyard inland');
+  assert.ok(command(g, geo, { type: 'ships', by: 'fort', prov: port, n: 1 }).ok); for (let d = 0; d <= RULES.shipDays; d++) step(g, geo); assert.equal(fo.ships, 10);
+  const mv = command(g, geo, { type: 'move', army: a.id, to: P('edo'), by: 'fort' }); assert.ok(mv.ok, mv.reason);
+  for (let d = 0; d < mv.days + 2 && a.prov !== P('edo'); d++) step(g, geo); assert.equal(a.prov, P('edo'), `sailed to Edo in ~${mv.days} days`);
+  // some realm with wild land just over the water (not reachable by land)
+  const [who, j] = Object.keys(g.countries).flatMap(id => g.provinces.flatMap((p, i) => p.owner === id ? geo.sea[i].map(([k]) => [id, k]) : [])).find(([id, k]) => !g.provinces[k].owner && geo.seats[k].filler && !geo.adj[k].some(([m]) => g.provinces[m].owner === id));
+  const co = g.countries[who], spot = geo.seats[j], found = () => command(g, geo, { type: 'found', by: who, lon: spot.lon, lat: spot.lat }); co.treasury = co.manpower = 1e4;
+  co.ships = 0; assert.equal(found().ok, false, 'overseas needs ships'); co.ships = 1; const r = found(); assert.ok(r.ok, `${who}: ${r.reason}`);
+  assert.deepEqual(invariants(g, geo), []);
 }
 
 // soak: 10 years, every country gets random (valid or invalid) orders; the world must never break
 function soak(seed) {
-  const s = newGame(geo, SEED.factions, { seed }); let r = seed, rej = 0; const seen = { battle: 0, occupied: 0, shattered: 0, destroyed: 0 };
+  const s = newGame(geo, SEED.factions, { seed }); let r = seed, rej = 0; const seen = { battle: 0, occupied: 0, shattered: 0, destroyed: 0, war: 0, peace: 0, annex: 0, event: 0 };
   const rand = n => { r = Math.imul(r ^ r >>> 15, 2246822519) + 1 | 0; return Math.abs(r) % n; }, ids = Object.keys(s.countries);
   for (let d = 0; d < 3650; d++) {
     // wars break out and end at random; armies at war head for enemy land half the time
@@ -138,7 +164,7 @@ function soak(seed) {
       if (!command(s, geo, c).ok) rej++;
     }
     if (d % 7 === 0) { const t = s.settlements[rand(s.settlements.length)], o = s.provinces[t.prov].owner; if (o && !command(s, geo, { type: 'build', by: o, settlement: t.id, building: ['farm', 'market', 'barracks', 'fort'][rand(4)] }).ok) rej++; }
-    for (const e of step(s, geo)) if (e.t in seen) seen[e.t]++;
+    for (const e of step(s, geo)) { if (e.t in seen) seen[e.t]++; if (e.annex) seen.annex++; }
     if (d % 365 === 0) assert.deepEqual(invariants(s, geo), [], `invariants at day ${d}`);
   }
   assert.deepEqual(invariants(s, geo), []); return { s, rej, seen };
@@ -151,5 +177,7 @@ assert.ok(founded > 20 && ownedNow > ownedStart, 'the world settles itself');
 console.log(`settle: ${founded} new villages, owned provinces ${ownedStart} → ${ownedNow}, biggest new ${Math.max(...a.s.settlements.filter(x => !x.seat).map(x => x.pop))}`);
 console.log(`soak: 3 × 10 years in ${Date.now() - t1} ms, ${a.s.armies.length} armies, ${a.rej} orders rejected cleanly, day ${a.s.day}`);
 assert.ok(a.seen.battle > 50 && a.seen.occupied > 5 && a.seen.shattered > 0, 'wars actually get fought');
+assert.ok(a.seen.war > 3 && a.seen.peace > 3 && a.seen.annex > 0 && a.seen.event > 5, 'AI declares, makes peace, annexes; events happen');
+console.log(`ai: ${a.seen.war} wars declared, ${a.seen.peace} peace deals (${a.seen.annex} annexing), ${a.seen.event} world events`);
 console.log(`war soak: ${a.s.wars.length} wars open, battle-days ${a.seen.battle}, occupied ${a.seen.occupied}, broken ${a.seen.shattered}, destroyed ${a.seen.destroyed}, held by an enemy now ${a.s.provinces.filter(p => p.controller !== p.owner).length}`);
 console.log('ok');

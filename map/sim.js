@@ -1,4 +1,4 @@
-// Simulation core (rewrite, phase 1-3): deterministic world rules with no DOM and no LLM.
+// Simulation core (rewrite, phase 1-4): deterministic world rules with no DOM and no LLM.
 // geo = static geography (provinces + adjacency), state = everything that changes. step() advances one day.
 // The only ways to change state are step() and command(); both are checked by invariants() in the tests.
 
@@ -47,23 +47,30 @@ export function buildGeo(sites, R, { filler = 5 } = {}) { // R = landRaster(...)
   // clustered towns can share one cell: link same-landmass seats that are very close
   for (let i = 0; i < seats.length; i++) for (let j = i + 1; j < seats.length; j++) if (seats[i].comp === seats[j].comp && seats[i].comp >= 0 && dist(seats[i], seats[j]) < 60) { adjSet[i].add(j); adjSet[j].add(i); }
   const adj = adjSet.map((s, i) => [...s].sort((x, y) => x - y).map(j => [j, Math.max(20, dist(seats[i], seats[j]))]));
+  // ports: provinces touching the sea; sea lanes join ports up to seaKm apart (straight line, km scaled to marching days)
+  for (let i = 0; i < N; i++) { if (cell[i] < 0) continue; const c = i % cols; for (const k of [c > 0 ? i - 1 : -1, c < cols - 1 ? i + 1 : -1, i - cols, i + cols]) if (k >= 0 && k < N && !land[k]) seats[cell[i]].coast = true; }
+  const ports = seats.flatMap((s, i) => s.coast ? [i] : []), sea = seats.map(() => []);
+  for (const i of ports) for (const j of ports) { const km = dist(seats[i], seats[j]); if (i !== j && km < RULES.seaKm) sea[i].push([j, Math.max(20, km * RULES.armySpeed / RULES.shipSpeed)]); }
   const provAt = (lon, lat) => { const i = cellOf(lon, lat); return i < 0 ? -1 : cell[i]; }; // province under a point, -1 at sea
-  return { seats, adj, cell, provAt, index: Object.fromEntries(seats.map((s, i) => [s.id, i])) };
+  return { seats, adj, sea, cell, provAt, index: Object.fromEntries(seats.map((s, i) => [s.id, i])) };
 }
 
 // shortest land route between provinces (Dijkstra over adjacency, km); null when not connected by land
 // to = a province index, or a predicate (i => bool) for "the nearest province that…"
-export function route(geo, from, to) {
+export function route(geo, from, to, bySea = false) {
   const goal = typeof to === 'function' ? to : u => u === to;
   if (goal(from)) return [from];
   const n = geo.seats.length, d = new Float64Array(n).fill(Infinity), prev = new Int32Array(n).fill(-1), done = new Uint8Array(n); d[from] = 0;
   for (;;) {
     let u = -1, best = Infinity; for (let i = 0; i < n; i++) if (!done[i] && d[i] < best) { best = d[i]; u = i; } // ponytail: O(n²) scan, a heap if provinces grow past a few thousand
     if (u < 0) return null; if (goal(u)) { to = u; break; } done[u] = 1;
-    for (const [v, km] of geo.adj[u]) if (d[u] + km < d[v]) { d[v] = d[u] + km; prev[v] = u; }
+    for (const [v, km] of bySea ? geo.adj[u].concat(geo.sea[u]) : geo.adj[u]) if (d[u] + km < d[v]) { d[v] = d[u] + km; prev[v] = u; }
   }
   const path = []; for (let u = to; u >= 0; u = prev[u]) path.unshift(u); return path;
 }
+
+// a leg between neighbouring provinces: by land, else by sea
+const edge = (geo, a, b) => geo.adj[a].find(e => e[0] === b) || geo.sea[a].find(e => e[0] === b);
 
 // ---------- game state ----------
 const rnd = st => { let t = st.rng = st.rng + 0x6D2B79F5 | 0; t = Math.imul(t ^ t >>> 15, 1 | t); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -73,7 +80,11 @@ export const UNIT_TYPES = { // tech = weapon level (1-10); cost in treasury per 
 export const RULES = { armySpeed: 20, monthDays: 30, taxPerPop: .002, manpowerPerPop: .0005, manpowerCapPerPop: .05, popGrowth: .001, upkeepPer1000: 1, recruitDays: 30,
   rural: 2000, settlers: 200, foundCost: 20, foundDays: 60, spacingKm: 15, villageCap: 3000, maxLevel: 3, townGrowth: .02, settleChance: .06,
   // combat (EU-style): daily casualties = strength × killRate × luck (die 0-9 → ×0.7…1.3) ÷ fort; morale falls with losses, 0 = army breaks and retreats
-  killRate: .03, moraleHit: 3, moraleDaily: .02, moraleRegen: .05, fortDefense: .25, occupyDays: 5, siegeDaysPerFort: 30 };
+  killRate: .03, moraleHit: 3, moraleDaily: .02, moraleRegen: .05, fortDefense: .25, occupyDays: 5, siegeDaysPerFort: 30,
+  // sea: a ship carries shipMen; sailing is shipSpeed km/day between ports up to seaKm apart
+  shipMen: 100, shipCost: 2, shipDays: 60, shipSpeed: 80, seaKm: 600,
+  // AI (monthly): war chance when at peace, peace after warMinDays, recruit when it can afford it; world events per realm per month
+  warChance: .03, warMinDays: 180, aiRecruit: 3000, harvest: .02, plague: .01 };
 // buildings live in a settlement; level 1-3; effects are per level
 export const BUILDINGS = {
   farm: { name: 'ไร่นา', cost: 15, days: 60, cap: 5000, growth: 1 },
@@ -93,7 +104,7 @@ export function newGame(geo, factions, { seed = 1771, player = 'fort' } = {}) {
   for (const [id, f] of Object.entries(factions)) {
     if (!st.provinces.some(p => p.owner === id)) continue;
     const pop = tot[id]?.pop || 0, land = f.army?.land || Math.round(pop * .03);
-    st.countries[id] = { name: f.name, color: f.color, treasury: Math.round(pop * RULES.taxPerPop * 12), manpower: Math.round(pop * RULES.manpowerCapPerPop * .5), tech: { land: f.army?.tech || 2 }, capital: geo.index[id] ?? st.provinces.findIndex(p => p.owner === id) };
+    st.countries[id] = { name: f.name, color: f.color, treasury: Math.round(pop * RULES.taxPerPop * 12), manpower: Math.round(pop * RULES.manpowerCapPerPop * .5), tech: { land: f.army?.tech || 2 }, ships: f.army?.naval || 0, capital: geo.index[id] ?? st.provinces.findIndex(p => p.owner === id) };
     if (land > 0) st.armies.push({ id: st.nextId++, owner: id, prov: st.countries[id].capital, units: { [st.countries[id].tech.land >= 3 ? 'musket' : 'levy']: land }, morale: 1, path: null, km: 0 });
   }
   return st;
@@ -107,7 +118,7 @@ const engaged = (st, a) => !a.retreat && st.armies.some(o => o.prov === a.prov &
 export const strength = side => side.reduce((n, a) => n + Object.entries(a.units).reduce((m, [u, v]) => m + v * 1.3 ** (UNIT_TYPES[u].tech - 2), 0), 0);
 // map colour: fill by controller, stripe by owner when occupied
 export const mapColor = (st, i) => { const p = st.provinces[i], c = st.countries[p.controller]?.color ?? null, o = st.countries[p.owner]?.color ?? null; return { fill: c, stripe: o !== c ? o : null }; };
-const pathDays = (geo, from, path) => Math.ceil(path.reduce((s, v, i) => s + geo.adj[i ? path[i - 1] : from].find(e => e[0] === v)[1], 0) / RULES.armySpeed);
+const pathDays = (geo, from, path) => Math.ceil(path.reduce((s, v, i) => s + edge(geo, i ? path[i - 1] : from, v)[1], 0) / RULES.armySpeed);
 // retreat to the nearest province we control with no enemy army in it; false = nowhere to go
 function fallBack(st, geo, a) {
   const safe = i => i !== a.prov && st.provinces[i].controller === a.owner && !st.armies.some(o => o.prov === i && atWar(st, a.owner, o.owner));
@@ -133,7 +144,9 @@ export function command(st, geo, c) {
       if (a.retreat) return no('กองทัพกำลังถอย');
       if (engaged(st, a)) return no('กำลังรบอยู่ ต้องสั่งถอย (retreat)');
       if (!(c.to >= 0 && c.to < geo.seats.length)) return no('ไม่พบจังหวัดปลายทาง');
-      const p = route(geo, a.prov, c.to); if (!p) return no('ไม่มีเส้นทางบกไปถึง (ต้องใช้เรือ)');
+      let p = route(geo, a.prov, c.to);
+      // no land route: sail, if the realm has ships enough for the whole army (ponytail: no fleets or naval battles yet, ships are just capacity)
+      if (!p) { const need = Math.ceil(armyMen(a) / RULES.shipMen); if (st.countries[a.owner].ships < need) return no(`ไม่มีเส้นทางบก ต้องใช้เรือ ${need} ลำ`); p = route(geo, a.prov, c.to, true); if (!p) return no('ไปไม่ถึงทั้งทางบกและทางทะเล'); }
       a.path = p.length > 1 ? p.slice(1) : null; a.km = 0; return { ok: true, days: pathDays(geo, a.prov, p.slice(1)) };
     }
     case 'retreat': { // { army, by } leave a battle toward the nearest safe province of ours; can't be caught on the way
@@ -145,13 +158,16 @@ export function command(st, geo, c) {
     case 'declare': { // { by, target }
       if (!st.countries[c.by] || !st.countries[c.target] || c.by === c.target) return no('ไม่พบฝ่ายคู่สงคราม');
       if (atWar(st, c.by, c.target)) return no('อยู่ในสงครามกันอยู่แล้ว');
-      (st.wars ??= []).push([c.by, c.target]); return { ok: true };
+      (st.wars ??= []).push([c.by, c.target, st.day]); return { ok: true };
     }
-    case 'peace': { // { by, target } ponytail: white peace (occupied land goes back to its owner); peace terms come with diplomacy in phase 4
+    case 'peace': { // { by, target, annex? } white peace hands occupied land back; annex keeps the target's land we hold, only while it holds none of ours
       const i = (st.wars || []).findIndex(w => w.includes(c.by) && w.includes(c.target));
       if (c.by === c.target || i < 0) return no('ไม่ได้อยู่ในสงครามกัน');
+      if (c.annex && !st.provinces.some(p => p.owner === c.target && p.controller === c.by)) return no('ไม่ได้ยึดดินแดนของอีกฝ่ายไว้');
+      if (c.annex && st.provinces.some(p => p.owner === c.by && p.controller === c.target)) return no('อีกฝ่ายยังยึดดินแดนเราอยู่ ผนวกไม่ได้');
       st.wars.splice(i, 1); const pair = [c.by, c.target];
       for (const p of st.provinces) {
+        if (c.annex && p.owner === c.target && p.controller === c.by) p.owner = c.by;
         if (pair.includes(p.owner) && pair.includes(p.controller)) p.controller = p.owner;
         if (p.siege && !atWar(st, p.siege.by, p.controller)) delete p.siege;
       }
@@ -173,13 +189,20 @@ export function command(st, geo, c) {
       const co = st.countries[c.by], pv = geo.provAt(c.lon, c.lat), p = st.provinces[pv];
       if (!co) return no('ไม่พบฝ่าย'); if (!p) return no('ตั้งหมู่บ้านในทะเลไม่ได้');
       if (p.owner && p.owner !== c.by) return no('จังหวัดนี้เป็นของฝ่ายอื่น');
-      if (!p.owner && !geo.adj[pv].some(([j]) => st.provinces[j].owner === c.by)) return no('ต้องติดกับดินแดนของเรา (ข้ามทะเลต้องใช้เรือ)');
+      if (!p.owner && !geo.adj[pv].some(([j]) => st.provinces[j].owner === c.by) && !(co.ships > 0 && geo.sea[pv].some(([j]) => st.provinces[j].owner === c.by))) return no('ต้องติดกับดินแดนของเรา หรือมีเรือและเมืองท่าของเราอยู่ใกล้');
       if (tooClose(st, c.lon, c.lat)) return no(`ใกล้หมู่บ้านอื่นเกิน ${RULES.spacingKm} กม.`);
       if (co.manpower < RULES.settlers) return no(`ต้องใช้ผู้บุกเบิก ${RULES.settlers} คน`);
       if (co.treasury < RULES.foundCost) return no(`เงินไม่พอ (ต้องใช้ ${RULES.foundCost})`);
       co.manpower -= RULES.settlers; co.treasury -= RULES.foundCost;
       st.queue.push({ kind: 'found', by: c.by, prov: pv, lon: c.lon, lat: c.lat, name: c.name || 'บ้าน' + NAMES[Math.floor(rnd(st) * NAMES.length)], due: st.day + RULES.foundDays });
       return { ok: true, days: RULES.foundDays, cost: RULES.foundCost };
+    }
+    case 'ships': { // { by, prov, n } transports, built in a port we control
+      const co = st.countries[c.by], n = Math.round(c.n);
+      if (!co || !geo.seats[c.prov] || !(n >= 1)) return no('คำสั่งต่อเรือไม่ครบ');
+      if (st.provinces[c.prov].controller !== c.by || !geo.seats[c.prov].coast) return no('ต่อเรือได้เฉพาะเมืองท่าที่เราควบคุม');
+      const cost = n * RULES.shipCost; if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost})`);
+      co.treasury -= cost; st.queue.push({ kind: 'ships', by: c.by, n, due: st.day + RULES.shipDays }); return { ok: true, days: RULES.shipDays, cost };
     }
     case 'build': { // { by, settlement, building }
       const co = st.countries[c.by], s = st.settlements.find(x => x.id === c.settlement), B = BUILDINGS[c.building];
@@ -202,7 +225,7 @@ export function step(st, geo) {
     if (!a.path) continue;
     a.km += RULES.armySpeed;
     for (;;) {
-      const leg = geo.adj[a.prov].find(e => e[0] === a.path[0]); if (!leg || a.km < leg[1]) break; a.km -= leg[1]; a.prov = a.path.shift();
+      const leg = edge(geo, a.prov, a.path[0]); if (!leg || a.km < leg[1]) break; a.km -= leg[1]; a.prov = a.path.shift();
       if (!a.path.length) { a.path = null; a.km = 0; delete a.retreat; ev.push({ t: 'arrive', army: a.id, prov: a.prov }); break; }
       // marching into enemies stops the march (a retreating army slips through)
       if (!a.retreat && engaged(st, a)) { a.path = null; a.km = 0; ev.push({ t: 'engage', army: a.id, prov: a.prov }); break; }
@@ -217,6 +240,7 @@ export function step(st, geo) {
       if (!p.owner) { p.owner = p.controller = q.by; ev.push({ t: 'claimed', by: q.by, prov: q.prov }); }
       const s = { id: st.nextId++, name: q.name, prov: q.prov, lon: q.lon, lat: q.lat, pop: RULES.settlers, b: {} }; st.settlements.push(s); ev.push({ t: 'founded', by: q.by, settlement: s.id });
     }
+    if (q.kind === 'ships') { st.countries[q.by].ships += q.n; ev.push({ t: 'ships', by: q.by, n: q.n }); }
     if (q.kind === 'build') { const s = st.settlements.find(x => x.id === q.settlement); if (s && st.provinces[s.prov].controller === q.by) { s.b[q.building] = (s.b[q.building] || 0) + 1; if (q.building === 'fort') st.provinces[s.prov].fort++; ev.push({ t: 'built', by: q.by, settlement: s.id, building: q.building }); } }
   }
   const fought = battles(st, geo, ev); sieges(st, ev, fought);
@@ -236,7 +260,7 @@ export function step(st, geo) {
       if (co.treasury < 0) { co.treasury = 0; ev.push({ t: 'bankrupt', by: id }); } // ponytail: unpaid armies just zero the treasury for now; desertion comes with combat
     }
   }
-  if (st.day % RULES.monthDays === 0) colonize(st, geo);
+  if (st.day % RULES.monthDays === 0) { colonize(st, geo); ai(st, geo, ev); events(st, ev); }
   return ev;
 }
 
@@ -291,11 +315,51 @@ function colonize(st, geo) {
   for (const [id, co] of Object.entries(st.countries)) {
     if (co.auto === false || co.treasury < RULES.foundCost * 4 || co.manpower < RULES.settlers * 4 || rnd(st) > RULES.settleChance) continue;
     if (st.queue.some(q => q.kind === 'found' && q.by === id)) continue;
-    const cand = new Set(); for (let i = 0; i < st.provinces.length; i++) if (st.provinces[i].owner === id) { cand.add(i); for (const [j] of geo.adj[i]) if (!st.provinces[j].owner) cand.add(j); }
+    const cand = new Set(); for (let i = 0; i < st.provinces.length; i++) if (st.provinces[i].owner === id) { cand.add(i); for (const [j] of co.ships > 0 ? geo.adj[i].concat(geo.sea[i]) : geo.adj[i]) if (!st.provinces[j].owner) cand.add(j); }
     const list = [...cand]; if (!list.length) continue;
     const free = list.filter(i => !st.provinces[i].owner), pool = free.length && rnd(st) < .7 ? free : list, pick = pool[Math.floor(rnd(st) * pool.length)];
     const s = geo.seats[pick];
     for (let t = 0; t < 4; t++) { const lon = +(s.lon + (rnd(st) - .5)).toFixed(3), lat = +(s.lat + (rnd(st) - .5)).toFixed(3); if (geo.provAt(lon, lat) === pick && command(st, geo, { type: 'found', by: id, lon, lat }).ok) break; }
+  }
+}
+
+// Monthly AI for every realm with auto on. The player's realm also recruits and marches (orders already given come first:
+// only idle armies are moved), but war and peace stay the player's call. ponytail: greedy rules, no planning or alliances
+function ai(st, geo, ev) {
+  const power = {}; for (const a of st.armies) power[a.owner] = (power[a.owner] || 0) + strength([a]);
+  for (const [id, co] of Object.entries(st.countries)) {
+    if (co.auto === false) continue;
+    const held = st.provinces.flatMap((p, i) => p.controller === id ? [i] : []); if (!held.length) continue;
+    const foes = () => st.wars.filter(w => w.includes(id)).map(w => w[0] === id ? w[1] : w[0]);
+    if (id !== st.player) {
+      for (const f of foes()) {
+        if (f === st.player || st.day - st.wars.find(w => w.includes(id) && w.includes(f))[2] < RULES.warMinDays) continue;
+        if (rnd(st) < .3 && command(st, geo, { type: 'peace', by: id, target: f, annex: true }).ok) ev.push({ t: 'peace', by: id, target: f, annex: true });
+        else if (rnd(st) < .05 && command(st, geo, { type: 'peace', by: id, target: f }).ok) ev.push({ t: 'peace', by: id, target: f });
+      }
+      if (!foes().length && rnd(st) < RULES.warChance) {
+        const near = new Set(held.flatMap(i => geo.adj[i].map(([j]) => st.provinces[j].controller)));
+        const prey = [...near].filter(n => n && n !== id && (power[n] || 0) < (power[id] || 0) * .8).sort()[0];
+        if (prey && command(st, geo, { type: 'declare', by: id, target: prey }).ok) ev.push({ t: 'war', by: id, target: prey });
+      }
+    }
+    if (co.treasury > 50 && co.manpower > 1000) {
+      const unit = co.tech.land >= 3 ? 'musket' : 'levy', men = Math.min(RULES.aiRecruit, Math.floor(co.manpower / 2), Math.floor(co.treasury / 2 / UNIT_TYPES[unit].cost * 1000));
+      command(st, geo, { type: 'recruit', by: id, prov: held.includes(co.capital) ? co.capital : held[0], unit, men });
+    }
+    const fs = foes(); if (!fs.length) continue;
+    for (const a of st.armies) {
+      if (a.owner !== id || a.path || a.retreat || engaged(st, a)) continue;
+      const p = route(geo, a.prov, i => fs.includes(st.provinces[i].controller));
+      if (p && p.length > 1) command(st, geo, { type: 'move', army: a.id, to: p.at(-1), by: id });
+    }
+  }
+}
+// world events, a monthly roll per realm: a good harvest fills the treasury, plague hits one town
+function events(st, ev) {
+  for (const [id, co] of Object.entries(st.countries)) {
+    if (rnd(st) < RULES.harvest) { const gain = 20; co.treasury += gain; ev.push({ t: 'event', kind: 'harvest', by: id, gain }); }
+    if (rnd(st) < RULES.plague) { const ts = st.settlements.filter(s => st.provinces[s.prov].controller === id); if (ts.length) { const s = ts[Math.floor(rnd(st) * ts.length)]; s.pop = Math.round(s.pop * .8); ev.push({ t: 'event', kind: 'plague', by: id, settlement: s.id }); } }
   }
 }
 
@@ -309,15 +373,15 @@ export function invariants(st, geo) {
     if (p.siege && (!atWar(st, p.siege.by, p.controller) || !st.armies.some(a => a.prov === i && a.owner === p.siege.by))) bad.push(`siege ${i}`);
   });
   const wars = st.wars || [];
-  for (const w of wars) if (w.length !== 2 || w[0] === w[1] || !st.countries[w[0]] || !st.countries[w[1]]) bad.push(`war ${w}`);
-  if (new Set(wars.map(w => [...w].sort().join())).size !== wars.length) bad.push('dup war');
+  for (const w of wars) if (w.length !== 3 || w[0] === w[1] || !st.countries[w[0]] || !st.countries[w[1]] || !(w[2] <= st.day)) bad.push(`war ${w}`);
+  if (new Set(wars.map(w => w.slice(0, 2).sort().join())).size !== wars.length) bad.push('dup war');
   const ids = new Set();
   for (const a of st.armies) {
     if (ids.has(a.id)) bad.push(`dup army ${a.id}`); ids.add(a.id);
     if (!(a.prov >= 0 && a.prov < n)) bad.push(`army ${a.id} off map`);
     if (!st.countries[a.owner]) bad.push(`army ${a.id} owner`);
     for (const [u, v] of Object.entries(a.units)) if (!UNIT_TYPES[u] || !(v >= 0) || !Number.isInteger(v)) bad.push(`army ${a.id} unit ${u}=${v}`);
-    if (a.path && !geo.adj[a.prov].some(e => e[0] === a.path[0])) bad.push(`army ${a.id} path not adjacent`);
+    if (a.path && !edge(geo, a.prov, a.path[0])) bad.push(`army ${a.id} path not adjacent`);
     if (!(armyMen(a) > 0)) bad.push(`army ${a.id} empty`);
     if (!(a.morale >= 0 && a.morale <= 1)) bad.push(`army ${a.id} morale ${a.morale}`);
     // a beaten army never stays put: it is either retreating along a path or gone
@@ -331,6 +395,6 @@ export function invariants(st, geo) {
     for (const [k, l] of Object.entries(s.b)) if (!BUILDINGS[k] || !(l >= 1 && l <= RULES.maxLevel)) bad.push(`settlement ${s.id} building ${k}=${l}`);
     if (!s.seat) { if (geo.provAt(s.lon, s.lat) !== s.prov) bad.push(`settlement ${s.id} not on its province`); if (st.settlements.some(o => o !== s && dist(o, s) < RULES.spacingKm)) bad.push(`settlement ${s.id} too close`); }
   }
-  for (const [id, co] of Object.entries(st.countries)) if (!(co.treasury >= 0) || !(co.manpower >= 0) || !Number.isFinite(co.treasury)) bad.push(`country ${id} money/manpower`);
+  for (const [id, co] of Object.entries(st.countries)) if (!(co.treasury >= 0) || !(co.manpower >= 0) || !Number.isFinite(co.treasury) || !(co.ships >= 0)) bad.push(`country ${id} money/manpower`);
   return bad;
 }
