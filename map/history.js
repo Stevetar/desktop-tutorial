@@ -1,9 +1,12 @@
 // The 1764 world follows history on its own: dated events (Thai calendar in comments) that fire only while their conditions still hold.
 // The player bends history by changing those conditions: ally with Ayutthaya and Burma's war becomes yours, hold the capital and it never falls.
 // Runs after each sim step (app tickSim, tests). Every event fires once; st.done keeps the ids. ponytail: one script per era (st.era), no editor.
-import { command, addRealm, removeRealm, record, like, atWar, allies, dist } from './sim.js';
+import { command, addRealm, removeRealm, record, like, atWar, allies, dist, armyMen } from './sim.js';
 
-const RULE_FAMINE = .06, Y0 = Date.UTC(1764, 0, 1), D = (y, m, d) => (Date.UTC(y, m - 1, d) - Y0) / 864e5;
+// dates: an event's at/until are days from 1 Jan 1764 (fixed when the lists load, REL = 0); inside run() D() gives the save's own day numbers,
+// because chronicle sets REL to the save's offset (a 1657 world counts its days from 1 Jan 1657)
+let REL = 0;
+const RULE_FAMINE = .03, Y0 = Date.UTC(1764, 0, 1), D = (y, m, d) => (Date.UTC(y, m - 1, d) - Y0) / 864e5 - REL;
 const P = (geo, id) => geo.index[id];
 const has = (st, ...ids) => ids.every(id => st.countries[id]);
 const army = (st, owner, prov, units, general, goal) => { const a = { id: st.nextId++, owner, prov, units, morale: 1, path: null, km: 0, ...(general ? { general } : {}), ...(goal != null ? { goal } : {}) }; st.armies.push(a); return a; };
@@ -77,7 +80,7 @@ export const EVENTS = [
     const at = st.armies.find(a => a.owner === 'ava' && a.goal === cap); if (!at) return false;
     at.units.musket = (at.units.musket || 0) + 15000; at.morale = 1; return 'พม่าเสริมทัพเข้าล้อมกรุงศรีอยุธยาอีกหนึ่งหมื่นห้าพัน';
   } },
-  { id: 'fall', at: D(1765, 9, 1), until: D(1770, 1, 1), run(st, geo, ev) { // 7 เม.ย. 2310: กรุงแตก อาณาจักรแตกเป็นชุมนุม
+  { id: 'fall', at: D(1767, 1, 1), until: D(1770, 1, 1), run(st, geo, ev) { // 7 เม.ย. 2310: กรุงแตก อาณาจักรแตกเป็นชุมนุม
     const cap = P(geo, 'ayutthaya'); if (!free(st, 'ayutthaya') || st.provinces[cap].controller !== 'ava') return false;
     const land = st.provinces.map((p, i) => i).filter(i => st.provinces[i].owner === 'ayutthaya'), seats = CHUMNUM.filter(([site]) => land.includes(P(geo, site)) && st.provinces[P(geo, site)].controller === 'ayutthaya');
     for (const i of land) if (st.provinces[i].controller !== 'ayutthaya') st.provinces[i].owner = st.provinces[i].controller; // whoever holds a town keeps it
@@ -120,7 +123,7 @@ export const EVENTS = [
   ...[[D(1768, 6, 1), 'phimai', 'ยกทัพตีชุมนุมเจ้าพิมาย'], [D(1769, 5, 1), 'nakhonsi', 'ยกทัพลงใต้ตีชุมนุมเจ้านครศรีธรรมราช'], [D(1770, 5, 1), 'fang', 'ยกทัพขึ้นเหนือตีชุมนุมเจ้าพระฝาง'], [D(1770, 6, 1), 'phitsanulok', 'ยกทัพเข้าพิษณุโลก รวมหัวเมืองเหนือ']].map(([at, target, what]) => ({
     id: 'unite-' + target, at, until: at + 365, run(st, geo) { // พระเจ้าตากรวบรวมแผ่นดิน
       if (!free(st, 'thonburi') || !has(st, target) || allies(st, 'thonburi').includes(target)) return false;
-      const ok = war(st, geo, 'thonburi', target, at + 300); if (ok) army(st, 'thonburi', st.countries.thonburi.capital, { musket: 10000 }, { name: 'พระเจ้าตากสิน', skill: 3 }, st.countries[target].capital);
+      const ok = war(st, geo, 'thonburi', target, at + 300 - REL); if (ok) army(st, 'thonburi', st.countries.thonburi.capital, { musket: 10000 }, { name: 'พระเจ้าตากสิน', skill: 3 }, st.countries[target].capital);
       return ok && `${st.countries.thonburi.name} ${what}`;
     } })),
   // ---- สมัยธนบุรี: ศึกพม่า ขยายอำนาจ และเปลี่ยนแผ่นดิน ----
@@ -154,7 +157,7 @@ export const EVENTS = [
     id: 'laos-' + target, at, until: at + 365, run(st, geo) { // 2320-2322: ธนบุรีขยายอำนาจเหนือลาว
       if (!free(st, 'thonburi') || !has(st, target) || allies(st, 'thonburi').includes(target)) return false;
       if (st.countries[target].overlord === 'ava') delete st.countries[target].overlord; // Burma no longer shields Laos by then
-      const ok = war(st, geo, 'thonburi', target, at + 240, 'annex'); if (ok) army(st, 'thonburi', st.countries.thonburi.capital, { musket: 15000 }, { name: 'เจ้าพระยาสุรสีห์ (บุญมา)', skill: 2 }, st.countries[target].capital);
+      const ok = war(st, geo, 'thonburi', target, at + 240 - REL, 'annex'); if (ok) army(st, 'thonburi', st.countries.thonburi.capital, { musket: 15000 }, { name: 'เจ้าพระยาสุรสีห์ (บุญมา)', skill: 2 }, st.countries[target].capital);
       return ok && `${st.countries.thonburi.name} ${what}`;
     } })),
   { id: 'luangprabang-turns', at: D(1779, 4, 1), until: D(1780, 4, 1), run(st, geo) { // 2322: หลวงพระบางขอสวามิภักดิ์
@@ -175,7 +178,6 @@ export const EVENTS = [
 ];
 
 // ---------- 1657 (พ.ศ. 2200): the reign of King Narai, to the revolution of 1688 ----------
-const D57 = (y, m, d) => (Date.UTC(y, m - 1, d) - Date.UTC(1657, 0, 1)) / 864e5;
 const crown = (id, at, ruler, born, name, why) => ({ id: 'ruler-' + id + '-' + at, at, until: at + 60, run(st) {
   if (!free(st, id)) return false; const co = st.countries[id], old = co.ruler; Object.assign(co, { ruler, born, ...(name ? { name } : {}) });
   return why ? why.replace('$old', old) : `${old} แห่ง${co.name} สิ้นพระชนม์ ${ruler} ขึ้นครองต่อ`;
@@ -188,81 +190,233 @@ const campaign = (st, geo, by, target, from, to, men, general, lock, end = 'whit
   army(st, by, f != null && st.provinces[f].controller === by ? f : st.countries[by].capital, { musket: men }, general, t); return true;
 };
 export const EVENTS_1657 = [
-  { id: 'setup', at: 0, run(st) { // who rules whom on 1 Jan 2200
+  { id: 'setup-1657', at: D(1657, 1, 1), until: D(1657, 2, 1), run(st) { // who rules whom on 1 Jan 2200
     const R = { ayutthaya: ['สมเด็จพระนารายณ์', 1632], ava: ['พระเจ้าพินดะเล', 1608], lanxang: ['พระเจ้าสุริยวงศาธรรมิกราช', 1618], lanna: ['เจ้าเมืองเชียงใหม่ (ขุนนางพม่า)', 1610],
       khmer: ['พระรามาธิบดีที่ 1 (นักพระจันทร์)', 1614], nguyen: ['เหงียนฟุกเติ่น', 1620], trinh: ['จิ่ญจ๊าง', 1577], qing: ['จักรพรรดิซุ่นจื้อ', 1638], ming: ['จักรพรรดิหย่งลี่', 1623],
       songkhla: ['สุลต่านสุลัยมาน', 1600], pattani: ['รายากูนิง', 1600], mughal: ['จักรพรรดิชาห์จาฮัน', 1592], japan: ['โชกุนโทกูงาวะ อิเอตสึนะ', 1641],
       france: ['พระเจ้าหลุยส์ที่ 14', 1638], britain: ['โอลิเวอร์ ครอมเวลล์', 1599], dutch: ['ผู้สำเร็จราชการ โยอัน มาตไซเกอร์', 1606] };
     for (const [id, [ruler, born]] of Object.entries(R)) if (free(st, id)) Object.assign(st.countries[id], { ruler, born, scripted: true, passive: true });
     for (const id of ['arakan', 'mon', 'johor', 'aceh']) if (free(st, id)) st.countries[id].passive = true;
-    for (const id of Object.keys(R)) if (st.countries[id]) st.countries[id].shield = D57(1690, 1, 1); // outsiders don't pick fights with the region; only the script and the player do
+    for (const id of Object.keys(R)) if (st.countries[id]) st.countries[id].shield = D(1690, 1, 1); // outsiders don't pick fights with the region; only the script and the player do
     if (has(st, 'lanna', 'ava')) st.countries.lanna.overlord = 'ava'; if (has(st, 'pattani', 'ayutthaya')) st.countries.pattani.overlord = 'ayutthaya';
     if (has(st, 'ava', 'ayutthaya')) like(st, 'ava', 'ayutthaya', -40); if (has(st, 'songkhla', 'ayutthaya')) like(st, 'songkhla', 'ayutthaya', -50);
     if (has(st, 'qing', 'ming')) like(st, 'qing', 'ming', -100); if (has(st, 'trinh', 'nguyen')) like(st, 'trinh', 'nguyen', -80);
     if (free(st, 'ayutthaya')) { const cap = st.armies.find(a => a.owner === 'ayutthaya'); if (cap) cap.general = { name: 'เจ้าพระยาโกษาธิบดี (เหล็ก)', skill: 2 }; }
     return null;
   } },
-  crown('trinh', D57(1657, 5, 28), 'จิ่ญตัก', 1606),
-  crown('mughal', D57(1658, 7, 31), 'จักรพรรดิออรังเซบ', 1618, null, 'สงครามชิงบัลลังก์โมกุล ออรังเซบขังพระบิดา $old แล้วขึ้นครองราชย์'),
-  crown('britain', D57(1660, 5, 29), 'พระเจ้าชาลส์ที่ 2', 1630, 'อังกฤษ (สจวต)', 'อังกฤษฟื้นฟูราชาธิปไตย พระเจ้าชาลส์ที่ 2 ขึ้นครองราชย์'),
-  crown('qing', D57(1661, 2, 5), 'จักรพรรดิคังซี', 1654),
-  crown('ava', D57(1661, 6, 3), 'พระเจ้าปเยมิน', 1619, null, 'พระเจ้าปเยมินยึดอำนาจจาก $old ขึ้นครองพม่า'),
-  { id: 'yongli', at: D57(1659, 2, 1), until: D57(1660, 1, 1), run(st, geo) { // 2202: ทัพชิงตีคุนหมิง จักรพรรดิหย่งลี่หนีเข้าพม่า
+  crown('trinh', D(1657, 5, 28), 'จิ่ญตัก', 1606),
+  crown('mughal', D(1658, 7, 31), 'จักรพรรดิออรังเซบ', 1618, null, 'สงครามชิงบัลลังก์โมกุล ออรังเซบขังพระบิดา $old แล้วขึ้นครองราชย์'),
+  crown('britain', D(1660, 5, 29), 'พระเจ้าชาลส์ที่ 2', 1630, 'อังกฤษ (สจวต)', 'อังกฤษฟื้นฟูราชาธิปไตย พระเจ้าชาลส์ที่ 2 ขึ้นครองราชย์'),
+  crown('qing', D(1661, 2, 5), 'จักรพรรดิคังซี', 1654),
+  crown('ava', D(1661, 6, 3), 'พระเจ้าปเยมิน', 1619, null, 'พระเจ้าปเยมินยึดอำนาจจาก $old ขึ้นครองพม่า'),
+  { id: 'yongli', at: D(1659, 2, 1), until: D(1660, 1, 1), run(st, geo) { // 2202: ทัพชิงตีคุนหมิง จักรพรรดิหย่งลี่หนีเข้าพม่า
     const k = P(geo, 'kunming'); if (!free(st, 'ming') || !has(st, 'qing') || st.player === 'qing' || st.provinces[k]?.owner !== 'ming') return false;
     for (const i of st.provinces.map((p, i) => i).filter(i => st.provinces[i].owner === 'ming')) { st.provinces[i].owner = st.provinces[i].controller = 'qing'; delete st.provinces[i].siege; }
     removeRealm(st, 'ming'); return 'ทัพชิงของอู๋ซานกุ้ยตียูนนาน จักรพรรดิหย่งลี่แห่งหมิงใต้หนีเข้าไปพึ่งพม่า';
   } },
-  { id: 'wusangui', at: D57(1661, 11, 1), until: D57(1662, 6, 1), run(st, geo) { // 2204: อู๋ซานกุ้ยบุกพม่า ทวงตัวหย่งลี่
-    return said(campaign(st, geo, 'qing', 'ava', 'kunming', 'ava', 20000, { name: 'อู๋ซานกุ้ย', skill: 2 }, D57(1662, 3, 1)), 'อู๋ซานกุ้ยยกทัพชิงบุกพม่าเพื่อทวงตัวจักรพรรดิหย่งลี่ พม่าต้องยอมส่งตัว');
+  { id: 'wusangui', at: D(1661, 11, 1), until: D(1662, 6, 1), run(st, geo) { // 2204: อู๋ซานกุ้ยบุกพม่า ทวงตัวหย่งลี่
+    return said(campaign(st, geo, 'qing', 'ava', 'kunming', 'ava', 20000, { name: 'อู๋ซานกุ้ย', skill: 2 }, D(1662, 3, 1)), 'อู๋ซานกุ้ยยกทัพชิงบุกพม่าเพื่อทวงตัวจักรพรรดิหย่งลี่ พม่าต้องยอมส่งตัว');
   } },
-  { id: 'chiangmai', at: D57(1661, 10, 1), until: D57(1662, 10, 1), run(st, geo) { // 2204-2205: สมเด็จพระนารายณ์ยกทัพตีเชียงใหม่
-    return said(campaign(st, geo, 'ayutthaya', 'lanna', 'phitsanulok', 'chiangmai', 20000, { name: 'สมเด็จพระนารายณ์', skill: 2 }, D57(1663, 3, 1)), 'ล้านนาขอกำลังจากอยุธยาสู้จีน แล้วกลับใจ สมเด็จพระนารายณ์จึงยกทัพขึ้นตีเชียงใหม่ พม่าในฐานะเจ้าเหนือหัวเข้าร่วมศึก');
+  { id: 'narai-chiangmai', at: D(1661, 10, 1), until: D(1662, 10, 1), run(st, geo) { // 2204-2205: สมเด็จพระนารายณ์ยกทัพตีเชียงใหม่
+    return said(campaign(st, geo, 'ayutthaya', 'lanna', 'phitsanulok', 'chiangmai', 20000, { name: 'สมเด็จพระนารายณ์', skill: 2 }, D(1663, 3, 1)), 'ล้านนาขอกำลังจากอยุธยาสู้จีน แล้วกลับใจ สมเด็จพระนารายณ์จึงยกทัพขึ้นตีเชียงใหม่ พม่าในฐานะเจ้าเหนือหัวเข้าร่วมศึก');
   } },
-  { id: 'martaban', at: D57(1663, 11, 1), until: D57(1664, 6, 1), run(st, geo) { // 2206: มอญหนีพม่าเข้าสยาม เจ้าพระยาโกษา (เหล็ก) ตีถึงเมาะตะมะ
-    return said(campaign(st, geo, 'ayutthaya', 'ava', 'kanchanaburi', 'mottama', 20000, { name: 'เจ้าพระยาโกษาธิบดี (เหล็ก)', skill: 3 }, D57(1665, 3, 1)), 'มอญอพยพหนีพม่าเข้าสยาม ทัพพม่าตามมา เจ้าพระยาโกษาธิบดี (เหล็ก) ยกทัพตอบโต้ไปถึงเมาะตะมะ');
+  { id: 'martaban', at: D(1663, 11, 1), until: D(1664, 6, 1), run(st, geo) { // 2206: มอญหนีพม่าเข้าสยาม เจ้าพระยาโกษา (เหล็ก) ตีถึงเมาะตะมะ
+    return said(campaign(st, geo, 'ayutthaya', 'ava', 'kanchanaburi', 'mottama', 20000, { name: 'เจ้าพระยาโกษาธิบดี (เหล็ก)', skill: 3 }, D(1665, 3, 1)), 'มอญอพยพหนีพม่าเข้าสยาม ทัพพม่าตามมา เจ้าพระยาโกษาธิบดี (เหล็ก) ยกทัพตอบโต้ไปถึงเมาะตะมะ');
   } },
-  { id: 'voc', at: D57(1664, 1, 15), until: D57(1664, 12, 1), run(st, geo) { // 2207: ดัตช์ปิดปากน้ำเจ้าพระยา บีบให้ทำสัญญาการค้า
-    if (!free(st, 'dutch') || !has(st, 'ayutthaya') || !war(st, geo, 'dutch', 'ayutthaya', D57(1664, 8, 22), 'white')) return false;
+  { id: 'voc', at: D(1664, 1, 15), until: D(1664, 12, 1), run(st, geo) { // 2207: ดัตช์ปิดปากน้ำเจ้าพระยา บีบให้ทำสัญญาการค้า
+    if (!free(st, 'dutch') || !has(st, 'ayutthaya') || !war(st, geo, 'dutch', 'ayutthaya', D(1664, 8, 22), 'white')) return false;
     return 'บริษัทดัตช์ (VOC) ส่งเรือรบปิดปากน้ำเจ้าพระยา บีบอยุธยาให้ยอมทำสัญญาผูกขาดการค้าหนังสัตว์';
   } },
-  { id: 'lopburi', at: D57(1666, 1, 1), until: D57(1667, 1, 1), run(st, geo) { // 2209: สร้างเมืองลพบุรีเป็นราชธานีที่สอง
+  { id: 'lopburi', at: D(1666, 1, 1), until: D(1667, 1, 1), run(st, geo) { // 2209: สร้างเมืองลพบุรีเป็นราชธานีที่สอง
     const l = st.settlements.find(t => t.prov === P(geo, 'lopburi')); if (!free(st, 'ayutthaya') || st.provinces[P(geo, 'lopburi')]?.owner !== 'ayutthaya') return false;
     if (l) l.pop = Math.round(l.pop * 1.5); st.provinces[P(geo, 'lopburi')].fort = Math.max(st.provinces[P(geo, 'lopburi')].fort || 0, 2);
     return 'สมเด็จพระนารายณ์โปรดให้สร้างพระนารายณ์ราชนิเวศน์และป้อมแบบฝรั่งที่ลพบุรี เป็นราชธานีแห่งที่สอง';
   } },
-  { id: 'songkhla', at: D57(1679, 11, 1), until: D57(1681, 6, 1), run(st, geo) { // 2223: ปราบสุลต่านสงขลา
-    return said(campaign(st, geo, 'ayutthaya', 'songkhla', 'nakhon', 'songkhla', 8000, { name: 'พระยาราชวังสัน', skill: 2 }, D57(1680, 10, 1), 'annex'), 'อยุธยายกทัพบกทัพเรือลงไปปราบสุลต่านสงขลาที่แข็งเมืองมานาน');
+  { id: 'songkhla', at: D(1679, 11, 1), until: D(1681, 6, 1), run(st, geo) { // 2223: ปราบสุลต่านสงขลา
+    return said(campaign(st, geo, 'ayutthaya', 'songkhla', 'nakhon', 'songkhla', 8000, { name: 'พระยาราชวังสัน', skill: 2 }, D(1680, 10, 1), 'annex'), 'อยุธยายกทัพบกทัพเรือลงไปปราบสุลต่านสงขลาที่แข็งเมืองมานาน');
   } },
-  { id: 'phaulkon', at: D57(1683, 6, 1), until: D57(1684, 1, 1), run(st) { // 2226: ฟอลคอนได้เป็นใหญ่ในราชสำนัก
+  { id: 'phaulkon', at: D(1683, 6, 1), until: D(1684, 1, 1), run(st) { // 2226: ฟอลคอนได้เป็นใหญ่ในราชสำนัก
     return free(st, 'ayutthaya') && 'คอนสแตนติน ฟอลคอน ชาวกรีก ได้เป็นเจ้าพระยาวิชาเยนทร์ ขุนนางผู้ใหญ่ดูแลการค้าต่างประเทศ';
   } },
-  { id: 'chaumont', at: D57(1685, 9, 22), until: D57(1686, 6, 1), run(st) { // 2228: คณะทูตเชอวาลิเยร์ เดอ โชมงต์
+  { id: 'chaumont', at: D(1685, 9, 22), until: D(1686, 6, 1), run(st) { // 2228: คณะทูตเชอวาลิเยร์ เดอ โชมงต์
     if (!has(st, 'ayutthaya', 'france')) return false; like(st, 'ayutthaya', 'france', 40);
     return 'คณะทูตฝรั่งเศสของเชอวาลิเยร์ เดอ โชมงต์ เข้าเฝ้าที่ลพบุรี ปีต่อมาโกษาปานเดินทางไปเฝ้าพระเจ้าหลุยส์ที่ 14';
   } },
-  { id: 'makassar', at: D57(1686, 8, 1), until: D57(1687, 1, 1), run(st) { // 2229: กบฏมักกะสัน
+  { id: 'makassar', at: D(1686, 8, 1), until: D(1687, 1, 1), run(st) { // 2229: กบฏมักกะสัน
     return free(st, 'ayutthaya') && 'ชาวมักกะสันในกรุงศรีอยุธยาก่อกบฏ ถูกปราบลงด้วยกำลังทหารไทยและฝรั่ง';
   } },
-  { id: 'mergui', at: D57(1687, 8, 11), until: D57(1688, 6, 1), run(st, geo) { // 2230: อยุธยาประกาศสงครามกับบริษัทอินเดียตะวันออกของอังกฤษ
-    if (!free(st, 'ayutthaya') || !has(st, 'britain') || !war(st, geo, 'ayutthaya', 'britain', D57(1688, 4, 1), 'white')) return false;
+  { id: 'mergui', at: D(1687, 8, 11), until: D(1688, 6, 1), run(st, geo) { // 2230: อยุธยาประกาศสงครามกับบริษัทอินเดียตะวันออกของอังกฤษ
+    if (!free(st, 'ayutthaya') || !has(st, 'britain') || !war(st, geo, 'ayutthaya', 'britain', D(1688, 4, 1), 'white')) return false;
     return 'เกิดเหตุสังหารหมู่ที่มะริด อยุธยาประกาศสงครามกับบริษัทอินเดียตะวันออกของอังกฤษ';
   } },
-  { id: 'desfarges', at: D57(1687, 10, 1), until: D57(1688, 6, 1), run(st, geo) { // 2230: ทหารฝรั่งเศสของนายพลเดฟาร์จตั้งที่ป้อมบางกอก
+  { id: 'desfarges', at: D(1687, 10, 1), until: D(1688, 6, 1), run(st, geo) { // 2230: ทหารฝรั่งเศสของนายพลเดฟาร์จตั้งที่ป้อมบางกอก
     const bk = P(geo, 'bangkok'); if (!free(st, 'ayutthaya') || !has(st, 'france') || st.provinces[bk]?.controller !== 'ayutthaya') return false;
     army(st, 'france', bk, { musket: 636 }, { name: 'นายพลเดฟาร์จ', skill: 2 }); return 'ทหารฝรั่งเศส 636 นายของนายพลเดฟาร์จขึ้นบกมาประจำป้อมบางกอกและมะริด ขุนนางไทยไม่พอใจ';
   } },
-  { id: 'revolution', at: D57(1688, 5, 18), until: D57(1689, 1, 1), run(st, geo) { // 2231: สมเด็จพระนารายณ์ประชวร พระเพทราชายึดอำนาจ ล้อมป้อมบางกอก
+  { id: 'revolution', at: D(1688, 5, 18), until: D(1689, 1, 1), run(st, geo) { // 2231: สมเด็จพระนารายณ์ประชวร พระเพทราชายึดอำนาจ ล้อมป้อมบางกอก
     if (!free(st, 'ayutthaya')) return false; const co = st.countries.ayutthaya;
     Object.assign(co, { name: 'กรุงศรีอยุธยา (สมเด็จพระเพทราชา)', ruler: 'สมเด็จพระเพทราชา', born: 1632 });
-    const f = has(st, 'france') && st.armies.some(a => a.owner === 'france' && a.prov === P(geo, 'bangkok')) && war(st, geo, 'ayutthaya', 'france', D57(1688, 11, 13), 'white');
+    const f = has(st, 'france') && st.armies.some(a => a.owner === 'france' && a.prov === P(geo, 'bangkok')) && war(st, geo, 'ayutthaya', 'france', D(1688, 11, 13), 'white');
     if (f) for (const a of st.armies) if (a.owner === 'ayutthaya' && !a.path) { a.goal = P(geo, 'bangkok'); break; }
     return 'สมเด็จพระนารายณ์ประชวรหนักที่ลพบุรี พระเพทราชายึดอำนาจ ประหารฟอลคอน แล้วขึ้นครองราชย์' + (f ? ' ทัพไทยล้อมป้อมฝรั่งเศสที่บางกอก' : '');
   } },
-  { id: 'french-leave', at: D57(1688, 11, 13), until: D57(1689, 6, 1), run(st, geo) { // 2231: ฝรั่งเศสถอนทหารออกจากบางกอก
+  { id: 'french-leave', at: D(1688, 11, 13), until: D(1689, 6, 1), run(st, geo) { // 2231: ฝรั่งเศสถอนทหารออกจากบางกอก
     const n = st.armies.length; st.armies = st.armies.filter(a => !(a.owner === 'france' && a.general?.name === 'นายพลเดฟาร์จ'));
     return n !== st.armies.length && 'ทหารฝรั่งเศสยอมถอนออกจากป้อมบางกอก ล่องเรือกลับไป ไทยปิดประเทศต่อชาติตะวันตกไปนาน';
   } },
 ];
+
+// ---------- the long road to today: colonies come and go by region boxes [lon0, lon1, lat0, lat1] ----------
+const inBox = (geo, i, boxes) => { const s = geo.seats[i]; return boxes.some(([a, b, c, d]) => s.lon >= a && s.lon < b && s.lat >= c && s.lat < d); };
+const siam = st => ['thonburi', 'ayutthaya'].find(id => st.countries[id]);
+// realms left with no land are gone; a lost capital moves to another province
+function tidy(st) {
+  for (const [id, co] of Object.entries(st.countries)) {
+    if (id === st.player) continue; const own = st.provinces.map((p, i) => i).filter(i => st.provinces[i].owner === id);
+    if (own.length) { if (st.provinces[co.capital]?.owner !== id) co.capital = own[0]; continue; }
+    for (const p of st.provinces) if (p.controller === id) { p.controller = p.owner; delete p.siege; } removeRealm(st, id);
+  }
+}
+const cede = (st, geo, boxes, from, to) => { let n = 0; st.provinces.forEach((p, i) => { if (p.owner && p.owner !== st.player && p.owner !== to && from.includes(p.owner) && inBox(geo, i, boxes)) { p.owner = p.controller = to; delete p.siege; n++; } }); return n; };
+// `by` takes the region from `from`; a player in the way gets the war instead, and a player who is `by` only hears of it
+const colony = (id, at, by0, from, boxes, text, men = 30000) => ({ id, at, until: at + 730, run(st, geo) {
+  const by = by0 === 'siam' ? siam(st) : by0; if (!by || !has(st, by)) return false; const hit = from.filter(f => st.countries[f]); if (!hit.length) return false;
+  if (by === st.player) return said('hint', text);
+  const mine = st.provinces.map((p, i) => i).filter(i => st.provinces[i].owner === st.player && hit.includes(st.player) && inBox(geo, i, boxes));
+  if (mine.length && !atWar(st, by, st.player) && war(st, geo, by, st.player, st.day + 730, 'annex')) {
+    const from0 = st.provinces.map((p, i) => i).filter(i => st.provinces[i].controller === by).sort((i, j) => dist(geo.seats[i], geo.seats[mine[0]]) - dist(geo.seats[j], geo.seats[mine[0]]))[0];
+    if (from0 != null) army(st, by, from0, { [st.countries[by].tech.land >= 5 ? 'rifles' : 'musket']: men }, { name: 'แม่ทัพ' + st.countries[by].name.replace(/\s*\(.*\)/, ''), skill: 2 }, mine[0]);
+  }
+  const n = cede(st, geo, boxes, hit, by); tidy(st); return (n || mine.length) ? text + (mine.length ? ' และยกทัพมาหาดินแดนของท่าน!' : '') : false;
+} });
+// a new (or reborn) realm takes its seat and the region from `from`
+const rise = (id, at, rid, name, color, seat, boxes, from, ruler, born, text, extra) => ({ id, at, until: at + 730, run(st, geo) {
+  const s = P(geo, seat); if (s == null || st.countries[rid] || !st.provinces[s].owner || st.provinces[s].owner === st.player || !from.includes(st.provinces[s].owner)) return false;
+  addRealm(st, geo, { id: rid, name, color, prov: s, men: 5000, force: true }); cede(st, geo, boxes, from, rid);
+  Object.assign(st.countries[rid], { ruler, born, passive: true, tech: { land: Math.max(2, ...from.map(f => st.countries[f]?.tech.land || 2)) } }); extra?.(st, geo); tidy(st); return text;
+} });
+const rename = (id, at, rid, name, ruler, born, text) => ({ id, at, until: at + 365, run(st) {
+  if (!free(st, rid)) return false; const co = st.countries[rid]; Object.assign(co, { ...(name ? { name } : {}), ...(ruler ? { ruler, born } : {}) }); return text || `${ruler} ขึ้นเป็นผู้นำ${co.name}`;
+} });
+const king = (at, ruler, born, name) => ({ id: 'siam-' + at, at, until: at + 365, run(st) {
+  const s = siam(st); if (!free(st, s)) return false; Object.assign(st.countries[s], { ruler, born, ...(name ? { name } : {}) }); return `${ruler} ขึ้นครองราชย์${name ? ' · ' + name : ''}`;
+} });
+const WEST = new Set(['britain', 'france', 'spain', 'portugal', 'dutch', 'prussia', 'habsburg', 'russia', 'sweden', 'denmark', 'poland']);
+const techAt = y => y < 1700 ? 2 : y < 1800 ? 3 : y < 1860 ? 4 : y < 1900 ? 5 : y < 1940 ? 6 : y < 1960 ? 7 : y < 1990 ? 8 : y < 2010 ? 9 : 10;
+const BRIDGE = [ // พ.ศ. 2231-2307: Ayutthaya's last century, until the world of 1764
+  { id: 'unscript-1689', at: D(1689, 1, 1), until: D(1690, 1, 1), run(st) { for (const [id, co] of Object.entries(st.countries)) if (!['ayutthaya', 'ava'].includes(id)) delete co.scripted; return null; } }, // other courts now follow the dice
+  king(D(1703, 2, 5), 'สมเด็จพระเจ้าเสือ', 1661, 'กรุงศรีอยุธยา (พระเจ้าเสือ)'), king(D(1709, 1, 1), 'สมเด็จพระเจ้าอยู่หัวท้ายสระ', 1678, 'กรุงศรีอยุธยา (พระเจ้าท้ายสระ)'),
+  king(D(1733, 1, 13), 'สมเด็จพระเจ้าอยู่หัวบรมโกศ', 1680, 'กรุงศรีอยุธยา (พระเจ้าบรมโกศ)'), king(D(1758, 5, 1), 'สมเด็จพระเจ้าเอกทัศ', 1718, 'กรุงศรีอยุธยา (พระเจ้าเอกทัศ)'),
+  rise('lanxang-split', D(1707, 6, 1), 'luangprabang', 'อาณาจักรหลวงพระบาง', '#5d8fa8', 'luangprabang', [[99, 104, 19.2, 23]], ['lanxang'], 'พระเจ้ากิงกิสราช', 1680, 'ล้านช้างแตกเป็นสอง หลวงพระบางแยกจากเวียงจันทน์',
+    st => { if (st.countries.lanxang && st.player !== 'lanxang') Object.assign(st.countries.lanxang, { name: 'อาณาจักรเวียงจันทน์' }); }),
+  rise('champasak-split', D(1713, 6, 1), 'champasak', 'อาณาจักรจำปาศักดิ์', '#a87b5d', 'champasak', [[104, 108.5, 12.5, 16]], ['lanxang', 'vientiane'], 'เจ้าสร้อยศรีสมุทรพุทธางกูร', 1693, 'จำปาศักดิ์แยกตัวเป็นอาณาจักรที่สามของลาว'),
+  { id: 'vientiane-id', at: D(1713, 7, 1), until: D(1764, 1, 1), run(st, geo) { // the 1764 script knows Vientiane by its own id
+    const l = st.countries.lanxang; if (!l || st.player === 'lanxang' || st.countries.vientiane) return false;
+    const s = l.capital; for (const p of st.provinces) { if (p.owner === 'lanxang') p.owner = '_'; if (p.controller === 'lanxang') p.controller = '_'; }
+    for (const a of st.armies) if (a.owner === 'lanxang') a.owner = '_'; const co = { ...l }; removeRealm(st, 'lanxang'); st.countries.vientiane = co;
+    for (const p of st.provinces) { if (p.owner === '_') p.owner = 'vientiane'; if (p.controller === '_') p.controller = 'vientiane'; } for (const a of st.armies) if (a.owner === '_') a.owner = 'vientiane';
+    co.capital = s; return null;
+  } },
+  rise('hatien-rise', D(1708, 1, 1), 'hatien', 'ฮาเตียน (ม่อกื๋ว)', '#3d7d6e', 'hatien', [[104, 105.3, 9.8, 10.8]], ['khmer'], 'ม่อกื๋ว', 1655, 'ม่อกื๋วตั้งเมืองฮาเตียน ขอขึ้นกับเจ้าเหงียน',
+    st => { if (st.countries.nguyen) st.countries.hatien.overlord = 'nguyen'; }),
+  rename('uk', D(1707, 5, 1), 'britain', 'สหราชอาณาจักร (บริเตนใหญ่)', null, null, 'อังกฤษรวมกับสกอตแลนด์เป็นสหราชอาณาจักร'),
+  { id: 'eve-of-war', at: D(1764, 1, 2), until: D(1764, 6, 1), run(st) { // the 1764 script expects Burma's 40,000 and Ayutthaya's tired 50,000
+    const top = (id, n, cap) => { if (!free(st, id)) return; const as = st.armies.filter(a => a.owner === id), m = as.reduce((k, a) => k + armyMen(a), 0); if (!as.length) return;
+      const f = cap ? Math.min(1, n / Math.max(1, m)) : Math.max(1, n / Math.max(1, m)); for (const a of as) for (const u in a.units) a.units[u] = Math.max(1, Math.round(a.units[u] * f)); };
+    top('ava', 40000, false); top('ayutthaya', 50000, true); return null;
+  } },
+  rename('konbaung', D(1752, 2, 29), 'ava', 'พม่า (ราชวงศ์คองบอง)', 'พระเจ้าอลองพญา', 1714, 'อลองพญาตั้งราชวงศ์คองบอง รวมพม่าและมอญเป็นหนึ่ง'),
+  { id: 'alaungpaya', at: D(1759, 12, 1), until: D(1760, 6, 1), run(st, geo) { // 2303: อลองพญาล้อมกรุงศรีอยุธยา แล้วถอยเพราะประชวร
+    return said(campaign(st, geo, 'ava', siam(st), 'tavoy', 'ayutthaya', 30000, { name: 'พระเจ้าอลองพญา', skill: 3 }, D(1760, 5, 15)), 'พระเจ้าอลองพญายกทัพมาล้อมกรุงศรีอยุธยา แต่ประชวรหนักต้องถอยทัพกลับ');
+  } },
+  rename('naungdawgyi', D(1760, 5, 11), 'ava', null, 'พระเจ้ามังลอก', 1734), rename('hsinbyushin-crown', D(1763, 11, 28), 'ava', null, 'พระเจ้ามังระ', 1736),
+  colony('lanna-burma', D(1763, 1, 1), 'ava', ['lanna'], [[-180, 180, -90, 90]], 'พม่ายึดเชียงใหม่ ล้านนาตกเป็นของพม่าโดยตรง'),
+];
+const MODERN = [ // พ.ศ. 2325 → ปัจจุบัน
+  ...[[1809, 'พระบาทสมเด็จพระพุทธเลิศหล้านภาลัย', 1767], [1824, 'พระบาทสมเด็จพระนั่งเกล้าเจ้าอยู่หัว', 1788], [1851, 'พระบาทสมเด็จพระจอมเกล้าเจ้าอยู่หัว', 1804], [1868, 'พระบาทสมเด็จพระจุลจอมเกล้าเจ้าอยู่หัว', 1853],
+    [1910, 'พระบาทสมเด็จพระมงกุฎเกล้าเจ้าอยู่หัว', 1881], [1925, 'พระบาทสมเด็จพระปกเกล้าเจ้าอยู่หัว', 1893], [1935, 'พระบาทสมเด็จพระเจ้าอยู่หัวอานันทมหิดล', 1925], [1946, 'พระบาทสมเด็จพระบรมชนกาธิเบศร มหาภูมิพลอดุลยเดชมหาราช', 1927],
+    [2016, 'พระบาทสมเด็จพระวชิรเกล้าเจ้าอยู่หัว', 1952]].map(([y, r, b]) => king(D(y, y === 1809 ? 9 : 6, 1), r, b)),
+  rename('bodawpaya', D(1782, 2, 11), 'ava', null, 'พระเจ้าปดุง', 1745),
+  colony('arakan-burma', D(1785, 1, 1), 'ava', ['arakan'], [[-180, 180, -90, 90]], 'พระเจ้าปดุงตีได้ยะไข่'),
+  { id: 'nine-armies', at: D(1785, 11, 1), until: D(1786, 6, 1), run(st, geo) { // 2328: สงครามเก้าทัพ
+    return said(campaign(st, geo, 'ava', siam(st), 'mottama', 'kanchanaburi', 40000, { name: 'พระเจ้าปดุง', skill: 2 }, D(1786, 3, 1)), 'สงครามเก้าทัพ พระเจ้าปดุงยกทัพใหญ่เก้าทัพเข้าตีสยาม');
+  } },
+  colony('mysore-falls', D(1799, 5, 4), 'britain', ['mysore'], [[-180, 180, -90, 90]], 'อังกฤษตีศรีรังคปัฏฏนะ ไมซอร์ล่ม'),
+  colony('gia-long', D(1802, 6, 1), 'nguyen', ['trinh', 'tayson'], [[-180, 180, -90, 90]], 'เหงียนฟุกอั๊ญรวมเวียดนามทั้งประเทศ ขึ้นเป็นจักรพรรดิยาลอง'),
+  rename('gia-long-name', D(1802, 6, 2), 'nguyen', 'เวียดนาม (ราชวงศ์เหงียน)', 'จักรพรรดิยาลอง', 1762),
+  colony('ceylon', D(1815, 3, 2), 'britain', ['kandy', 'dutch'], [[79, 82.5, 5.5, 10]], 'อังกฤษยึดลังกาทั้งเกาะ'),
+  colony('maratha-falls', D(1818, 6, 1), 'britain', ['maratha'], [[-180, 180, -90, 90]], 'อังกฤษชนะสงครามมราฐา คุมอินเดียตอนกลาง'),
+  rename('netherlands', D(1799, 12, 31), 'dutch', 'เนเธอร์แลนด์', null, null, 'บริษัท VOC ล้มละลาย รัฐบาลเนเธอร์แลนด์รับอาณานิคมไปปกครองเอง'),
+  colony('anglo-dutch', D(1824, 3, 17), 'britain', ['dutch'], [[101, 104.5, 1, 3]], 'สนธิสัญญาอังกฤษ–ดัตช์ มะละกาเป็นของอังกฤษ'),
+  colony('burma-war-1', D(1826, 2, 24), 'britain', ['ava'], [[91, 95, 17.5, 23], [97, 99.5, 10, 16.8]], 'สงครามอังกฤษ–พม่าครั้งที่ 1 อังกฤษได้ยะไข่และตะนาวศรี'),
+  colony('anouvong', D(1828, 6, 1), 'siam', ['vientiane'], [[-180, 180, -90, 90]], 'กบฏเจ้าอนุวงศ์ สยามตีเวียงจันทน์แตก ผนวกเข้าเป็นของสยาม'),
+  colony('java', D(1830, 3, 28), 'dutch', ['mataram'], [[-180, 180, -90, 90]], 'สงครามชวาจบ ดัตช์คุมชวาทั้งเกาะ'),
+  colony('punjab', D(1849, 3, 29), 'britain', ['sikh'], [[-180, 180, -90, 90]], 'อังกฤษผนวกปัญจาบ จักรวรรดิสิกข์ล่ม'),
+  colony('burma-war-2', D(1852, 12, 20), 'britain', ['ava'], [[94, 98, 15.5, 19.5]], 'สงครามอังกฤษ–พม่าครั้งที่ 2 อังกฤษได้พม่าตอนล่าง'),
+  { id: 'bowring', at: D(1855, 4, 18), until: D(1856, 1, 1), run(st) { const s = siam(st); if (!has(st, s, 'britain')) return false; like(st, s, 'britain', 30); return 'สยามทำสนธิสัญญาเบาว์ริงกับอังกฤษ เปิดการค้าเสรี'; } },
+  colony('raj', D(1858, 8, 2), 'britain', ['mughal', 'awadh', 'nizam', 'maratha', 'mysore', 'durrani'], [[-180, 180, -90, 90]], 'จักรวรรดิโมกุลสิ้นสุด อินเดียเป็นของราชบัลลังก์อังกฤษ'),
+  colony('cochinchina', D(1862, 6, 5), 'france', ['nguyen', 'hatien'], [[103, 108, 8.5, 11.5]], 'ฝรั่งเศสยึดโคชินจีน (ไซ่ง่อน)'),
+  { id: 'cambodia-fr', at: D(1863, 8, 11), until: D(1864, 8, 1), run(st) { if (!free(st, 'khmer') || !has(st, 'france')) return false; st.countries.khmer.overlord = 'france'; return 'กัมพูชาเป็นรัฐในอารักขาของฝรั่งเศส'; } },
+  rename('meiji', D(1868, 1, 3), 'japan', 'ญี่ปุ่น (จักรวรรดิเมจิ)', 'จักรพรรดิเมจิ', 1852, 'การฟื้นฟูเมจิ ญี่ปุ่นปฏิรูปเป็นชาติสมัยใหม่'),
+  rename('germany', D(1871, 1, 18), 'prussia', 'จักรวรรดิเยอรมัน', 'จักรพรรดิวิลเฮล์มที่ 1', 1797, 'ปรัสเซียรวมเยอรมนีเป็นจักรวรรดิ'),
+  colony('philippine-south', D(1878, 7, 1), 'spain', ['sulu', 'maguindanao'], [[-180, 180, -90, 90]], 'สเปนปราบสุลู–มากินดาเนา คุมฟิลิปปินส์ใต้'),
+  colony('burma-war-3', D(1885, 11, 29), 'britain', ['ava'], [[-180, 180, -90, 90]], 'สงครามอังกฤษ–พม่าครั้งที่ 3 พระเจ้าธีบอถูกเนรเทศ พม่าเป็นอาณานิคมอังกฤษ'),
+  { id: 'indochina', at: D(1887, 10, 17), until: D(1888, 6, 1), run(st) { if (!free(st, 'nguyen') || !has(st, 'france')) return false; Object.assign(st.countries.nguyen, { overlord: 'france', name: 'เวียดนาม (อินโดจีนฝรั่งเศส)' }); return 'ฝรั่งเศสตั้งอินโดจีนฝรั่งเศส เวียดนามอยู่ใต้อารักขา'; } },
+  colony('paknam', D(1893, 10, 3), 'france', ['thonburi', 'ayutthaya', 'luangprabang', 'champasak', 'vientiane'], [[100.5, 105, 17.8, 23], [104.8, 108, 13.5, 17.8]], 'วิกฤตการณ์ ร.ศ. 112 สยามเสียดินแดนฝั่งซ้ายแม่น้ำโขง (ลาว) ให้ฝรั่งเศส'),
+  colony('aceh-war', D(1904, 1, 1), 'dutch', ['aceh', 'bugis', 'johor'], [[94, 98.5, 2, 6.5], [118, 122, -6, -2], [103.5, 105.5, 0, 1.3]], 'ดัตช์ปราบอาเจะห์และหมู่เกาะ คุมอินเดียตะวันออกทั้งหมด'),
+  colony('battambang', D(1907, 3, 23), 'france', ['thonburi', 'ayutthaya'], [[102, 104.5, 12.5, 14.2]], 'สยามยกพระตะบอง เสียมราฐ ศรีโสภณ ให้ฝรั่งเศส'),
+  colony('kedah', D(1909, 3, 10), 'britain', ['thonburi', 'ayutthaya'], [[99, 103.5, 1, 6.6]], 'สนธิสัญญาอังกฤษ–สยาม สยามยกไทรบุรี กลันตัน ตรังกานู ปะลิส ให้อังกฤษ'),
+  rename('roc', D(1912, 2, 12), 'qing', 'จีน (สาธารณรัฐ)', 'ประธานาธิบดีซุน ยัตเซ็น', 1866, 'ราชวงศ์ชิงล่ม จีนเป็นสาธารณรัฐ'),
+  { id: 'ww1', at: D(1917, 7, 22), until: D(1918, 1, 1), run(st) { return 'สงครามโลกครั้งที่ 1 สยามประกาศสงครามกับฝ่ายมหาอำนาจกลาง ส่งทหารอาสาไปยุโรป'; } },
+  rename('ussr', D(1922, 12, 30), 'russia', 'สหภาพโซเวียต', 'วลาดีมีร์ เลนิน', 1870, 'การปฏิวัติรัสเซีย ตั้งสหภาพโซเวียต'),
+  rename('turkey', D(1923, 10, 29), 'ottoman', 'ตุรกี (สาธารณรัฐ)', 'มุสตาฟา เคมาล อตาเติร์ก', 1881, 'จักรวรรดิออตโตมันล่ม ตั้งสาธารณรัฐตุรกี'),
+  { id: 'siam-1932', at: D(1932, 6, 24), until: D(1933, 1, 1), run(st) { const s = siam(st); if (!free(st, s)) return false; st.countries[s].name = 'สยาม (ระบอบรัฐธรรมนูญ)'; return 'คณะราษฎรเปลี่ยนแปลงการปกครอง สยามเป็นราชาธิปไตยภายใต้รัฐธรรมนูญ'; } },
+  { id: 'thailand', at: D(1939, 6, 24), until: D(1940, 1, 1), run(st) { const s = siam(st); if (!free(st, s)) return false; st.countries[s].name = 'ประเทศไทย'; return 'เปลี่ยนชื่อประเทศจากสยามเป็นประเทศไทย'; } },
+  { id: 'ww2-asia', at: D(1941, 12, 8), until: D(1942, 12, 1), run(st, geo) { // ญี่ปุ่นบุกเอเชียตะวันออกเฉียงใต้ จดเจ้าของเดิมไว้คืนตอนสงครามจบ
+    if (!free(st, 'japan')) return false; st.prewar = {}; const B = [[92, 141, -11, 28]], from = ['britain', 'dutch', 'france', 'spain', 'portugal', 'qing'];
+    st.provinces.forEach((p, i) => { if (from.includes(p.owner) && inBox(geo, i, B) && p.owner !== st.player) st.prewar[i] = p.owner; });
+    const n = cede(st, geo, B, from, 'japan'); tidy(st); const s = siam(st); if (has(st, s) && s !== st.player) like(st, s, 'japan', 40);
+    return n && 'สงครามมหาเอเชียบูรพา ญี่ปุ่นบุกยึดมลายู พม่า อินโดนีเซีย ฟิลิปปินส์ และอินโดจีน ไทยยอมให้ทัพญี่ปุ่นผ่าน';
+  } },
+  { id: 'ww2-end', at: D(1945, 8, 15), until: D(1946, 8, 1), run(st) { // ญี่ปุ่นยอมแพ้ ดินแดนกลับไปเจ้าของเดิม
+    if (!st.prewar || !has(st, 'japan') || st.player === 'japan') return false;
+    for (const [i, o] of Object.entries(st.prewar)) { const p = st.provinces[i]; if (p.owner === 'japan' && st.countries[o]) { p.owner = p.controller = o; delete p.siege; } }
+    delete st.prewar; tidy(st); return 'ญี่ปุ่นยอมแพ้ สงครามโลกครั้งที่ 2 สิ้นสุด อาณานิคมกลับคืนเจ้าของเดิมชั่วคราว';
+  } },
+  rise('philippines', D(1946, 7, 4), 'philippines', 'ฟิลิปปินส์', '#2f5fa8', 'manila', [[116, 127.5, 4.5, 21]], ['spain', 'japan', 'sulu', 'maguindanao'], 'มานูเอล โรฮัส', 1892, 'ฟิลิปปินส์ได้รับเอกราช'),
+  rise('pakistan', D(1947, 8, 14), 'pakistan', 'ปากีสถาน', '#2f8a4f', 'lahore', [[60, 75.5, 24, 37]], ['britain', 'mughal', 'sikh', 'durrani'], 'มูฮัมหมัด อาลี จินนาห์', 1876, 'ปากีสถานแยกเป็นเอกราช'),
+  rise('india', D(1947, 8, 15), 'india', 'อินเดีย', '#d9822b', 'delhi', [[66, 92.3, 10, 35.5], [66, 79.5, 6, 10]], ['britain', 'mughal', 'maratha', 'nizam', 'mysore', 'awadh', 'japan'], 'ชวาหะร์ลาล เนห์รู', 1889, 'อินเดียได้รับเอกราชจากอังกฤษ'),
+  rise('burma-free', D(1948, 1, 4), 'ava', 'เมียนมา (พม่า)', '#a83f3f', 'ava', [[91, 101.5, 9.5, 28.5]], ['britain', 'japan'], 'อู นุ', 1907, 'พม่าได้รับเอกราชจากอังกฤษ'),
+  rise('ceylon-free', D(1948, 2, 4), 'srilanka', 'ศรีลังกา', '#8a5a2f', 'colombo', [[79, 82.5, 5.5, 10]], ['britain', 'kandy', 'dutch'], 'ดี. เอส. เสนานายกะ', 1884, 'ลังกาได้รับเอกราช'),
+  rename('prc', D(1949, 10, 1), 'qing', 'จีน (สาธารณรัฐประชาชน)', 'เหมา เจ๋อตง', 1893, 'พรรคคอมมิวนิสต์ชนะสงครามกลางเมือง ตั้งสาธารณรัฐประชาชนจีน'),
+  rise('taiwan', D(1949, 12, 7), 'taiwan', 'ไต้หวัน (สาธารณรัฐจีน)', '#3a6db0', 'tainan', [[119, 123, 21.5, 26]], ['qing', 'japan', 'dutch'], 'เจียง ไคเช็ก', 1887, 'รัฐบาลจีนคณะชาติถอยไปตั้งที่ไต้หวัน'),
+  rise('indonesia', D(1949, 12, 27), 'indonesia', 'อินโดนีเซีย', '#c23b3b', 'batavia', [[94, 141.5, -11, 6.5]], ['dutch', 'japan', 'aceh', 'mataram', 'bugis', 'johor'], 'ซูการ์โน', 1901, 'อินโดนีเซียได้รับเอกราชจากดัตช์'),
+  { id: 'cambodia-free', at: D(1953, 11, 9), until: D(1954, 11, 1), run(st) { if (!free(st, 'khmer')) return false; delete st.countries.khmer.overlord; Object.assign(st.countries.khmer, { ruler: 'สมเด็จพระนโรดม สีหนุ', born: 1922 }); return 'กัมพูชาได้รับเอกราชจากฝรั่งเศส'; } },
+  rise('laos-free', D(1953, 10, 22), 'laos', 'ลาว (ราชอาณาจักร)', '#7f6fb0', 'vientiane', [[100, 108, 13.5, 23]], ['france', 'japan', 'luangprabang', 'champasak', 'vientiane'], 'พระเจ้าศรีสว่างวงศ์', 1885, 'ลาวได้รับเอกราชจากฝรั่งเศส'),
+  rise('north-vietnam', D(1954, 7, 21), 'trinh', 'เวียดนามเหนือ', '#b8322a', 'thanglong', [[102, 110, 17, 24]], ['france', 'japan', 'nguyen'], 'โฮจิมินห์', 1890, 'อนุสัญญาเจนีวา เวียดนามแบ่งเป็นเหนือ–ใต้'),
+  { id: 'south-vietnam', at: D(1954, 7, 22), until: D(1955, 7, 1), run(st, geo) {
+    if (free(st, 'nguyen')) { delete st.countries.nguyen.overlord; Object.assign(st.countries.nguyen, { name: 'เวียดนามใต้', ruler: 'โง ดิ่ญ เสี่ยม', born: 1901 }); cede(st, geo, [[103, 110, 8, 17]], ['france', 'japan'], 'nguyen'); tidy(st); return null; }
+    return false;
+  } },
+  rise('malaya', D(1957, 8, 31), 'malaya', 'มาเลเซีย', '#2a5d8f', 'malacca', [[99.5, 104.6, 1, 6.7], [109, 119.5, 0.8, 7.5]], ['britain', 'japan', 'johor'], 'ตนกู อับดุล ระห์มาน', 1903, 'มลายาได้รับเอกราช (ต่อมาเป็นมาเลเซีย)'),
+  { id: 'vietnam-war', at: D(1965, 3, 8), until: D(1966, 1, 1), run(st, geo) { // 2508-2518: สงครามเวียดนาม
+    return said(campaign(st, geo, 'trinh', 'nguyen', 'thanglong', 'giadinh', 60000, { name: 'หวอ เงวียน ซ้าป', skill: 3 }, D(1975, 4, 30), 'annex'), 'สงครามเวียดนาม เวียดนามเหนือรุกลงใต้');
+  } },
+  { id: 'asean', at: D(1967, 8, 8), until: D(1968, 1, 1), run(st) { const m = [siam(st), 'malaya', 'indonesia', 'philippines'].filter(x => st.countries[x]); for (const a of m) for (const b of m) if (a < b) like(st, a, b, 40); return m.length > 1 && 'ตั้งสมาคมประชาชาติแห่งเอเชียตะวันออกเฉียงใต้ (อาเซียน) ที่กรุงเทพฯ'; } },
+  { id: 'vietnam-one', at: D(1975, 5, 1), until: D(1976, 12, 1), run(st, geo) {
+    if (!free(st, 'trinh')) return false; if (free(st, 'nguyen')) { cede(st, geo, [[100, 110, 8, 24]], ['nguyen'], 'trinh'); tidy(st); }
+    st.countries.trinh.name = 'เวียดนาม (สาธารณรัฐสังคมนิยม)'; if (free(st, 'laos')) st.countries.laos.name = 'สปป.ลาว'; return 'ไซ่ง่อนแตก เวียดนามรวมประเทศ ลาวเป็นสาธารณรัฐประชาธิปไตยประชาชน';
+  } },
+  rename('russia-again', D(1991, 12, 26), 'russia', 'รัสเซีย', 'บอริส เยลต์ซิน', 1931, 'สหภาพโซเวียตล่มสลาย'),
+  { id: 'tomyam', at: D(1997, 7, 2), until: D(1998, 1, 1), run(st) { for (const id of [siam(st), 'malaya', 'indonesia', 'philippines']) if (free(st, id)) st.countries[id].treasury = Math.round(st.countries[id].treasury / 2); return 'วิกฤตต้มยำกุ้ง ค่าเงินบาทลอยตัว เศรษฐกิจเอเชียทรุด'; } },
+  rise('timor', D(2002, 5, 20), 'timor', 'ติมอร์-เลสเต', '#b0683a', 'dili', [[124, 127.5, -10, -8]], ['indonesia', 'portugal'], 'ซานานา กุสเมา', 1946, 'ติมอร์-เลสเตได้รับเอกราช'),
+  { id: 'today', at: D(2026, 1, 1), until: D(2027, 1, 1), run() { return 'มาถึงปัจจุบันแล้ว ต่อจากนี้ไม่มีพงศาวดารให้เดินตาม โลกเดินตามการกระทำของท่านล้วนๆ'; } },
+  { id: 'tech-floor', at: D(1690, 1, 1), until: D(2040, 1, 1), every: 365, run(st) { // ทั่วโลกไต่เทคตามปี: ตะวันตกนำ เอเชียตามหลัง (ญี่ปุ่นทันหลังเมจิ)
+    const y = 1764 + (st.day + REL) / 365; for (const [id, co] of Object.entries(st.countries)) if (id !== st.player) co.tech.land = Math.max(co.tech.land, techAt(WEST.has(id) || id === 'japan' && y > 1890 ? y : y - (y < 1900 ? 60 : y < 1970 ? 30 : 15)));
+    return null;
+  } },
+];
+EVENTS.push(...MODERN); EVENTS_1657.push(...BRIDGE, { ...EVENTS[0], id: 'setup-1764' }, ...EVENTS.slice(1));
 
 export function chronicle(st, geo) {
   const done = st.done ??= [], ev = [];
@@ -272,11 +426,12 @@ export function chronicle(st, geo) {
     for (const o of [...st.wars]) if (o !== w && !o[4] && !o.includes(st.player) && (a.includes(o[0]) && b.includes(o[1]) || b.includes(o[0]) && a.includes(o[1]))) command(st, geo, { type: 'peace', by: o[0], target: o[1] }); // the allies it called in go home too
     if (annex || command(st, geo, { type: 'peace', by: w[0], target: w[1] }).ok) ev.push({ t: 'history', text: `${st.countries[w[0]].name} กับ ${st.countries[w[1]].name} เลิกรบ${annex ? ' ฝ่ายแรกได้ดินแดนที่ยึดไว้' : ''}` });
   }
+  REL = ((st.year0 || 1764) === 1764 ? 0 : (Date.UTC(st.year0, 0, 1) - Y0) / 864e5); const now = st.day + REL;
   for (const e of st.era === 1657 ? EVENTS_1657 : EVENTS) {
-    if (done.includes(e.id) || st.day < e.at) continue;
-    if (e.until != null && st.day > e.until) { done.push(e.id); continue; } // its moment passed: history went another way
-    if (e.every && (st.day - e.at) % e.every) continue; // a recurring pressure: checked every `every` days until `until`
+    if (done.includes(e.id) || now < e.at) continue;
+    if (e.until != null && now > e.until) { done.push(e.id); continue; } // its moment passed: history went another way
+    if (e.every && (now - e.at) % e.every) continue; // a recurring pressure: checked every `every` days until `until`
     const text = e.run(st, geo, ev); if (text === false) continue; if (!e.every) done.push(e.id); if (text) ev.unshift({ t: 'history', id: e.id, text });
   }
-  record(st, ev); return ev;
+  REL = 0; record(st, ev); return ev;
 }

@@ -145,3 +145,17 @@ Branch: `ccr-d6153f1d-if0nqc` · ทดสอบ: `cd map && npm test` (ต้�
 - Effects: food adds 25% to that town's tax; a trade good adds +4 gold/month; iron makes musket recruits 30% cheaper; elephants add 10% to army strength and horses 5%. co.goods is recomputed monthly.
 - Economy: taxPerPop .0003, upkeep .3/1000 men, and a 3% monthly court drain on the treasury. A bankrupt realm's troops desert at 3% a month.
 - An army the player moves gets `manual` (travel days + 30), and the realm's automation leaves it alone until then. In peacetime the AI does not recruit from the player's manpower.
+
+## History to the present (history.js BRIDGE, MODERN)
+- An event's at/until are days from 1 Jan 1764, fixed when the module loads. Inside run(), D() returns the save's own day numbers, because chronicle sets REL.
+- EVENTS (1764 era) = the 1764–1782 script + MODERN. EVENTS_1657 = Narai + BRIDGE (1689–1764) + a copy of the 1764 setup (id setup-1764) + EVENTS.
+- Helpers:
+  - colony(): cedes provinces by region boxes from listed realms. If the player is in the way, they get a war instead (2-year annex campaign).
+  - rise(): a new or reborn realm at a seat site.
+  - rename(), king(): name and ruler changes.
+  - tidy(): removes realms that have no land left and moves capitals that were lost.
+- tech-floor: every year the world's tech rises with the date. The West leads, Asia trails by 60 years before 1900, 30 before 1970, then 15. Japan catches up after Meiji.
+- In a scripted world (st.done), AI peace never annexes, so only history and the player redraw borders. Without that, 260 years of AI wars left only about 20 realms.
+- AI standing armies stay under 4% of the population, and idle armies standing in the same province merge.
+- A failed sally only pauses a siege. Before this, a garrison that kept sallying out could hold a siege at 0 forever.
+- Full-length check: `node /tmp/long.mjs 1764|1657` (about 1–2 minutes each). It is not in npm test.

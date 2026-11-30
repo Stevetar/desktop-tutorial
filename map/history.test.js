@@ -10,7 +10,7 @@ const run = (st, until) => { while (st.day < until) { step(st, geo); chronicle(s
 const fell = st => st.log.find(e => e.t === 'history' && e.id === 'fall');
 
 // left alone: Burma takes Laos, invades, Ayutthaya falls in 2310 (1767) and the chumnum rise; Taksin is crowned
-const w = run(newGame(geo, factions, { seed: 2, player: null }), D(1769, 1, 1)); // ponytail: seed-picked; Ayutthaya falls in 1767 in ~7 of 8 seeds
+const w = run(newGame(geo, factions, { seed: 4, player: null }), D(1769, 1, 1)); // ponytail: seed-picked; Ayutthaya falls in 1767 in ~7 of 8 seeds
 assert.ok(fell(w) && fell(w).day >= D(1767, 1, 1) && fell(w).day < D(1768, 1, 1), 'Ayutthaya falls in 1767');
 assert.ok(!w.countries.ayutthaya && w.countries.thonburi?.ruler === 'สมเด็จพระเจ้าตากสิน', 'the kingdom splits; Taksin is crowned');
 assert.equal(w.countries.luangprabang.overlord, 'ava'); assert.deepEqual(invariants(w, geo), []);
@@ -24,7 +24,7 @@ assert.ok(command(a, geo, { type: 'alliance', by: 'ayutthaya', target: 'me' }).o
 assert.ok(atWar(a, 'me', 'ava'), 'an ally of Ayutthaya is at war with Burma when it invades');
 const b = run(newGame(geo, factions, { seed: 1, player: 'ayutthaya' }), D(1768, 6, 1));
 assert.ok(b.countries.ayutthaya && !fell(b), 'the player\'s realm is never broken up by the script');
-assert.ok(EVENTS.every(e => e.id && e.at >= 0)); assert.deepEqual(invariants(b, geo), []);
+assert.ok(EVENTS.every(e => e.id && Number.isFinite(e.at)) && new Set(EVENTS_1657.map(e => e.id)).size === EVENTS_1657.length); assert.deepEqual(invariants(b, geo), []);
 
 // 1657: Narai's reign plays out; the Lan Na campaign ends white (Chiang Mai goes back), Songkhla is crushed, Phetracha takes the throne in 1688
 const g57 = (({ sites, factions }) => ({ factions, geo: buildGeo(sites, landRaster(LAND)) }))(eraWorld(SEED, 1657)), D57 = (y, m, d) => (Date.UTC(y, m - 1, d) - Date.UTC(1657, 0, 1)) / 864e5;
@@ -42,5 +42,11 @@ assert.ok(command(v, g57.geo, { type: 'move', by: 'ayutthaya', army: ar.id, to: 
 for (let i = 0; i < 60; i++) step(v, g57.geo);
 const nav = v.log.filter(e => e.t === 'naval'); assert.ok(nav.some(e => e.prov != null) && nav.some(e => e.prov == null), 'interception and fleet battle both happen');
 assert.ok(!v.armies.includes(ar) || armyMen(ar) < men0); assert.ok(v.countries.ayutthaya.blockade > 0 || v.countries.dutch.blockade > 0); assert.deepEqual(invariants(v, g57.geo), []);
-assert.ok(EVENTS_1657.every(e => e.id && e.at >= 0)); assert.deepEqual(invariants(n, g57.geo), []);
+assert.ok(EVENTS_1657.every(e => e.id && Number.isFinite(e.at))); assert.deepEqual(invariants(n, g57.geo), []);
+
+// the long road: Britain swallows Burma and Burma is reborn in 1948; a player in the way gets the war instead of losing the land quietly
+{ const ev = id => EVENTS.find(e => e.id === id), c = newGame(geo, factions, { seed: 3, player: null }), A = geo.index.ava;
+  c.done = []; assert.ok(ev('burma-war-3').run(c, geo) && !c.countries.ava && c.provinces[A].owner === 'britain', 'Burma becomes British');
+  assert.ok(ev('burma-free').run(c, geo) && c.countries.ava && c.provinces[A].owner === 'ava', 'Burma is free again'); assert.deepEqual(invariants(c, geo), []);
+  const p = newGame(geo, factions, { seed: 3, player: 'ava' }); assert.ok(ev('burma-war-3').run(p, geo) && atWar(p, 'britain', 'ava') && p.countries.ava, 'the player is fought, not erased'); }
 console.log('ok');

@@ -249,7 +249,7 @@ export function command(st, geo, c) {
       const pair = [c.by, c.target]; st.wars = (st.wars || []).filter(w => !(pair.includes(w[0]) && pair.includes(w[1])));
       for (const p of st.provinces) if (pair.includes(p.owner) && pair.includes(p.controller)) { p.controller = p.owner; delete p.siege; }
       if (c.type === 'alliance') { (co.allies ??= []).push(c.target); (t.allies ??= []).push(c.by); like(st, c.by, c.target, 20); }
-      else { st.countries[sub].overlord = lord; st.countries[sub].allies = (st.countries[sub].allies || []).filter(x => x !== lord); like(st, lord, sub, 10); }
+      else { st.countries[sub].overlord = lord; st.countries[sub].allies = (st.countries[sub].allies || []).filter(x => x !== lord); st.countries[lord].allies = (st.countries[lord].allies || []).filter(x => x !== sub); like(st, lord, sub, 10); }
       return { ok: true };
     }
     case 'break': { // { by, target } end an alliance, or release a vassal; a vassal breaks free only by war
@@ -439,12 +439,12 @@ function wound(side, hit) {
   return lost;
 }
 // An army that holds an enemy-controlled province uncontested takes it after occupyDays + fort × siegeDaysPerFort × roll (0.7…1.3).
-// Control changes, ownership doesn't (until peace). ponytail: any army size can siege; a fight that day resets the siege
+// Control changes, ownership doesn't (until peace). ponytail: any army size can siege; a fight that day pauses it, losing the field ends it
 function sieges(st, ev, fought) {
   const by = new Map();
   for (const a of st.armies) if (!a.retreat && !a.path && !fought.has(a.id) && !by.has(a.prov) && atWar(st, a.owner, st.provinces[a.prov].controller)) by.set(a.prov, a.owner);
   st.provinces.forEach((p, i) => {
-    const b = by.get(i); if (!b) { delete p.siege; return; }
+    const b = by.get(i); if (!b) { if (!(p.siege && atWar(st, p.siege.by, p.controller) && st.armies.some(a => a.prov === i && a.owner === p.siege.by && !a.retreat))) delete p.siege; return; } // a sally that fails only pauses the siege
     if (p.siege?.by !== b) p.siege = { by: b, days: 0, need: Math.ceil(RULES.occupyDays + p.fort * RULES.siegeDaysPerFort * (1.3 - Math.floor(rnd(st) * 10) / 15)) };
     if (++p.siege.days >= p.siege.need) { ev.push({ t: 'occupied', prov: i, by: b, from: p.controller, owner: p.owner }); p.controller = b; delete p.siege; }
   });
@@ -480,7 +480,7 @@ function ai(st, geo, ev) {
           continue;
         }
         const w = st.wars.find(w => w.includes(id) && w.includes(f)); if (st.day - w[2] < RULES.warMinDays || w[3] > st.day || w[4]) continue; // w[3]: a scripted war the AI won't end before that day; w[4]: the script ends it
-        if (rnd(st) < .3 && command(st, geo, { type: 'peace', by: id, target: f, annex: true }).ok) ev.push({ t: 'peace', by: id, target: f, annex: true });
+        if (rnd(st) < .3 && (!st.done || [id, f].includes(st.player)) && command(st, geo, { type: 'peace', by: id, target: f, annex: true }).ok) ev.push({ t: 'peace', by: id, target: f, annex: true }); // ponytail: in a scripted world (st.done) only history and the player redraw borders
         else if (rnd(st) < .05 && command(st, geo, { type: 'peace', by: id, target: f }).ok) ev.push({ t: 'peace', by: id, target: f });
       }
       if (!foes().length && !co.overlord && !co.passive && rnd(st) < RULES.warChance) { // vassals leave war to their overlord; friends and their friends are off limits
@@ -489,7 +489,10 @@ function ai(st, geo, ev) {
         if (prey && command(st, geo, { type: 'declare', by: id, target: prey }).ok) ev.push({ t: 'war', by: id, target: prey });
       }
     }
-    if (co.treasury > 50 && co.manpower > 1000 && (id !== st.player || st.wars.some(w => w.includes(id)))) { // the player's own draft is left for the player in peacetime
+    { const at = {}; for (const a of st.armies.filter(a => a.owner === id && !a.path && !a.retreat && a.goal == null && !(a.manual > st.day))) { const b = at[a.prov]; if (!b) { at[a.prov] = a; continue; } // idle armies standing together become one
+      for (const [u, v] of Object.entries(a.units)) b.units[u] = (b.units[u] || 0) + v; b.general ??= a.general; a.units = {}; } st.armies = st.armies.filter(a => Object.keys(a.units).length); }
+    const men = st.armies.reduce((n, a) => n + (a.owner === id ? armyMen(a) : 0), 0), pop = st.provinces.reduce((n, p) => n + (p.owner === id ? p.pop : 0), 0) + st.settlements.reduce((n, t) => n + (st.provinces[t.prov].owner === id ? t.pop : 0), 0);
+    if (co.treasury > 50 && co.manpower > 1000 && men < pop * .04 && (id !== st.player || st.wars.some(w => w.includes(id)))) { // ponytail: standing armies stay under 4% of the people // the player's own draft is left for the player in peacetime
       const unit = ['armor', 'infantry', 'rifles', 'musket', 'levy'].find(u => UNIT_TYPES[u].tech <= co.tech.land && !lacks(co, UNIT_TYPES[u].tech).length), men = Math.min(RULES.aiRecruit, Math.floor(co.manpower / 2), Math.floor(co.treasury / 2 / UNIT_TYPES[unit].cost * 1000));
       const open = held.filter(i => !st.provinces[i].siege); if (open.length) command(st, geo, { type: 'recruit', by: id, prov: open.includes(co.capital) ? co.capital : open[0], unit, men });
     }
