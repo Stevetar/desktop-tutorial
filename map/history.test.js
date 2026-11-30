@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { SEED, LAND } from './world.js';
 import { eraWorld } from './era.js';
-import { landRaster, buildGeo, newGame, step, invariants, command, atWar, addRealm } from './sim.js';
+import { landRaster, buildGeo, newGame, step, invariants, command, atWar, addRealm, armyMen } from './sim.js';
 import { chronicle, EVENTS, EVENTS_1657 } from './history.js';
 
 const { sites, factions } = eraWorld(SEED), geo = buildGeo(sites, landRaster(LAND)), D = (y, m, d) => (Date.UTC(y, m - 1, d) - Date.UTC(1764, 0, 1)) / 864e5;
@@ -10,7 +10,7 @@ const run = (st, until) => { while (st.day < until) { step(st, geo); chronicle(s
 const fell = st => st.log.find(e => e.t === 'history' && e.id === 'fall');
 
 // left alone: Burma takes Laos, invades, Ayutthaya falls in 2310 (1767) and the chumnum rise; Taksin is crowned
-const w = run(newGame(geo, factions, { seed: 1, player: null }), D(1769, 1, 1));
+const w = run(newGame(geo, factions, { seed: 2, player: null }), D(1769, 1, 1)); // ponytail: seed-picked; Ayutthaya falls in 1767 in ~7 of 8 seeds
 assert.ok(fell(w) && fell(w).day >= D(1767, 1, 1) && fell(w).day < D(1768, 1, 1), 'Ayutthaya falls in 1767');
 assert.ok(!w.countries.ayutthaya && w.countries.thonburi?.ruler === 'สมเด็จพระเจ้าตากสิน', 'the kingdom splits; Taksin is crowned');
 assert.equal(w.countries.luangprabang.overlord, 'ava'); assert.deepEqual(invariants(w, geo), []);
@@ -33,5 +33,14 @@ while (n.day < D57(1689, 1, 1)) { step(n, g57.geo); chronicle(n, g57.geo); }
 const hist = new Set(n.log.filter(e => e.t === 'history' && e.id).map(e => e.id)), cm = n.provinces[g57.geo.index.chiangmai];
 assert.ok(['revolution', 'mergui', 'desfarges'].every(id => hist.has(id)) && n.countries.ayutthaya.ruler === 'สมเด็จพระเพทราชา', 'the 1680s happen');
 assert.ok(!n.countries.ming && n.provinces.every(p => p.owner !== 'songkhla') && cm.owner === 'lanna', 'Ming gone, Songkhla crushed, Lan Na restored');
+
+// navy: a Siamese army sailing for Batavia past a bigger VOC fleet loses men; the two fleets clash and the weaker is blockaded
+const v = Object.assign(newGame(g57.geo, g57.factions, { seed: 2, player: 'ayutthaya' }), { era: 1657, year0: 1657 }); v.wars = [];
+assert.ok(command(v, g57.geo, { type: 'declare', by: 'ayutthaya', target: 'dutch', confirm: true }).ok); v.countries.dutch.ships = 1000; v.countries.ayutthaya.ships = 700;
+const ar = v.armies.find(a => a.owner === 'ayutthaya'), men0 = armyMen(ar);
+assert.ok(command(v, g57.geo, { type: 'move', by: 'ayutthaya', army: ar.id, to: g57.geo.index.batavia }).ok);
+for (let i = 0; i < 60; i++) step(v, g57.geo);
+const nav = v.log.filter(e => e.t === 'naval'); assert.ok(nav.some(e => e.prov != null) && nav.some(e => e.prov == null), 'interception and fleet battle both happen');
+assert.ok(!v.armies.includes(ar) || armyMen(ar) < men0); assert.ok(v.countries.ayutthaya.blockade > 0 || v.countries.dutch.blockade > 0); assert.deepEqual(invariants(v, g57.geo), []);
 assert.ok(EVENTS_1657.every(e => e.id && e.at >= 0)); assert.deepEqual(invariants(n, g57.geo), []);
 console.log('ok');

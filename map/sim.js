@@ -85,6 +85,8 @@ export const RULES = { armySpeed: 20, monthDays: 30, marchDays: 5, taxPerPop: .0
   killRate: .03, minMen: 50, moraleHit: 3, moraleDaily: .02, moraleRegen: .05, fortDefense: .25, occupyDays: 5, siegeDaysPerFort: 30,
   // sea: a ship carries shipMen; sailing is shipSpeed km/day between ports up to seaKm apart
   shipMen: 100, shipCost: 2, shipDays: 60, shipSpeed: 80, seaKm: 600,
+  // navy: a crossing past a bigger enemy fleet loses up to seaLoss of the army; warring fleets in reach fight monthly, the loser is blockaded (tax × blockadeTax)
+  seaLoss: .3, fleetClash: .05, blockadeTax: .7,
   // AI (monthly): war chance when at peace, peace after warMinDays, recruit when it can afford it; world events per realm per month
   warChance: .03, warMinDays: 180, offerDays: 60, vassalTax: .1, generalCost: 20, aiRecruit: 3000, harvest: .02, plague: .01 };
 // buildings live in a settlement; level 1-3; effects are per level
@@ -117,6 +119,24 @@ export const armyMen = a => Object.values(a.units).reduce((n, v) => n + v, 0);
 // ---------- war ----------
 // wars are pairs [a, b]; no alliances yet (phase 4)
 export const atWar = (st, a, b) => !!a && !!b && a !== b && (st.wars || []).some(w => w.includes(a) && w.includes(b));
+// ---------- navy: ships are a realm's pool (ponytail: no fleet pieces on the map); they fight where two warring realms' ports are in sea reach ----------
+const ports = (st, geo, id) => st.provinces.flatMap((p, i) => p.controller === id && geo.seats[i].coast ? [i] : []);
+// the strongest enemy fleet that can reach province i: an enemy with ships and a port there or a sea lane from there
+const foeFleet = (st, geo, id, i) => Object.keys(st.countries).filter(f => f !== id && st.countries[f].ships > 0 && atWar(st, id, f) && [i, ...geo.sea[i].map(e => e[0])].some(j => st.provinces[j].controller === f)).sort((x, y) => st.countries[y].ships - st.countries[x].ships)[0];
+function intercept(st, geo, a, ev) { // an army landing after a crossing: a bigger enemy fleet in reach sinks part of it
+  const f = foeFleet(st, geo, a.owner, a.prov); if (!f) return; const E = st.countries[f].ships, S = st.countries[a.owner].ships; if (E <= S) return;
+  const share = RULES.seaLoss * E / (E + S), before = armyMen(a); for (const u in a.units) a.units[u] = Math.max(1, Math.round(a.units[u] * (1 - share)));
+  st.countries[a.owner].ships = Math.round(S * (1 - share)); ev.push({ t: 'naval', by: f, target: a.owner, prov: a.prov, men: before - armyMen(a), sunk: S - st.countries[a.owner].ships });
+}
+function fleets(st, geo, ev) { // monthly clash of every warring pair whose fleets can reach each other; the weaker is blockaded for a month
+  for (const [x, y] of st.wars) {
+    const X = st.countries[x], Y = st.countries[y]; if (!(X?.ships > 0 && Y?.ships > 0)) continue;
+    const px = ports(st, geo, x); if (!ports(st, geo, y).some(j => px.some(i => dist(geo.seats[i], geo.seats[j]) < 2 * RULES.seaKm))) continue; // fleets sail two lanes out to fight
+    const lx = Math.min(X.ships, Math.round(Y.ships * RULES.fleetClash * (.5 + rnd(st)))), ly = Math.min(Y.ships, Math.round(X.ships * RULES.fleetClash * (.5 + rnd(st))));
+    X.ships -= lx; Y.ships -= ly; const [win, lose] = X.ships >= Y.ships ? [x, y] : [y, x]; st.countries[lose].blockade = st.day + RULES.monthDays;
+    if (lx + ly) ev.push({ t: 'naval', by: win, target: lose, sunk: win === x ? ly : lx, lost: win === x ? lx : ly });
+  }
+}
 const engaged = (st, a) => !a.retreat && st.armies.some(o => o.prov === a.prov && !o.retreat && atWar(st, a.owner, o.owner));
 // fighting power: each unit type counts with its own weapon tech (×1.3 per level, same scale as the old power sheet)
 export const strength = (st, side) => side.reduce((n, a) => n + (1 + .1 * (a.general?.skill || 0)) * Object.entries(a.units).reduce((m, [u, v]) => m + v * 1.3 ** (unitOf(st, u).tech - 2), 0), 0); // a general adds 10% per skill level
@@ -303,7 +323,8 @@ export function step(st, geo) {
     if (!a.path) continue;
     a.km += RULES.armySpeed;
     for (;;) {
-      const leg = edge(geo, a.prov, a.path[0]); if (!leg || a.km < leg[1]) break; a.km -= leg[1]; a.prov = a.path.shift();
+      const leg = edge(geo, a.prov, a.path[0]); if (!leg || a.km < leg[1]) break; a.km -= leg[1]; const from = a.prov; a.prov = a.path.shift();
+      if (!geo.adj[from].some(e => e[0] === a.prov)) intercept(st, geo, a, ev);
       if (!a.path.length) { a.path = null; a.km = 0; delete a.retreat; ev.push({ t: 'arrive', army: a.id, prov: a.prov }); break; }
       // marching into enemies stops the march (a retreating army slips through)
       if (!a.retreat && engaged(st, a)) { a.path = null; a.km = 0; ev.push({ t: 'engage', army: a.id, prov: a.prov }); break; }
@@ -334,13 +355,13 @@ export function step(st, geo) {
     }
     const pop = popBy(st);
     for (const [id, co] of Object.entries(st.countries)) {
-      const P = pop[id] || { pop: 0, tax: 0, mp: 0 }; co.treasury += P.tax * RULES.taxPerPop - (men[id] || 0) / 1000 * RULES.upkeepPer1000;
+      const P = pop[id] || { pop: 0, tax: 0, mp: 0 }; co.treasury += P.tax * RULES.taxPerPop * (co.blockade > st.day ? RULES.blockadeTax : 1) - (men[id] || 0) / 1000 * RULES.upkeepPer1000;
       co.manpower = Math.min(Math.max(Math.round(P.mp * RULES.manpowerCapPerPop), co.manpower), co.manpower + Math.round(P.mp * RULES.manpowerPerPop)); // ponytail: above the cap it just stops growing, so a fresh realm keeps its starting draft
       if (co.overlord && st.countries[co.overlord]) { const t = P.tax * RULES.taxPerPop * RULES.vassalTax; co.treasury -= t; st.countries[co.overlord].treasury += t; }
       if (co.treasury < 0) { co.treasury = 0; ev.push({ t: 'bankrupt', by: id }); } // ponytail: unpaid armies just zero the treasury for now; desertion comes with combat
     }
   }
-  if (st.day % RULES.monthDays === 0) { colonize(st, geo); ai(st, geo, ev); events(st, ev); rulers(st, ev);
+  if (st.day % RULES.monthDays === 0) { colonize(st, geo); fleets(st, geo, ev); ai(st, geo, ev); events(st, ev); rulers(st, ev);
     for (const k in st.rel) st.rel[k] -= Math.sign(st.rel[k]); st.offers = (st.offers || []).filter(o => st.day - o.day <= RULES.offerDays && atWar(st, o.by, o.to)); }
   else if (st.day % RULES.marchDays === 0) for (const [id, co] of Object.entries(st.countries)) if (co.auto !== false) march(st, geo, id);
   record(st, ev.filter(e => LOGGED.has(e.t)));
@@ -480,7 +501,7 @@ function events(st, ev) {
 }
 
 // ---------- history: notable events and the player's orders, newest last, capped ----------
-const LOGGED = new Set(['offer', 'succession', 'history', 'war', 'peace', 'occupied', 'shattered', 'destroyed', 'founded', 'built', 'project', 'ships', 'event', 'bankrupt', 'abandoned']);
+const LOGGED = new Set(['naval', 'offer', 'succession', 'history', 'war', 'peace', 'occupied', 'shattered', 'destroyed', 'founded', 'built', 'project', 'ships', 'event', 'bankrupt', 'abandoned']);
 export const record = (st, list) => { if (!list.length) return; st.log.push(...list.map(e => ({ day: st.day, ...e }))); if (st.log.length > RULES.logMax) st.log.splice(0, st.log.length - RULES.logMax); };
 
 // a realm leaves the world (scripted collapse): everything that points at it goes; its land and armies must already be handed on
@@ -519,7 +540,8 @@ export function orderGuide(st, geo) {
     '{"type":"found","lon":X,"lat":Y,"name":"ชื่อ"} · {"type":"build","settlement":ID,"building":"farm|market|barracks|fort"} · {"type":"ships","prov":"จังหวัด","n":N}',
     '{"type":"declare","target":"ฝ่าย"} (ถ้าเสียเปรียบระบบจะขอ "confirm":true) · {"type":"peace","target":"ฝ่าย","annex":true|false} · {"type":"project","id":"a-z","name":"ชื่อ","tech":N,"needs":["musket","barracks"]}',
     'การทูต (อีกฝ่ายอาจปฏิเสธ ระบบจะบอกเหตุผล): {"type":"alliance","target":"ฝ่าย"} · {"type":"vassal","target":"ฝ่าย"} (ให้เขาเป็นประเทศราชเรา) · {"type":"submit","target":"ฝ่าย"} (เรายอมเป็นประเทศราช) · {"type":"break","target":"ฝ่าย"} · {"type":"gift","target":"ฝ่าย","gold":N} · {"type":"general","army":ID,"name":"ชื่อแม่ทัพ"}',
-    `วัน ${st.day} · กำลังทัพเรา ${Math.round(might(st, me))} · เงิน ${Math.floor(co.treasury)} · กำลังพล ${co.manpower} · เรือ ${co.ships} · เทค ${co.tech.land} · สงคราม: ${st.wars.filter(w => w.includes(me)).map(w => w[0] === me ? w[1] : w[0]).join(', ') || '-'}`,
+    `วัน ${st.day} · กำลังทัพเรา ${Math.round(might(st, me))} · เงิน ${Math.floor(co.treasury)} · กำลังพล ${co.manpower} · เรือ ${co.ships} · เทค ${co.tech.land} · สงคราม: ${st.wars.filter(w => w.includes(me)).map(w => w[0] === me ? w[1] : w[0]).map(f => `${f} (เรือ ${st.countries[f].ships})`).join(', ') || '-'}${co.blockade > st.day ? ' · ⚓ ถูกปิดอ่าว ภาษีลด' : ''}`,
+    'ทัพเรือ: ข้ามทะเลขณะศัตรูมีเรือมากกว่าและมีท่าในระยะ จะถูกสกัดจมทหารได้ถึง 30% · กองเรือของคู่สงครามที่อยู่ในระยะรบกันทุกเดือน ฝ่ายแพ้ถูกปิดอ่าว (ต่อเรือเพิ่มด้วย ships)',
     'กองทัพ: ' + st.armies.filter(a => a.owner === me).map(a => `${a.id}@${name(a.prov)} ${armyMen(a)} นาย`).join(' · '),
     'เมือง: ' + st.settlements.filter(s => st.provinces[s.prov].controller === me).map(s => `${s.id} ${s.name}`).join(' · '),
     `ผู้ปกครอง: ${co.ruler || '-'}${co.overlord ? ' · เป็นประเทศราชของ ' + co.overlord : ''} · พันธมิตร: ${allies(st, me).join(', ') || '-'} · ข้อเสนอรอตอบ: ${(st.offers || []).filter(o => o.to === me).map(o => o.by + ' ขอสงบศึก (สั่ง peace เพื่อรับ)').join(', ') || '-'}`,

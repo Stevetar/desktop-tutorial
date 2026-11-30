@@ -135,3 +135,7 @@ Branch: `ccr-d6153f1d-if0nqc` · ทดสอบ: `cd map && npm test` (ต้�
 - `sim.era`/`sim.year0` pick the world (eraWorld(SEED, year)), the date shift, the host texts and the history list (history.js EVENTS vs EVENTS_1657).
 - 1657 script: rulers, Yongli flees (2202), Wu Sangui in Burma, Narai's Chiang Mai and Martaban campaigns, VOC blockade 2207, Lopburi, Songkhla 2223, Phaulkon, French embassy, Makassar revolt, Mergui war, Desfarges at Bangkok, the 2231 revolution.
 - When the player is the campaigning realm, the event only tells them ("ตามพงศาวดาร ช่วงนี้…"). Wars with an end tag (w[4]) are closed only by the script, and the allies they called in make peace with them.
+
+## Navy (sim.js intercept/fleets)
+- Ships stay a per-realm pool, with no fleet pieces on the map. An army that lands after a sea leg, while an enemy with more ships has a port in reach, loses up to 30% of its men plus ships.
+- Each month, warring realms whose ports are within 2 × seaKm fight a fleet battle. The weaker side is blockaded for a month (tax × 0.7). These show in the log as 'naval'.
