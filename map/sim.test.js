@@ -187,6 +187,12 @@ assert.equal(st.armies.filter(a => a.owner === 'fort').reduce((n, a) => n + army
   assert.deepEqual(applyOrders(g, geo, '{"type":"declare","target":"ava"}'), [], 'orders only count inside an orders block');
   assert.ok(applyOrders(g, geo, '```orders\n{"type":"declare","target":"ava"}\n```')[0].ok && atWar(g, 'me', 'ava'));
   assert.equal(g.log.filter(e => e.t === 'order').length, 4);
+  { // the enemy answers within days, not at the next month: an invader in their land draws their armies
+    const c = structuredClone(g), inv = c.armies.find(a => a.owner === 'me'), home = c.provinces.findIndex(p => p.owner === 'ava' && p.controller === 'ava');
+    inv.prov = home; inv.path = null; c.armies.filter(a => a.owner === 'ava').forEach(a => { a.path = null; });
+    for (let d = 0; d < RULES.marchDays * 2; d++) step(c, geo);
+    assert.ok(c.armies.some(a => a.owner === 'ava' && (a.prov === home || a.path?.at(-1) === home)), 'ava marches on the invader');
+  }
   // town names the host writes loosely still find the province
   const ay = geo.seats.findIndex(x => x.name === 'ซากกรุง (อยุธยา)');
   for (const v of ['ซากกรุง (อยุธยา)', 'อยุธยา', 'krung', String(ay), ay, { lon: geo.seats[ay].lon, lat: geo.seats[ay].lat }]) assert.equal(resolveProv(g, geo, v), ay, `resolve ${JSON.stringify(v)}`);

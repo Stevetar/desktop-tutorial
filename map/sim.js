@@ -77,7 +77,7 @@ const rnd = st => { let t = st.rng = st.rng + 0x6D2B79F5 | 0; t = Math.imul(t ^ 
 export const UNIT_TYPES = { // tech = weapon level (1-10); cost in treasury per 1000 men; the same scale the old power sheet used
   levy: { name: 'ทหารเกณฑ์', tech: 2, cost: 10 }, musket: { name: 'ทหารปืนคาบศิลา', tech: 3, cost: 25 },
 };
-export const RULES = { armySpeed: 20, monthDays: 30, taxPerPop: .002, manpowerPerPop: .0005, manpowerCapPerPop: .05, popGrowth: .001, upkeepPer1000: 1, recruitDays: 30,
+export const RULES = { armySpeed: 20, monthDays: 30, marchDays: 5, taxPerPop: .002, manpowerPerPop: .0005, manpowerCapPerPop: .05, popGrowth: .001, upkeepPer1000: 1, recruitDays: 30,
   // projects: cost = projectCost × (tech−1), days = projectDays × (tech−1); a project may reach at most one tech level above the realm's
   projectCost: 100, projectDays: 60, logMax: 500,
   rural: 2000, settlers: 200, foundCost: 20, foundDays: 60, spacingKm: 15, villageCap: 3000, maxLevel: 3, townGrowth: .02, settleChance: .06,
@@ -279,6 +279,7 @@ export function step(st, geo) {
     }
   }
   if (st.day % RULES.monthDays === 0) { colonize(st, geo); ai(st, geo, ev); events(st, ev); }
+  else if (st.day % RULES.marchDays === 0) for (const [id, co] of Object.entries(st.countries)) if (co.auto !== false) march(st, geo, id);
   record(st, ev.filter(e => LOGGED.has(e.t)));
   return ev;
 }
@@ -366,12 +367,21 @@ function ai(st, geo, ev) {
       const unit = co.tech.land >= 3 ? 'musket' : 'levy', men = Math.min(RULES.aiRecruit, Math.floor(co.manpower / 2), Math.floor(co.treasury / 2 / UNIT_TYPES[unit].cost * 1000));
       command(st, geo, { type: 'recruit', by: id, prov: held.includes(co.capital) ? co.capital : held[0], unit, men });
     }
-    const fs = foes(); if (!fs.length) continue;
-    for (const a of st.armies) {
-      if (a.owner !== id || a.path || a.retreat || engaged(st, a)) continue;
-      const p = route(geo, a.prov, i => fs.includes(st.provinces[i].controller));
-      if (p && p.length > 1) command(st, geo, { type: 'move', army: a.id, to: p.at(-1), by: id });
-    }
+    march(st, geo, id);
+  }
+}
+// war marching, every few days for every realm with auto on: drive invaders out of our land first, then go after enemy armies or enemy land.
+// AI realms drop a march to answer an invasion; the player's armies only move when idle. ponytail: no strength check, a small army still answers the call
+function march(st, geo, id) {
+  const fs = st.wars.filter(w => w.includes(id)).map(w => w[0] === id ? w[1] : w[0]); if (!fs.length) return;
+  const foeAt = new Set(st.armies.filter(a => fs.includes(a.owner) && !a.retreat).map(a => a.prov)), invaded = [...foeAt].filter(i => st.provinces[i].owner === id);
+  const incoming = new Set(st.armies.filter(o => fs.includes(o.owner) && o.path && !o.retreat).map(o => o.path[0]));
+  for (const a of st.armies) {
+    if (a.owner !== id || a.retreat || engaged(st, a)) continue;
+    if (!a.path && incoming.has(a.prov)) continue; // hold and meet them here; two armies chasing each other just swap provinces. ponytail: armies crossing mid-road don't fight
+    if (a.path && (id === st.player || !invaded.length || invaded.includes(a.path.at(-1)))) continue;
+    const p = (invaded.length && route(geo, a.prov, i => invaded.includes(i))) || route(geo, a.prov, i => foeAt.has(i) || fs.includes(st.provinces[i].controller));
+    if (p && p.length > 1 && p.at(-1) !== a.path?.at(-1)) command(st, geo, { type: 'move', army: a.id, to: p.at(-1), by: id });
   }
 }
 // world events, a monthly roll per realm: a good harvest fills the treasury, plague hits one town
