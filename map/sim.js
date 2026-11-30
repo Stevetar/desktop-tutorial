@@ -80,6 +80,7 @@ export const GOODS = { rice: ['ข้าว', '🌾', 'food'], fish: ['ปลา
   sappan: ['ไม้ฝาง', '🪵', 'trade'], tin: ['ดีบุก', '⛏', 'trade'], gold: ['ทองคำ', '🥇', 'trade'], spice: ['เครื่องเทศ', '🌶', 'trade'], silk: ['ไหม', '🧵', 'trade'], porcelain: ['เครื่องเคลือบ', '🏺', 'trade'],
   tea: ['ชา', '🍵', 'trade'], cotton: ['ฝ้าย', '🧶', 'trade'], ivory: ['งาช้าง', '🦷', 'trade'], iron: ['เหล็ก', '⚙', 'war'], horses: ['ม้า', '🐎', 'war'], elephants: ['ช้าง', '🐘', 'war'],
   // hidden under the ground from the start (seat.deep); a realm sees and uses one once its tech reaches the 4th field
+  sugar: ['น้ำตาล', '🍬', 'trade'], silver: ['แร่เงิน', '🥈', 'trade'], furs: ['ขนสัตว์', '🦫', 'trade'], tobacco: ['ยาสูบ', '🍂', 'trade'], coffee: ['กาแฟ', '☕', 'trade'],
   coal: ['ถ่านหิน', '⚫', 'deep', 4], oil: ['น้ำมัน', '🛢', 'deep', 6], aluminium: ['อะลูมิเนียม', '🔩', 'deep', 7], uranium: ['ยูเรเนียม', '☢', 'deep', 9] };
 // a project for a unit of tech ≥ n needs the realm to hold that good (coal only makes projects cheaper)
 export const NEEDS = [[6, 'oil'], [8, 'aluminium'], [10, 'uranium']];
@@ -88,7 +89,8 @@ const lacks = (co, tech) => NEEDS.filter(([t, g]) => tech >= t && !co.goods?.inc
 const DEEP = [[44, 60, 24, 38, 'oil', .7], [49, 51, 39, 41, 'oil', 1], [113, 116, 3.5, 6, 'oil', 1], [95, 106, -6, 6, 'oil', .3], [94, 97, 19, 22.5, 'oil', .6], [6, 10, 3, 7, 'oil', .5], [-100, -90, 26, 36, 'oil', .6],
   [-6, 2, 50, 56, 'coal', .7], [6, 9, 50, 52, 'coal', 1], [110, 120, 34, 42, 'coal', .5], [99, 100.5, 17.5, 19, 'coal', 1], [82, 88, 21, 25, 'coal', .4], [135, 142, 33, 42, 'coal', .3],
   [74, 86, 16, 24, 'aluminium', .4], [100.5, 104, 1, 5, 'aluminium', .5], [-15, -8, 8, 12, 'aluminium', .6], [130, 145, -20, -10, 'aluminium', .5],
-  [20, 30, -12, 0, 'uranium', .6], [60, 80, 42, 50, 'uranium', .4], [-110, -100, 50, 60, 'uranium', .5], [12, 15, 49, 51, 'uranium', 1]];
+  [20, 30, -12, 0, 'uranium', .6], [60, 80, 42, 50, 'uranium', .4], [-110, -100, 50, 60, 'uranium', .5], [12, 15, 49, 51, 'uranium', 1],
+  [-72, -62, 7, 11, 'oil', .7], [-99, -96, 19, 23, 'oil', .7], [10, 25, 26, 32, 'oil', .5], [3, 10, 28, 33, 'oil', .5], [-78, -76, 17.5, 18.7, 'aluminium', 1], [-82, -75, 37, 42, 'coal', .6], [27, 31, -28, -24, 'coal', .7]];
 const GOOD_EFFECT = { food: 'ภาษีเมืองนี้ +25%', trade: 'เงิน +4 ต่อเดือน', iron: 'ทหารปืนถูกลง 30%', horses: 'ทัพแกร่งขึ้น 5%', elephants: 'ทัพแกร่งขึ้น 10%',
   coal: 'โครงการถูกลง 30% (เทค 4)', oil: 'จำเป็นต่อหน่วยเทค 6+ (เทค 6)', aluminium: 'จำเป็นต่อหน่วยเทค 8+ (เทค 7)', uranium: 'จำเป็นต่อหน่วยเทค 10 (เทค 9)' };
 export const goodEffect = g => GOOD_EFFECT[['war', 'deep'].includes(GOODS[g]?.[2]) ? g : GOODS[g]?.[2]] || '';
@@ -98,6 +100,7 @@ const POOLS = [ // [lon0, lon1, lat0, lat1, pool]
   [92, 110, 9, 28, ['rice', 'rice', 'teak', 'elephants', 'hides', 'sappan', 'rice', 'ivory']], [92, 105, 0, 9, ['tin', 'tin', 'rice', 'spice', 'gold']],
   [95, 141, -11, 9, ['spice', 'spice', 'gold', 'tin', 'rice', 'spice']], [100, 146, 18, 50, ['silk', 'porcelain', 'tea', 'rice', 'iron', 'rice']], [68, 92, 5, 34, ['cotton', 'spice', 'rice', 'iron', 'cotton', 'elephants']],
   [40, 120, 34, 56, ['horses', 'horses', 'wheat', 'iron']], [25, 68, 12, 45, ['horses', 'cotton', 'wheat', 'silk']], [-12, 60, 35, 72, ['wheat', 'iron', 'wheat', 'fish', 'iron']], [-20, 55, -36, 15, ['gold', 'ivory', 'cotton']],
+  [-130, -50, 25, 62, ['furs', 'wheat', 'tobacco', 'furs', 'fish']], [-118, -58, 7, 25, ['sugar', 'sugar', 'coffee', 'tobacco', 'silver']], [-82, -34, -56, 7, ['sugar', 'silver', 'coffee', 'wheat', 'cotton', 'gold']],
 ];
 const goodAt = (s, coast) => { if (s.res && GOODS[s.res]) return s.res; let h = 0; for (const ch of s.id) h = (h * 31 + ch.charCodeAt(0)) | 0; h = Math.abs(h);
   if (coast && h % 4 === 0) return 'fish'; const p = POOLS.find(([a, b, c, d]) => s.lon >= a && s.lon < b && s.lat >= c && s.lat < d); return p ? p[4][(h >> 2) % p[4].length] : 'wheat'; };
@@ -145,6 +148,26 @@ export function newGame(geo, factions, { seed = 1771, player = 'fort' } = {}) {
   return st;
 }
 export const armyMen = a => Object.values(a.units).reduce((n, v) => n + v, 0);
+// a save made on an older map layout (og) carried onto the new one (geo): provinces match by seat id, everything else by position;
+// places the old map lacked start as a fresh world would have them, with their realms if those never existed in this save
+export function migrate(st, og, geo, factions) {
+  const near = s => { const i = geo.provAt(s.lon, s.lat); if (i >= 0) return i; let b = 0; geo.seats.forEach((t, j) => { if (dist(t, s) < dist(geo.seats[b], s)) b = j; }); return b; };
+  const map = og.seats.map(s => geo.index[s.id] ?? near(s)), at = i => map[i] ?? 0, fresh = newGame(geo, factions, { seed: 1, player: null });
+  const kept = new Set(og.seats.map(s => geo.index[s.id]).filter(i => i != null)), had = new Set(Object.keys(st.countries));
+  for (const co of Object.values(st.countries)) co.capital = at(co.capital);
+  const provs = fresh.provinces; og.seats.forEach((s, i) => { if (geo.index[s.id] != null) provs[geo.index[s.id]] = st.provinces[i]; });
+  for (const [i, p] of provs.entries()) { delete p.siege; for (const k of ['owner', 'controller']) if (p[k] && !st.countries[p[k]]) {
+    if (!kept.has(i) && fresh.countries[p[k]] && !st.gone?.[p[k]]) st.countries[p[k]] = fresh.countries[p[k]]; else p[k] = null; } }
+  for (const p of provs) if (!p.owner) p.controller = null;
+  st.provinces = provs;
+  for (const a of st.armies) { a.prov = at(a.prov); a.path = null; a.km = 0; delete a.retreat; if (a.goal != null) a.goal = at(a.goal); }
+  for (const t of st.settlements) { const q = geo.provAt(t.lon, t.lat); t.prov = t.seat || q < 0 ? at(t.prov) : q; }
+  for (const q of st.queue) if (q.prov != null) q.prov = at(q.prov);
+  st.seen = [...new Set((st.seen || []).map(at))]; if (st.prewar) st.prewar = Object.fromEntries(Object.entries(st.prewar).map(([i, o]) => [at(+i), o]));
+  for (const t of fresh.settlements) if (!kept.has(t.prov)) st.settlements.push({ ...t, id: st.nextId++ });
+  for (const a of fresh.armies) if (!had.has(a.owner) && st.countries[a.owner]) st.armies.push({ ...a, id: st.nextId++ });
+  return st;
+}
 // ---------- war ----------
 // wars are pairs [a, b]; no alliances yet (phase 4)
 export const atWar = (st, a, b) => !!a && !!b && a !== b && (st.wars || []).some(w => w.includes(a) && w.includes(b));

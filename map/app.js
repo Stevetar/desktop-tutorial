@@ -1,7 +1,7 @@
 import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER as P0, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, marchPos, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
-import { eraWorld, ERAS } from './era.js';
+import { eraWorld, ERAS, LAYOUT } from './era.js';
 import { chronicle } from './history.js';
-import { landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep } from './sim.js';
+import { landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, migrate } from './sim.js';
 let PLAYER = P0; // the sim mode plays whichever realm the save chose
 
 // ---------- utils ----------
@@ -234,7 +234,7 @@ function saveSim(remote = true) {
   simSaved = sim.day; const json = JSON.stringify(sim); try { localStorage.setItem(SKEY, json); } catch {}
   if (remote && db) db.doc('sim/main').set({ json, day: sim.day, t: Date.now() }).then(() => setSync('ok'), e => setSync(e?.code === 'invalid_argument' ? 'ro' : 'err'));
 }
-function newWorld(era = sim?.era || NEW_ERA, seed = Math.floor(Math.random() * 1e9)) { return Object.assign(newGame(geo, worldOf(era).factions, { seed, player: null }), { era, year0: era }); }
+function newWorld(era = sim?.era || NEW_ERA, seed = Math.floor(Math.random() * 1e9)) { return Object.assign(newGame(geo, worldOf(era).factions, { seed, player: null }), { era, year0: era, layout: LAYOUT }); }
 // setup: the player writes who they are in their own words; the host conjures it once, at creation (no god mode afterwards)
 let picking = null;
 function simSetup() { $('newRealm').hidden = false; $('toasts').replaceChildren(); eraText(); }
@@ -372,19 +372,21 @@ let state = replay(SEED, patches).state;
 // ---------- world simulation (sim.js) is the default; the old patch story stays reachable from the menu ----------
 const SIM = (localStorage.getItem('ironfort.mode') || 'sim') === 'sim', SKEY = 'ironfort.sim.v3';
 // a new world starts in an era of era.js (1657 Narai by default, or 1764 before the Burmese-Siamese war); saves without sim.era are 1764
-const NEW_ERA = 1657, WORLDS = {}, worldOf = y => WORLDS[y] ??= eraWorld(SEED, y), eraOf = () => ERAS[sim?.era || 1764];
+const NEW_ERA = 1657, WORLDS = {}, worldOf = (y, l = LAYOUT) => WORLDS[y + '.' + l] ??= eraWorld(SEED, y, l), eraOf = () => ERAS[sim?.era || 1764];
 // sim dates count from 1 Jan of the era's year; dateTH counts from 1771
 // the map's provinces: the era's towns plus the capitals players founded (sim.extraSites), so a new realm gets its own province
 let LANDR = null;
-const makeGeo = (extra = [], era = 1764) => buildGeo([...worldOf(era).sites, ...extra], LANDR ??= landRaster(LAND));
+const makeGeo = (extra = [], era = 1764, l = LAYOUT) => buildGeo([...worldOf(era, l).sites, ...extra], LANDR ??= landRaster(LAND));
+// a save on an older map layout (sim.layout, missing = 1) is moved onto the current one; null when it fits neither
+const fitGeo = n => { const l = n?.layout || 1, g = makeGeo(n?.extraSites, n?.era); if (l === LAYOUT) return n?.provinces?.length === g.seats.length ? g : null;
+  const og = makeGeo(n?.extraSites, n?.era, l); if (n?.provinces?.length !== og.seats.length) return null; migrate(n, og, g, worldOf(n.era || 1764).factions); n.layout = LAYOUT; return g; };
 const dTH = d => dateTH(SIM ? d - eraOf().shift : d);
 const CHAT = SIM ? 'simchat' : 'chat', MEMDOC = SIM ? 'sim/memory' : 'memory/main';
 let geo = null, sim = null, simSaved = 0;
 if (SIM) {
   try { sim = JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch { sim = null; }
-  geo = makeGeo(sim?.extraSites, sim?.era);
-  // a fresh world waits for the player to create a realm (sim.player null = setup); saves on another map layout are dropped
-  if (sim?.provinces?.length !== geo.seats.length) { geo = makeGeo([], NEW_ERA); sim = newWorld(NEW_ERA); }
+  // a fresh world waits for the player to create a realm (sim.player null = setup); saves that fit no layout are dropped
+  geo = sim && fitGeo(sim); if (!geo) { geo = makeGeo([], NEW_ERA); sim = newWorld(NEW_ERA); }
   if (sim.player) { PLAYER = sim.player; chronicle(sim, geo); } // older saves pick up the era's rulers and pacts
   state = simView();
 }
@@ -1302,7 +1304,7 @@ const syncTimer = setTimeout(() => { if ($('sync').dataset.k === 'wait') setSync
   // sim: the shared save wins when it is further along (another device played on); it must pass the invariants to be loaded
   if (SIM) { clearTimeout(syncTimer); setSync('ok'); db.doc('sim/main').get().then(doc => {
     const r = doc.data(); if (!r?.json || (sim.player && !(r.day > sim.day))) return;
-    let n; try { n = JSON.parse(r.json); } catch { return; } const g = makeGeo(n?.extraSites, n?.era); if (n?.provinces?.length !== g.seats.length || invariants(n, g).length) return;
+    let n; try { n = JSON.parse(r.json); } catch { return; } const g = n && fitGeo(n); if (!g || invariants(n, g).length) return;
     sim = n; geo = g; polProv = seenR = null; polSig = ''; PLAYER = sim.player || P0; $('toasts').replaceChildren(); resetTo(simView(), false); if (!sim.player) simSetup(); else toast([`โหลดเซฟจากคลาวด์: ${dTH(sim.day)}`]);
   }, () => {}); }
   db.collection('patches').onSnapshot(snap => { if (!snap.metadata.fromCache) clearTimeout(syncTimer); onRemote(snap); },

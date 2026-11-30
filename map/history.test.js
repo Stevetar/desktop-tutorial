@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { SEED, LAND } from './world.js';
 import { eraWorld } from './era.js';
-import { landRaster, buildGeo, newGame, step, invariants, command, atWar, addRealm, armyMen } from './sim.js';
+import { landRaster, buildGeo, newGame, step, invariants, command, atWar, addRealm, armyMen, migrate } from './sim.js';
 import { chronicle, EVENTS, EVENTS_1657 } from './history.js';
 
 const { sites, factions } = eraWorld(SEED), geo = buildGeo(sites, landRaster(LAND)), D = (y, m, d) => (Date.UTC(y, m - 1, d) - Date.UTC(1764, 0, 1)) / 864e5;
@@ -49,4 +49,10 @@ assert.ok(EVENTS_1657.every(e => e.id && Number.isFinite(e.at))); assert.deepEqu
   c.done = []; assert.ok(ev('burma-war-3').run(c, geo) && !c.countries.ava && c.provinces[A].owner === 'britain', 'Burma becomes British');
   assert.ok(ev('burma-free').run(c, geo) && c.countries.ava && c.provinces[A].owner === 'ava', 'Burma is free again'); assert.deepEqual(invariants(c, geo), []);
   const p = newGame(geo, factions, { seed: 3, player: 'ava' }); assert.ok(ev('burma-war-3').run(p, geo) && atWar(p, 'britain', 'ava') && p.countries.ava, 'the player is fought, not erased'); }
+// a save from the old map (no Americas/Africa) carries over: owners, armies and the clock survive, new lands appear
+{ const w1 = eraWorld(SEED, 1764, 1), og = buildGeo(w1.sites, landRaster(LAND)), m = newGame(og, w1.factions, { seed: 3, player: 'ayutthaya' });
+  for (let i = 0; i < 60; i++) step(m, og, []); const n = m.armies.length, day = m.day;
+  migrate(m, og, geo, factions); assert.deepEqual(invariants(m, geo), []);
+  assert.ok(m.day === day && m.armies.length >= n && m.provinces[geo.index.ayutthaya].owner === 'ayutthaya' && m.provinces[geo.index.newyork].owner === 'britain', 'old save migrates onto the new map');
+  for (let i = 0; i < 30; i++) step(m, geo, []); assert.deepEqual(invariants(m, geo), []); }
 console.log('ok');

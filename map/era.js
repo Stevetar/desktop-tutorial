@@ -77,4 +77,38 @@ export const ERAS = {
     hist: 'ประวัติศาสตร์เดินตามจริงเอง (พม่าตีหลวงพระบาง 2308, ยกมาล้อมกรุง 2308-2310, กรุงแตก 7 เม.ย. 2310 แตกเป็นชุมนุม, พระยาตากกู้กรุง, รัตนโกสินทร์ 2325, ยุคอาณานิคม ร.ศ. 112, 2475, สงครามโลก, เอกราชของเพื่อนบ้าน, สงครามเวียดนาม, อาเซียน จนถึงปัจจุบัน)', example: 'หรือ: ข้าคือพระเจ้าเอกทัศ' },
 };
 const cfg = { 1657: E1657, 1764: E1764 };
-export const eraWorld = (SEED, year = 1764) => build(SEED, cfg[year]);
+// ---------- layout 2: the Americas and Africa in depth. A save made on an older layout is carried over by sim.js migrate() ----------
+export const LAYOUT = 2;
+// id, name, lon, lat, [owner in 1657, owner in 1764] (null = not there yet), pop, walls, resource, name in 1657
+const WORLD2 = [
+  ['newyork', 'นิวยอร์ก', -74.0, 40.7, ['dutch', 'britain'], 15000, 1, 'furs', 'นิวอัมสเตอร์ดัม'], ['williamsburg', 'เวอร์จิเนีย (วิลเลียมสเบิร์ก)', -76.7, 37.3, ['britain', 'britain'], 8000, 1, 'tobacco'],
+  ['montreal', 'มอนทรีออล', -73.6, 45.5, ['france', 'britain'], 5000, 1, 'furs'], ['detroit', 'ดีทรอยต์', -83.0, 42.3, [null, 'britain'], 2000, 1, 'furs'],
+  ['santafe', 'ซานตาเฟ', -105.9, 35.7, ['spain', 'spain'], 3000, 1, 'horses'], ['guatemala', 'กัวเตมาลา', -90.5, 14.6, ['spain', 'spain'], 20000, 1, 'coffee'],
+  ['panama', 'ปานามา', -79.5, 9.0, ['spain', 'spain'], 8000, 2, 'silver'], ['caracas', 'การากัส', -66.9, 10.5, ['spain', 'spain'], 15000, 1, 'coffee'],
+  ['potosi', 'โปโตซี', -65.7, -19.6, ['spain', 'spain'], 100000, 1, 'silver'], ['recife', 'เรซีเฟ', -34.9, -8.05, ['portugal', 'portugal'], 15000, 1, 'sugar'],
+  ['tayasal', 'ตายาซัล (มายาอิตซา)', -89.9, 16.9, ['maya', null], 25000, 1, 'cotton'], ['onondaga', 'โอนันดากา (อิโรควัวส์)', -76.1, 43.0, ['iroquois', 'iroquois'], 12000, 0, 'furs'],
+  ['chota', 'โชตา (เชอโรกี)', -84.2, 35.5, ['cherokee', 'cherokee'], 10000, 0, 'hides'], ['comancheria', 'ดินแดนโคแมนชี', -101.0, 33.5, ['comanche', 'comanche'], 15000, 0, 'horses'],
+  ['paha', 'ปาฮาซาปา (ลาโกตา)', -103.5, 44.0, ['sioux', 'sioux'], 10000, 0, 'horses'], ['araucania', 'อาเราโก (มาปูเช)', -72.6, -38.7, ['mapuche', 'mapuche'], 20000, 0, 'wheat'],
+  ['timbuktu', 'ทิมบักตู', -3.0, 16.8, ['morocco', 'timbuktu'], 25000, 1, 'gold'], ['kano', 'คาโน', 8.5, 12.0, ['hausa', 'hausa'], 30000, 2, 'cotton'],
+  ['ngazargamu', 'งาซาร์กามู (บอร์นู)', 13.2, 13.0, ['bornu', 'bornu'], 25000, 2, 'horses'], ['benin', 'เบนิน', 5.6, 6.3, ['benin', 'benin'], 40000, 2, 'ivory'],
+  ['abomey', 'อาโบเม (ดาโฮมีย์)', 2.0, 7.2, ['dahomey', 'dahomey'], 15000, 1, 'cotton'], ['elmina', 'เอลมีนา', -1.35, 5.1, ['dutch', 'dutch'], 5000, 2, 'gold'],
+  ['saintlouis', 'แซ็งหลุยส์ (เซเนกัล)', -16.5, 16.0, ['france', 'france'], 4000, 1, 'cotton'], ['sennar', 'เซนนาร์ (ฟุนจ์)', 33.6, 13.6, ['funj', 'funj'], 30000, 1, 'gold'],
+  ['buganda', 'บูกันดา', 32.6, 0.3, ['buganda', 'buganda'], 20000, 0, 'coffee'], ['mombasa', 'มอมบาซา', 39.7, -4.05, ['portugal', 'oman'], 10000, 2, 'ivory'],
+  ['kilwa', 'คิลวา', 39.5, -8.95, ['portugal', 'oman'], 6000, 1, 'gold'], ['mutapa', 'มูตาปา (ซิมบับเว)', 31.0, -17.3, ['mutapa', 'mutapa'], 20000, 1, 'gold'],
+  ['antananarivo', 'อันตานานาริโว (เมรินา)', 47.5, -18.9, ['merina', 'merina'], 20000, 1, 'rice'], ['mogadishu', 'โมกาดิชู', 45.3, 2.05, ['neutral', 'neutral'], 10000, 1, 'spice'],
+];
+const FACTIONS2 = {
+  iroquois: ['สมาพันธ์อิโรควัวส์', '#6b8e4e', 6000], cherokee: ['เชอโรกี', '#8e6b4e', 4000], comanche: ['โคแมนชี', '#b08a4e', 5000], sioux: ['ลาโกตา (ซู)', '#7a5a3a', 4000],
+  mapuche: ['มาปูเช', '#4e7a8e', 6000], maya: ['มายาอิตซา', '#3a8e7a', 4000], timbuktu: ['ปาชาลิกทิมบักตู', '#c9a26b', 3000], hausa: ['นครรัฐเฮาซา', '#8e7a3a', 8000],
+  bornu: ['จักรวรรดิบอร์นู', '#a8743a', 10000], benin: ['ราชอาณาจักรเบนิน', '#8e3a3a', 10000], dahomey: ['ดาโฮมีย์', '#6e2f4f', 6000], funj: ['สุลต่านฟุนจ์ (เซนนาร์)', '#a89a5d', 8000],
+  buganda: ['บูกันดา', '#5d8a3a', 6000], mutapa: ['มูตาปา', '#8a6d3a', 6000], merina: ['เมรินา (มาดากัสการ์)', '#3a6d8a', 5000],
+};
+const SITES2 = { 1657: { quebec: ['france'], neworleans: ['neutral'], saintdomingue: ['spain', 'ซานโตโดมิงโก'], zanzibar: ['portugal'] } };
+export const eraWorld = (SEED, year = 1764, layout = LAYOUT) => {
+  const w = build(SEED, cfg[year]); if (layout < 2) return w; const k = year === 1657 ? 0 : 1;
+  for (const [id, sp] of Object.entries(SITES2[year] || {})) { const x = w.sites.find(t => t.id === id); if (x) Object.assign(x, { owner: sp[0], ...(sp[1] ? { name: sp[1] } : {}) }); }
+  for (const [id, name, lon, lat, owners, pop, walls, res, old] of WORLD2) if (owners[k]) w.sites.push({ id, name: k ? name : old || name, lon, lat, owner: owners[k], pop, walls, res, kind: pop >= 10000 ? 'city' : 'town', reach: 1.5 });
+  const used = new Set(w.sites.map(t => t.owner));
+  for (const [id, [name, color, land]] of Object.entries(FACTIONS2)) if (used.has(id) && !w.factions[id]) w.factions[id] = { name, color, army: { land, naval: 0, tech: 2 } };
+  return w;
+};
