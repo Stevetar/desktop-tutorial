@@ -283,9 +283,15 @@ console.log(`war soak: ${a.s.wars.length} wars open, battle-days ${a.seen.battle
   assert.ok(g.provinces[i].pop < p0 * (1 + RULES.popGrowth) ** 5 && armyMen(a) < m0, 'the town and the army there both lost people'); assert.deepEqual(invariants(g, geo), []); }
 // the player's covert plague: only on a reachable enemy town, costs gold, maybe works, maybe found out
 { const g = newGame(geo, SEED.factions, { player: 'fort' }); const fo = g.countries.fort; fo.treasury = 1e4; const far = g.provinces.findIndex((p, i) => p.controller === 'ava' && !geo.adj[i].some(([j]) => g.provinces[j].controller === 'fort'));
-  assert.match(applyOrders(g, geo, '```orders\n{"type":"plague","prov":' + far + '}\n```')[0].reason, /เข้าไม่ถึง/);
+  g.countries.fort.strain = 1;   assert.match(applyOrders(g, geo, '```orders\n{"type":"plague","prov":' + far + '}\n```')[0].reason, /เข้าไม่ถึง/); g.countries.fort.strain = 0;
   const near = g.provinces.findIndex((p, i) => p.controller && p.controller !== 'fort' && geo.adj[i].some(([j]) => g.provinces[j].controller === 'fort')); let sick = 0, caught = 0;
+  assert.match(applyOrders(g, geo, '```orders\n{"type":"plague","prov":' + near + '}\n```')[0].reason, /ยังไม่มีเชื้อ/, 'no strain, no plot');
+  const home = g.provinces.findIndex(p => p.controller === 'fort'); assert.match(command(g, geo, { type: 'strain', by: 'fort', prov: home }).reason, /ตำราโรค/);
+  assert.ok(command(g, geo, { type: 'lore', by: 'fort' }).ok); for (let d = 0; d <= RULES.loreDays; d++) step(g, geo); assert.ok(fo.lore, 'physicians learned');
+  delete g.sick?.[home]; delete g.immune?.[home]; assert.match(command(g, geo, { type: 'strain', by: 'fort', prov: home }).reason, /ไม่มีเชื้อ/, 'a healthy town has nothing to cultivate');
+  outbreak(g, home, []); assert.ok(command(g, geo, { type: 'strain', by: 'fort', prov: home }).ok && fo.strain === 1);
+  assert.ok(command(g, geo, { type: 'quarantine', by: 'fort', prov: home }).ok && g.provinces[home].closed); fo.treasury = 1e4; fo.strain = 40;
   for (let k = 0; k < 40; k++) { delete g.sick; delete g.immune; const r = applyOrders(g, geo, '```orders\n{"type":"plague","prov":' + near + '}\n```')[0]; assert.ok(r.ok, r.reason); sick += r.sick; caught += r.caught; }
-  assert.ok(sick > 5 && sick < 35 && caught > 5 && caught < 35 && fo.treasury === 1e4 - 40 * RULES.plotCost, `works ${sick}/40, caught ${caught}/40`);
+  assert.ok(sick > 15 && sick < 39 && caught > 5 && caught < 35 && fo.treasury === 1e4 - 40 * RULES.plotCost, `works ${sick}/40, caught ${caught}/40`);
   assert.equal(command(g, geo, { type: 'plague', by: 'ava', prov: near }).ok, false, 'the AI does not plot plagues'); assert.deepEqual(invariants(g, geo), []); }
 console.log('ok');

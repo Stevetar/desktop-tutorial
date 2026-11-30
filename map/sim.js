@@ -133,16 +133,19 @@ export const RULES = { truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays:
   warChance: .03, warMinDays: 180, offerDays: 60, vassalTax: .1, generalCost: 20, aiRecruit: 3000, harvest: .02, plague: .003,
   // disease (monthly): an outbreak lasts sickMonths in a province, kills sickToll of its people a month and may jump to each neighbour (land: spreadLand, port to port by sea: spreadSea; ×2 from or to a city);
   // a recovered province is immune for immuneDays. Armies in a sick province, or besieging longer than siegeSickDays, lose sickArmy a month
-  plotCost: 50, plotWorks: .5, plotCaught: .4, sickMonths: 4, sickToll: .015, spreadLand: .06, spreadSea: .03, immuneDays: 3650, sickArmy: .03, siegeSickDays: 90 };
+  plotCost: 50, plotWorks: .7, plotCaught: .4, loreCost: 150, loreDays: 180, strainCost: 30, strainLeak: .2, strainDays: 730,
+  // outbreaks arise from how a town lives: base chance a month × crowding, markets, ports, monsoon, siege, bankruptcy, soldiers; a hospital (per level) and closed gates cut it
+  sickBase: .00025, closedTax: .7, quarantineTech: 5, vaccineTech: 7, sickMonths: 4, sickToll: .015, spreadLand: .045, spreadSea: .02, immuneDays: 3650, sickArmy: .03, siegeSickDays: 90 };
 // what a build takes: a good's id, or a kind of good ('food', 'trade'); a realm without it pays RULES.importCost
 export const BUILD_NEEDS = { ships: 'teak', fort: 'iron', barracks: 'iron', farm: 'food', market: 'trade' };
-const dear = (co, what) => { const g = BUILD_NEEDS[what]; return !co.goods || co.goods.some(x => x === g || GOODS[x][2] === g) ? 1 : RULES.importCost; }; // goods unknown before the first month: no surcharge
+const dear = (co, what) => { const g = BUILD_NEEDS[what]; return !g || !co.goods || co.goods.some(x => x === g || GOODS[x][2] === g) ? 1 : RULES.importCost; }; // goods unknown before the first month: no surcharge
 // buildings live in a settlement; level 1-3; effects are per level
 export const BUILDINGS = {
   farm: { name: 'ไร่นา', cost: 15, days: 60, cap: 5000, growth: 1 },
   market: { name: 'ตลาด', cost: 30, days: 90, cap: 3000, tax: .25 },
   barracks: { name: 'ค่ายทหาร', cost: 25, days: 60, manpower: .5 },
   fort: { name: 'ป้อมปราการ', cost: 50, days: 180 },
+  hospital: { name: 'โอสถศาลา', cost: 30, days: 90, health: .3 }, // per level: outbreak chance and deaths −30%
 };
 // unit types: the built-in ones plus those a realm invented through a project (st.units, recruitable only by their inventor)
 export const unitOf = (st, u) => UNIT_TYPES[u] || st.units?.[u];
@@ -316,11 +319,27 @@ export function command(st, geo, c) {
       if (!c.give && c.by === st.player) { const ask = accepts(st, host, guest, 'access'); if (!ask.ok) return ask; }
       (h.access ??= []).push(guest); like(st, host, guest, 5); return { ok: true };
     }
-    case 'plague': { // { by, prov } the player's covert plot: an outbreak in an enemy town next to our land or under our siege; may fail, may be found out
-      const co = st.countries[c.by], p = st.provinces[c.prov]; if (c.by !== st.player) return no('ปฏิบัติการนี้เป็นของผู้เล่นเท่านั้น');
+    case 'quarantine': { // { by, prov, open? } close a town's gates against disease (no trade, tax ×closedTax), or open them again
+      const p = st.provinces[c.prov]; if (!p || p.controller !== c.by) return no('ปิด/เปิดได้เฉพาะเมืองที่เราควบคุม');
+      if (c.open) delete p.closed; else p.closed = true; return { ok: true };
+    }
+    case 'lore': { // { by } physicians study how disease spreads: needed before a strain can be cultivated
+      const co = st.countries[c.by]; if (c.by !== st.player) return no('ปฏิบัติการนี้เป็นของผู้เล่นเท่านั้น'); if (co.lore) return no('มีตำราโรคแล้ว');
+      if (st.queue.some(q => q.kind === 'lore' && q.by === c.by)) return no('กำลังศึกษาอยู่'); if (co.treasury < RULES.loreCost) return no(`เงินไม่พอ (ต้องใช้ ${RULES.loreCost})`);
+      co.treasury -= RULES.loreCost; st.queue.push({ kind: 'lore', by: c.by, start: st.day, due: st.day + RULES.loreDays }); return { ok: true, days: RULES.loreDays, cost: RULES.loreCost };
+    }
+    case 'strain': { // { by, prov } cultivate a strain from our own town that is sick or recovered within strainDays; it may leak into the town
+      const co = st.countries[c.by], p = st.provinces[c.prov]; if (c.by !== st.player) return no('ปฏิบัติการนี้เป็นของผู้เล่นเท่านั้น'); if (!co.lore) return no('ยังไม่มีความรู้ ต้องศึกษาตำราโรค (lore) ก่อน');
+      if (!p || p.controller !== c.by) return no('ต้องเป็นเมืองของเรา'); if (!st.sick?.[c.prov] && !(st.immune?.[c.prov] > st.day + RULES.immuneDays - RULES.strainDays)) return no('เมืองนี้ไม่มีเชื้อ ต้องเป็นเมืองที่กำลังมีโรคหรือเพิ่งหายไม่เกิน 2 ปี');
+      if (co.treasury < RULES.strainCost) return no(`เงินไม่พอ (ต้องใช้ ${RULES.strainCost})`); co.treasury -= RULES.strainCost; co.strain = (co.strain || 0) + 1;
+      const leak = rnd(st) < RULES.strainLeak && outbreak(st, c.prov, null, RULES.sickMonths, true);
+      return { ok: true, cost: RULES.strainCost, leak, note: leak ? 'เพาะเชื้อได้ แต่เชื้อรั่ว! โรคระบาดในเมืองเราเอง' : `เพาะเชื้อสำเร็จ มีเชื้อพร้อมใช้ ${co.strain} ชุด` };
+    }
+    case 'plague': { // { by, prov } the player's covert plot: needs a cultivated strain; an outbreak in an enemy town next to our land or under our siege; may fail, may be found out
+      const co = st.countries[c.by], p = st.provinces[c.prov]; if (c.by !== st.player) return no('ปฏิบัติการนี้เป็นของผู้เล่นเท่านั้น'); if (!co?.strain) return no('ยังไม่มีเชื้อ ต้องศึกษาตำราโรค (lore) แล้วเพาะเชื้อจากเมืองเราที่มีโรค (strain) ก่อน');
       if (!co || !p || !p.controller || p.controller === c.by) return no('ต้องเป็นเมืองของฝ่ายอื่น');
       if (p.siege?.by !== c.by && !geo.adj[c.prov].some(([j]) => st.provinces[j].controller === c.by)) return no('คนของเราเข้าไม่ถึง ต้องเป็นเมืองติดแดนเรา หรือเมืองที่ทัพเราล้อมอยู่');
-      if (co.treasury < RULES.plotCost) return no(`เงินไม่พอ (ต้องใช้ ${RULES.plotCost})`); co.treasury -= RULES.plotCost;
+      if (co.treasury < RULES.plotCost) return no(`เงินไม่พอ (ต้องใช้ ${RULES.plotCost})`); co.treasury -= RULES.plotCost; co.strain--;
       const victim = p.controller, sick = rnd(st) < RULES.plotWorks && outbreak(st, c.prov, null), caught = rnd(st) < RULES.plotCaught;
       if (caught) { for (const x of Object.keys(st.countries)) if (x !== c.by) like(st, x, c.by, -50); if (!atWar(st, victim, c.by) && st.countries[victim].overlord !== c.by) command(st, geo, { type: 'declare', by: victim, target: c.by }); }
       return { ok: true, cost: RULES.plotCost, sick, caught, note: (sick ? 'โรคเริ่มระบาดแล้ว' : 'ไม่สำเร็จ โรคไม่ติด') + (caught ? ` · ถูกจับได้! ทุกประเทศเกลียดเรา ${st.countries[victim].name}ประกาศสงคราม` : ' · ไม่มีใครรู้') };
@@ -442,6 +461,7 @@ export function step(st, geo) {
       const s = { id: st.nextId++, name: q.name, prov: q.prov, lon: q.lon, lat: q.lat, pop: RULES.settlers, b: {} }; st.settlements.push(s); ev.push({ t: 'founded', by: q.by, settlement: s.id });
     }
     if (q.kind === 'project') { (st.units ??= {})[q.id] = { name: q.name, tech: q.tech, cost: Math.round(10 * 1.6 ** (q.tech - 2)), by: q.by }; const co = st.countries[q.by]; co.tech.land = Math.max(co.tech.land, q.tech); ev.push({ t: 'project', by: q.by, unit: q.id }); }
+    if (q.kind === 'lore' && st.countries[q.by]) { st.countries[q.by].lore = true; ev.push({ t: 'lore', by: q.by }); }
     if (q.kind === 'ships') { st.countries[q.by].ships += q.n; ev.push({ t: 'ships', by: q.by, n: q.n }); }
     if (q.kind === 'build') { const s = st.settlements.find(x => x.id === q.settlement); if (s && st.provinces[s.prov].controller === q.by) { s.b[q.building] = (s.b[q.building] || 0) + 1; if (q.building === 'fort') st.provinces[s.prov].fort++; ev.push({ t: 'built', by: q.by, settlement: s.id, building: q.building }); } }
   }
@@ -463,6 +483,7 @@ export function step(st, geo) {
     const pop = popBy(st), trade = {}; // resources: food adds to the town's tax, trade goods pay gold, and the realm's set of goods is kept for the army bonuses
     for (const c of Object.values(st.countries)) c.goods = [];
     st.provinces.forEach((p, i) => { const g = geo.seats[i].res, dg = geo.seats[i].deep, c = st.countries[p.controller]; if (!c) return; if (!c.goods.includes(g)) c.goods.push(g); if (seesDeep(c, dg) && !c.goods.includes(dg)) c.goods.push(dg);
+      if (p.closed) { pop[p.controller].tax -= p.pop * (1 - RULES.closedTax); return; } // closed gates: no trade, no market days
       if (GOODS[g][2] === 'trade') trade[p.controller] = (trade[p.controller] || 0) + RULES.goodTrade;
       else if (GOODS[g][2] === 'food') pop[p.controller].tax += st.settlements.filter(t => t.prov === i).reduce((n, t) => n + t.pop, p.pop) * RULES.goodFood; });
     for (const [id, co] of Object.entries(st.countries)) {
@@ -617,7 +638,6 @@ function rulers(st, ev) {
 function events(st, ev) {
   for (const [id, co] of Object.entries(st.countries)) {
     if (rnd(st) < RULES.harvest) { const gain = 20; co.treasury += gain; ev.push({ t: 'event', kind: 'harvest', by: id, gain }); }
-    if (rnd(st) < RULES.plague) { const ts = st.settlements.filter(s => st.provinces[s.prov].controller === id); if (ts.length) outbreak(st, ts[Math.floor(rnd(st) * ts.length)].prov, ev); }
   }
 }
 // ---------- disease: st.sick = { province: months left }, st.immune = { province: day immunity ends } ----------
@@ -627,12 +647,21 @@ export function outbreak(st, i, ev, months = RULES.sickMonths, force = false) { 
   return true;
 }
 const big = (st, i) => st.settlements.some(t => t.prov === i && t.pop >= 10000) ? 2 : 1;
+const health = (st, i) => 1 - BUILDINGS.hospital.health * Math.max(0, ...st.settlements.filter(t => t.prov === i).map(t => t.b.hospital || 0));
+// how a town lives makes its own outbreaks (no dice per realm any more): crowding, markets, ports, rains, siege, an empty treasury, soldiers camped in it
+function riskOf(st, geo, t) {
+  const p = st.provinces[t.prov], co = st.countries[p.controller], men = st.armies.reduce((n, a) => n + (a.prov === t.prov ? armyMen(a) : 0), 0);
+  return RULES.sickBase * (t.pop >= 10000 ? 3 : t.pop >= 2000 ? 1.5 : .5) * (1 + .5 * (t.b.market || 0)) * (geo.seats[t.prov].coast ? 1.5 : 1) * (monsoon(st, geo.seats[t.prov]) ? 2 : 1)
+    * (p.siege ? 3 : 1) * (co && co.treasury <= 0 ? 2 : 1) * (men > 10000 ? 2 : 1) * (p.closed ? .5 : 1) * health(st, t.prov);
+}
 function disease(st, geo, ev) {
-  const sick = Object.keys(st.sick || {}).map(Number);
+  for (const t of st.settlements) if (rnd(st) < riskOf(st, geo, t)) outbreak(st, t.prov, ev);
+  const sick = Object.keys(st.sick || {}).map(Number), tech = i => st.countries[st.provinces[i].controller]?.tech.land || 2;
   for (const i of sick) {
-    const f = 1 - RULES.sickToll, p = st.provinces[i]; p.pop = Math.round(p.pop * f); for (const t of st.settlements) if (t.prov === i) t.pop = Math.round(t.pop * f);
-    for (const [j] of geo.adj[i]) if (rnd(st) < RULES.spreadLand * big(st, i) * big(st, j)) outbreak(st, j, ev);
-    if (geo.seats[i].coast) for (const [j] of geo.sea[i]) if (rnd(st) < RULES.spreadSea * big(st, i) * big(st, j)) outbreak(st, j, ev);
+    const f = 1 - RULES.sickToll * health(st, i) * (tech(i) >= RULES.vaccineTech ? .5 : 1), p = st.provinces[i]; p.pop = Math.round(p.pop * f); for (const t of st.settlements) if (t.prov === i) t.pop = Math.round(t.pop * f);
+    const go = (j, k) => !st.provinces[i].closed && !st.provinces[j].closed && rnd(st) < k * big(st, i) * big(st, j) * (tech(j) >= RULES.quarantineTech ? .5 : 1) && outbreak(st, j, ev); // closed gates stop it both ways
+    for (const [j] of geo.adj[i]) go(j, RULES.spreadLand);
+    if (geo.seats[i].coast) for (const [j] of geo.sea[i]) go(j, RULES.spreadSea);
     if (--st.sick[i] <= 0) { delete st.sick[i]; (st.immune ??= {})[i] = st.day + RULES.immuneDays; }
   }
   for (const a of st.armies) { const g = st.provinces[a.prov].siege, camp = g?.by === a.owner && st.day - (g.since ?? st.day) > RULES.siegeSickDays; // camp fever
@@ -641,7 +670,7 @@ function disease(st, geo, ev) {
 }
 
 // ---------- history: notable events and the player's orders, newest last, capped ----------
-const LOGGED = new Set(['outbreak', 'retired', 'naval', 'offer', 'succession', 'history', 'war', 'peace', 'occupied', 'shattered', 'destroyed', 'founded', 'built', 'project', 'ships', 'event', 'bankrupt', 'abandoned']);
+const LOGGED = new Set(['lore', 'outbreak', 'retired', 'naval', 'offer', 'succession', 'history', 'war', 'peace', 'occupied', 'shattered', 'destroyed', 'founded', 'built', 'project', 'ships', 'event', 'bankrupt', 'abandoned']);
 export const record = (st, list) => { if (!list.length) return; st.log.push(...list.map(e => ({ day: st.day, ...e }))); if (st.log.length > RULES.logMax) st.log.splice(0, st.log.length - RULES.logMax); };
 
 // a realm leaves the world (scripted collapse): everything that points at it goes; its land and armies must already be handed on
@@ -679,16 +708,17 @@ export function orderGuide(st, geo) {
   const name = i => geo.seats[i].name || st.settlements.find(t => t.prov === i)?.name || 'ชนบทใกล้' + geo.seats[named.reduce((b, j) => dist(geo.seats[j], geo.seats[i]) < dist(geo.seats[b], geo.seats[i]) ? j : b, named[0])].name; // ponytail: O(n) per filler named
   return [`คำสั่งที่ใช้ได้ (ตอบเป็นบล็อก \`\`\`orders [ ... ] \`\`\` ฝ่าย ${me} เท่านั้น จังหวัดใส่เป็น id ได้):`,
     '{"type":"move","army":ID,"to":"จังหวัด"} · {"type":"retreat","army":ID} · {"type":"recruit","prov":"จังหวัด","unit":"' + [...Object.keys(UNIT_TYPES), ...Object.keys(st.units || {}).filter(u => !st.units[u].by || st.units[u].by === me)].filter(u => unitOf(st, u).tech <= co.tech.land).join('|') + '","men":N} (ยูนิตอื่นต้องรอเทคสูงขึ้นหรือวิจัยด้วย project)',
-    '{"type":"found","lon":X,"lat":Y,"name":"ชื่อ"} · {"type":"build","settlement":ID,"building":"farm|market|barracks|fort"} · {"type":"ships","prov":"จังหวัด","n":N}',
+    '{"type":"found","lon":X,"lat":Y,"name":"ชื่อ"} · {"type":"build","settlement":ID,"building":"farm|market|barracks|fort|hospital"} · {"type":"ships","prov":"จังหวัด","n":N}',
     '{"type":"declare","target":"ฝ่าย"} (ถ้าเสียเปรียบระบบจะขอ "confirm":true) · {"type":"peace","target":"ฝ่าย","annex":true|false} หรือเรียกเป็นรายเมือง {"type":"peace","target":"ฝ่าย","provs":["จังหวัด",...]} (ได้ไม่เกินจำนวนเมืองที่ยึดได้สุทธิ · สันติภาพทุกแบบ = สงบศึก 5 ปี) · {"type":"project","id":"a-z","name":"ชื่อ","tech":N,"needs":["musket","barracks"]}',
-    'การทูต (อีกฝ่ายอาจปฏิเสธ ระบบจะบอกเหตุผล): {"type":"alliance","target":"ฝ่าย"} · {"type":"vassal","target":"ฝ่าย"} (ให้เขาเป็นประเทศราชเรา) · {"type":"submit","target":"ฝ่าย"} (เรายอมเป็นประเทศราช) · {"type":"break","target":"ฝ่าย"} (ยกเลิกพันธมิตร/สิทธิ์ผ่านแดน) · {"type":"access","target":"ฝ่าย"} (ขอทางผ่านแดนเขา) · {"type":"access","target":"ฝ่าย","give":true} (ให้เขาผ่านแดนเรา) · {"type":"gift","target":"ฝ่าย","gold":N} · ' + `ปฏิบัติการลับก่อโรค {"type":"plague","prov":"จังหวัด"} (เมื่อผู้เล่นพูดทำนอง แอบปล่อยโรค วางยา ส่งคนป่วยเข้าไป โยนศพข้ามกำแพง · ได้เฉพาะเมืองศัตรูติดแดนเราหรือที่เราล้อมอยู่ · ${RULES.plotCost} เงิน · สำเร็จ ${RULES.plotWorks * 100}% · ถูกจับได้ ${RULES.plotCaught * 100}% แล้วทุกประเทศเกลียดเราและเหยื่อประกาศสงคราม · โรคอาจลามกลับมาแดนเรา · ระบบแจ้งผลให้ผู้เล่นเองหลังคำสั่งทำงาน ห้ามเล่าว่าสำเร็จหรือล้มเหลวล่วงหน้า)` + ' · {"type":"general","army":ID,"name":"ชื่อแม่ทัพ"}',
-    'ผู้เล่นพูดภาษาธรรมดา ไม่ใช้ชื่อคำสั่ง ให้ตีความเจตนาแล้วแปลงเอง ตัวอย่าง: "ยกทัพ/เคลื่อนพล/ไปตั้งรับที่…" = move · "ถอย/หนี/ถอนทัพ" = retreat · "เกณฑ์ไพร่/ระดมพล/หาทหารเพิ่ม/ฝึกทหารปืน" = recruit · "สร้าง/ขยาย/ทำนา/เปิดตลาด/ตั้งค่าย/ก่อกำแพง" = build · "ตั้งหมู่บ้าน/บุกเบิก/ส่งคนไปอยู่" = found · "ต่อเรือ/สร้างกองเรือ" = ships · "ตีเมือง/บุก/ทำศึกกับ/ไม่ไว้หน้า…" = declare (+ move ทัพไปเมืองเขา) · "สงบศึก/เจรจา/ขอหย่าศึก/ยอมความ" = peace · "ขอเมือง…/เอาเมือง…มาเป็นของเรา" = peace provs · "ยึดทั้งหมด/ผนวก/กลืนแผ่นดิน" = peace annex · "ผูกมิตร/ทำไมตรี/ขอเป็นพันธมิตร" = alliance · "ให้ยอมสวามิภักดิ์/ให้ส่งบรรณาการมา" = vassal · "ยอมอ่อนน้อม/ขอเป็นเมืองขึ้น" = submit · "ตัดไมตรี/เลิกเป็นพันธมิตร/ปิดด่าน" = break · "ขอทางผ่าน/ขอยืมทาง" = access · "เปิดด่านให้…ผ่าน" = access give · "ส่งของขวัญ/ส่งบรรณาการ/ติดสินบน/ซื้อใจ" = gift · "แต่งตั้งแม่ทัพ/ให้…คุมทัพ" = general · "ค้นคว้า/ให้ช่างฝรั่งคิด/พัฒนาอาวุธ" = project · "แอบปล่อยโรค/วางยา/ส่งคนป่วยเข้าไป" = plague',
+    'การทูต (อีกฝ่ายอาจปฏิเสธ ระบบจะบอกเหตุผล): {"type":"alliance","target":"ฝ่าย"} · {"type":"vassal","target":"ฝ่าย"} (ให้เขาเป็นประเทศราชเรา) · {"type":"submit","target":"ฝ่าย"} (เรายอมเป็นประเทศราช) · {"type":"break","target":"ฝ่าย"} (ยกเลิกพันธมิตร/สิทธิ์ผ่านแดน) · {"type":"access","target":"ฝ่าย"} (ขอทางผ่านแดนเขา) · {"type":"access","target":"ฝ่าย","give":true} (ให้เขาผ่านแดนเรา) · {"type":"gift","target":"ฝ่าย","gold":N} · ' + `ก่อโรคโดยตั้งใจ 3 ขั้น: 1) ศึกษาตำราโรค {"type":"lore"} (${RULES.loreCost} เงิน ${RULES.loreDays} วัน) 2) เพาะเชื้อจากเมืองเราที่กำลังมีโรคหรือเพิ่งหาย {"type":"strain","prov":"จังหวัด"} (${RULES.strainCost} เงิน · รั่วระบาดในเมืองเรา ${RULES.strainLeak * 100}%) 3) ปล่อยเชื้อ {"type":"plague","prov":"จังหวัด"} (ใช้เชื้อ 1 ชุด · ได้เฉพาะเมืองศัตรูติดแดนเราหรือที่เราล้อมอยู่ · ${RULES.plotCost} เงิน · สำเร็จ ${RULES.plotWorks * 100}% · ถูกจับได้ ${RULES.plotCaught * 100}% แล้วทุกประเทศเกลียดเราและเหยื่อประกาศสงคราม · โรคอาจลามกลับมาแดนเรา · ระบบแจ้งผลให้ผู้เล่นเองหลังคำสั่งทำงาน ห้ามเล่าว่าสำเร็จหรือล้มเหลวล่วงหน้า)` + ' · {"type":"general","army":ID,"name":"ชื่อแม่ทัพ"}',
+    'ผู้เล่นพูดภาษาธรรมดา ไม่ใช้ชื่อคำสั่ง ให้ตีความเจตนาแล้วแปลงเอง ตัวอย่าง: "ยกทัพ/เคลื่อนพล/ไปตั้งรับที่…" = move · "ถอย/หนี/ถอนทัพ" = retreat · "เกณฑ์ไพร่/ระดมพล/หาทหารเพิ่ม/ฝึกทหารปืน" = recruit · "สร้าง/ขยาย/ทำนา/เปิดตลาด/ตั้งค่าย/ก่อกำแพง" = build · "ตั้งหมู่บ้าน/บุกเบิก/ส่งคนไปอยู่" = found · "ต่อเรือ/สร้างกองเรือ" = ships · "ตีเมือง/บุก/ทำศึกกับ/ไม่ไว้หน้า…" = declare (+ move ทัพไปเมืองเขา) · "สงบศึก/เจรจา/ขอหย่าศึก/ยอมความ" = peace · "ขอเมือง…/เอาเมือง…มาเป็นของเรา" = peace provs · "ยึดทั้งหมด/ผนวก/กลืนแผ่นดิน" = peace annex · "ผูกมิตร/ทำไมตรี/ขอเป็นพันธมิตร" = alliance · "ให้ยอมสวามิภักดิ์/ให้ส่งบรรณาการมา" = vassal · "ยอมอ่อนน้อม/ขอเป็นเมืองขึ้น" = submit · "ตัดไมตรี/เลิกเป็นพันธมิตร/ปิดด่าน" = break · "ขอทางผ่าน/ขอยืมทาง" = access · "เปิดด่านให้…ผ่าน" = access give · "ส่งของขวัญ/ส่งบรรณาการ/ติดสินบน/ซื้อใจ" = gift · "แต่งตั้งแม่ทัพ/ให้…คุมทัพ" = general · "ค้นคว้า/ให้ช่างฝรั่งคิด/พัฒนาอาวุธ" = project · "แอบปล่อยโรค/วางยา/ส่งคนป่วยเข้าไป" = plague · "ให้หมอหลวงศึกษาโรค/หาวิธีทำให้เกิดโรค" = lore · "เก็บเชื้อ/เพาะเชื้อจากเมือง…" = strain · "ปิดเมือง/ปิดประตูเมือง/กักโรค" = quarantine · "เปิดเมือง" = quarantine open · "สร้างโรงหมอ/โอสถศาลา" = build hospital',
     'ตีความตัวเลขไทย (หมื่น = 10000 · สองพัน = 2000 · ครึ่งหนึ่ง/ทั้งหมด = คำนวณจากที่มี) · "ทัพหลวง/ทัพใหญ่" = กองทัพเราที่ใหญ่สุด · ประโยคเดียวสั่งได้หลายคำสั่ง ให้ใส่ครบทุกข้อ · ถ้ากำกวมจริงหรือไม่มีคำสั่งรองรับ ให้ถามกลับหรือบอกตรงๆ ว่าทำไม่ได้ อย่าแต่งว่าทำให้แล้ว',
     `วัน ${st.day} · กำลังทัพเรา ${Math.round(might(st, me))} · เงิน ${Math.floor(co.treasury)} · กำลังพล ${co.manpower} · เรือ ${co.ships} · เทค ${co.tech.land} · สงคราม: ${st.wars.filter(w => w.includes(me)).map(w => w[0] === me ? w[1] : w[0]).map(f => `${f} (เรือ ${st.countries[f].ships} · เรายึดเขา ${st.provinces.filter(p => p.owner === f && p.controller === me).length} เขายึดเรา ${st.provinces.filter(p => p.owner === me && p.controller === f).length} จังหวัด)`).join(', ') || '-'}${co.blockade > st.day ? ' · ⚓ ถูกปิดอ่าว ภาษีลด' : ''}`,
     'ทัพเรือ: ข้ามทะเลขณะศัตรูมีเรือมากกว่าและมีท่าในระยะ จะถูกสกัดจมทหารได้ถึง 30% · กองเรือของคู่สงครามที่อยู่ในระยะรบกันทุกเดือน ฝ่ายแพ้ถูกปิดอ่าว (ต่อเรือเพิ่มด้วย ships)',
     `เสบียง: ทัพนอกแดนเรา/พันธมิตร ค่าบำรุง 2 เท่า · อยู่ได้โดยไม่เสียคน ไพร่ 1 เดือน ปืนคาบศิลา 2 ไรเฟิล 3 ทหารราบ/ยานเกราะ 4 (ทัพผสมนับหน่วยที่แย่สุด) เลยจากนั้นล้มตายเดือนละ ${RULES.attrition * 100}% (×2 ไม่มีแดนเราติดกัน · ×2 หน้าฝน พ.ค.–ต.ค. ในเอเชีย · ×2 ยานเกราะไม่มีน้ำมัน · ×½ มีแหล่งอาหาร) · ทัพริมทะเลไม่เสียคนถ้าเรือเราพอขนทั้งทัพและไม่ถูกปิดอ่าว · ${monsoon(st, geo.seats[co.capital]) ? '🌧 ตอนนี้หน้าฝน ไม่ควรยกทัพลึก' : 'ตอนนี้หน้าแล้ง'} · ทัพเรานอกแดน: ${st.armies.filter(a => a.owner === me && a.abroad).map(a => `${a.id} ${a.abroad}/${supplyOf(st, a)} เดือน`).join(', ') || '-'} · ระบบอัตโนมัติจะไม่ยกทัพไปไกลเกิน ${RULES.autoDays} วันเดิน ศึกไกลต้องสั่ง move เอง`,
     'วัสดุก่อสร้าง (ไม่มีในแดน = ต้องนำเข้า ราคา ×' + RULES.importCost + '): ' + Object.entries(BUILD_NEEDS).map(([k, g]) => `${BUILDINGS[k]?.name || 'เรือ'} ใช้${GOODS[g]?.[0] || (g === 'food' ? 'แหล่งอาหาร' : 'สินค้าการค้า')}${dear(co, k) > 1 ? ' ✗' : ' ✓'}`).join(' · '),
-    'โรคระบาดในแดนเรา (จังหวัด·เหลือกี่เดือน): ' + (Object.entries(st.sick || {}).filter(([i]) => st.provinces[i].controller === me).map(([i, m]) => `${i} ${name(+i)}·${m}`).join(', ') || '-') + ` · โรคลามไปเมืองติดกันและเมืองท่า เมืองใหญ่ติดง่าย · ทัพในเมืองที่มีโรคหรือล้อมเมืองนานเกิน ${RULES.siegeSickDays} วัน เสียคนเดือนละ ${RULES.sickArmy * 100}%`,
+    `ตำราโรค: ${co.lore ? 'มีแล้ว' : 'ยังไม่มี'} · เชื้อพร้อมใช้: ${co.strain || 0} ชุด · เมืองที่ปิดประตู: ${st.provinces.map((p, i) => p.closed && p.controller === me ? i : -1).filter(i => i >= 0).map(name).join(', ') || '-'} · ปิดเมือง {"type":"quarantine","prov":"จังหวัด"} (เปิดคืน "open":true) โรคไม่เข้าไม่ออก แต่ไม่มีการค้าและภาษีหาย ${Math.round((1 - RULES.closedTax) * 100)}%`,
+    'โรคระบาดในแดนเรา (จังหวัด·เหลือกี่เดือน): ' + (Object.entries(st.sick || {}).filter(([i]) => st.provinces[i].controller === me).map(([i, m]) => `${i} ${name(+i)}·${m}`).join(', ') || '-') + ` · โรคลามไปเมืองติดกันและเมืองท่า โรคเกิดเองง่ายในเมืองแออัด มีตลาด เมืองท่า หน้าฝน ถูกล้อม คลังหมด หรือทหารตั้งค่ายหมื่นขึ้นไป · โอสถศาลา (build hospital) ลดโอกาสเกิดและคนตายระดับละ 30% · เทค ${RULES.quarantineTech} ลามช้าลงครึ่งหนึ่ง เทค ${RULES.vaccineTech} คนตายครึ่งหนึ่ง · ทัพในเมืองที่มีโรคหรือล้อมเมืองนานเกิน ${RULES.siegeSickDays} วัน เสียคนเดือนละ ${RULES.sickArmy * 100}%`,
     'กองทัพ: ' + st.armies.filter(a => a.owner === me).map(a => `${a.id}@${name(a.prov)} ${armyMen(a)} นาย`).join(' · '),
     'แหล่งใต้ดินที่เทคเราเห็นแล้วแต่ยังไม่ได้คุม (ใกล้สุด): ' + (geo.seats.map((x, i) => i).filter(i => seesDeep(co, geo.seats[i].deep) && st.provinces[i].controller !== me).sort((i, j) => dist(geo.seats[i], geo.seats[co.capital]) - dist(geo.seats[j], geo.seats[co.capital])).slice(0, 6).map(i => `${GOODS[geo.seats[i].deep][0]}@${i} ${name(i)} (${st.provinces[i].controller || 'ว่าง'})`).join(' · ') || '-'),
     'ทรัพยากรที่เราคุม: ' + ((co.goods || []).map(g => `${GOODS[g][0]} (${goodEffect(g)})`).join(', ') || '-') + ' · แย่งเมืองที่มีทรัพยากรที่เราไม่มีได้ ช้าง/ม้าเพิ่มกำลังทัพ เหล็กทำให้ทหารปืนถูกลง',

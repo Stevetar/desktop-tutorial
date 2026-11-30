@@ -163,6 +163,7 @@ const LOGTXT = {
   occupied: e => [`${cname(e.by)} ${simName(e.prov) === cname(e.from) ? 'ยึดเมืองหลวงของ' : 'ยึด' + simName(e.prov) + 'จาก'}${cname(e.from)}`, 'war', atProv(e.prov)], shattered: e => [`ทัพของ${cname(e.by)}แตกถอยที่${simName(e.prov)}`, 'war', atProv(e.prov)],
   destroyed: e => [`ทัพของ${cname(e.by)}ถูกทำลายที่${simName(e.prov)}${e.general ? ` ${e.general}เสียชีวิตในที่รบ` : ''}`, 'death', atProv(e.prov)], founded: e => [`${cname(e.by)} ตั้งหมู่บ้านใหม่`, 'build', 's' + e.settlement],
   built: e => [`${cname(e.by)} สร้าง${SB[e.building]?.name || e.building}เสร็จ`, 'build', 's' + e.settlement], project: e => [`${cname(e.by)} สำเร็จโครงการ: ${unitOf(sim, e.unit)?.name || e.unit}`, 'build'],
+  lore: e => [`หมอหลวงของ${cname(e.by)} ศึกษาตำราโรคสำเร็จ`, 'build'],
   outbreak: e => [`โรคระบาดเข้า${cname(e.by)} เริ่มที่${simName(e.prov)}`, 'death'],
   ships: e => [`${cname(e.by)} ต่อเรือเสร็จ ${e.n} ลำ`, 'build'], event: e => [e.kind === 'harvest' ? `ข้าวดีใน${cname(e.by)} (+${e.gain})` : `โรคระบาดใน${cname(e.by)}`, 'story', e.settlement && 's' + e.settlement],
   bankrupt: e => [`${cname(e.by)} คลังว่าง`, 'trade'], history: e => ['📜 ' + e.text, 'story'], offer: e => [`🕊 ${cname(e.by)} ส่งทูตมาขอสงบศึก (สั่ง peace ภายใน 60 วันเพื่อรับ)`, 'diplo'],
@@ -186,8 +187,8 @@ function simView() {
   for (const [id, c] of Object.entries(sim.countries)) factions[id] = { name: c.name, color: c.color, army: { tech: c.tech.land } };
   const sites = sim.settlements.map(t => { const p = sim.provinces[t.prov]; return { good: geo.seats[t.prov]?.res, deep: seesDeep(co, geo.seats[t.prov]?.deep) ? geo.seats[t.prov].deep : undefined, id: 's' + t.id, name: t.name, lon: t.lon, lat: t.lat, owner: p.controller || 'neutral', pop: t.pop, kind: simKind(t) === 'city' ? 'city' : 'town', walls: t.b.fort || 0, industry: 0, buildings: Object.keys(t.b).filter(k => k !== 'fort'), status: p.siege ? 'siege' : 'ok' }; });
   const foes = co ? sim.wars.filter(w => w.includes(sim.player)).map(w => cname(w[0] === sim.player ? w[1] : w[0])) : [];
-  const LBL = { recruit: q => `เกณฑ์ ${unitOf(sim, q.unit)?.name || q.unit} ${q.men} นาย`, found: q => 'ตั้ง' + q.name, build: q => 'สร้าง' + (SB[q.building]?.name || q.building), ships: q => `ต่อเรือ ${q.n} ลำ`, project: q => 'โครงการ' + q.name };
-  const tasks = sim.queue.filter(q => q.by === sim.player && q.start != null).map((q, k) => ({ id: 'q' + k, label: LBL[q.kind](q), kind: 'build', start: q.start, days: q.due - q.start, at: q.settlement ? 's' + q.settlement : q.prov != null ? atProv(q.prov) : undefined }));
+  const LBL = { recruit: q => `เกณฑ์ ${unitOf(sim, q.unit)?.name || q.unit} ${q.men} นาย`, found: q => 'ตั้ง' + q.name, build: q => 'สร้าง' + (SB[q.building]?.name || q.building), ships: q => `ต่อเรือ ${q.n} ลำ`, project: q => 'โครงการ' + q.name, lore: () => 'ศึกษาตำราโรค' };
+  const tasks = sim.queue.filter(q => q.by === sim.player && q.start != null).map((q, k) => ({ id: 'q' + k, label: (LBL[q.kind]?.(q) || q.kind), kind: 'build', start: q.start, days: q.due - q.start, at: q.settlement ? 's' + q.settlement : q.prov != null ? atProv(q.prov) : undefined }));
   const events = sim.log.filter(mine).map(e => { const f = LOGTXT[e.t]?.(e); return f && { ep: dTH(e.day), text: f[0], kind: f[1], ...(f[2] ? { at: f[2] } : {}) }; }).filter(Boolean);
   return { meta: { episode: 0, pending: '', treaties: [] }, res: co ? { treasury: Math.floor(co.treasury), manpower: co.manpower, ships: co.ships, techLand: co.tech.land, ...(foes.length ? { wars: foes.join(', ') } : {}) } : {},
     sites, fleets: simFleets(), factions, events, explored: sim.player ? explore() : [[100, 15, 400]], clock: { day: sim.day }, tasks, mods: [], arrows: [], armies: [] };
@@ -1509,7 +1510,7 @@ async function send(given) {
     if (r.truncated) notes.push('⚠ คำตอบถูกตัดเพราะยาวเกิน');
     live = null; await saveMsg({ role: 'assistant', text: storyOnly(r.text) || '(ไม่มีเนื้อเรื่อง)', note: notes.join(' · '), ...(choices.length ? { choices } : {}), t: Date.now(), ep: turnEp });
   } catch (e) {
-    const keep = e?.text ? storyOnly(e.text) : ''; live = null;
+    if (!e?.code) console.error('chat', e); const keep = e?.text ? storyOnly(e.text) : ''; live = null;
     chatMsgs.push({ role: 'assistant', text: (keep ? keep + '\n\n' : '') + '✗ ' + (CHAT_ERR[e?.code] || 'ขัดข้องชั่วคราว ลองส่งใหม่อีกครั้ง'), t: Date.now(), local: true });
     renderChat();
   } finally { chatCtl = null; $('bSend').textContent = 'ส่ง'; }

@@ -175,3 +175,8 @@ Branch: `ccr-d6153f1d-if0nqc` · ทดสอบ: `cd map && npm test` (ต้�
 - Disease: `st.sick` {prov: months left}, `st.immune` {prov: until day}. Monthly `disease()`: toll RULES.sickToll on the province and its towns, spread to land neighbours / sea lanes (×2 for cities), immunity after. Armies in a sick province or besieging > siegeSickDays lose sickArmy. Random seeds via RULES.plague; history `epidemic()` forces cholera 1820/1849, plague 1894, flu 1918. migrate() drops outbreaks.
 - Player-only covert `plague` order (RULES.plotCost/plotWorks/plotCaught): enemy town next to our land or under our siege; caught → every realm −50 and the victim declares war. Order results may carry `note`, shown to the player after the host's text.
 - orderGuide carries a Thai phrase → order cheat sheet so the host maps everyday speech to orders.
+
+## Disease v2 (ก+ค)
+- No random plague roll. Each settlement rolls `riskOf()` monthly: RULES.sickBase × size × market × coast × monsoon × siege(3) × broke(2) × big army(2) × closed gates(.5) × hospital.
+- `hospital` (โอสถศาลา) cuts risk and deaths by 30%. `quarantine {prov, open?}` closes a town: no spread in or out, tax ×0.7. Tech 5 halves spread from that realm; tech 7 (vaccine) halves deaths.
+- Intentional disease is player-only: `lore` (150, 180 days) → `strain {prov}` from our own town that is sick or recently recovered (30, 20% leak) → `plague {prov}` on a bordering or besieged enemy (50, works 70%, caught 40%).
