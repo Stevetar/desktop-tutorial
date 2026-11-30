@@ -1260,7 +1260,7 @@ if (SIM) {
   $('bNewWorld').onclick = () => {
     const b = $('bNewWorld'); if (!armW) { b.textContent = 'แตะอีกครั้งเพื่อเริ่มโลกใหม่'; armW = setTimeout(() => { armW = 0; b.textContent = '🔄 เริ่มโลกใหม่'; }, 3000); return; }
     clearTimeout(armW); armW = 0; b.textContent = '🔄 เริ่มโลกใหม่'; setRunning(false);
-    geo = makeGeo([], NEW_ERA); polProv = seenR = null; polSig = ''; sim = newWorld(NEW_ERA); PLAYER = P0; saveSim(); resetTo(simView(), false); $('menu').hidden = true; simSetup(); worldView();
+    geo = makeGeo([], NEW_ERA); polProv = seenR = null; polSig = ''; sim = newWorld(NEW_ERA); PLAYER = P0; saveSim(); chatMsgs = []; renderChat(); db?.collection(CHAT).get().then(q => q.docs.forEach(d => db.collection(CHAT).doc(d.id).delete())).catch(() => {}); resetTo(simView(), false); $('menu').hidden = true; simSetup(); worldView();
   };
 } else $('bNewWorld').hidden = true;
 $('bMode').onclick = () => { try { localStorage.setItem('ironfort.mode', SIM ? 'patch' : 'sim'); } catch {} location.reload(); };
