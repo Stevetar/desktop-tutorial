@@ -387,9 +387,10 @@ const LOGGED = new Set(['war', 'peace', 'occupied', 'shattered', 'destroyed', 'f
 const record = (st, list) => { if (!list.length) return; st.log.push(...list.map(e => ({ day: st.day, ...e }))); if (st.log.length > RULES.logMax) st.log.splice(0, st.log.length - RULES.logMax); };
 
 // ---------- new save: the player founds a realm of their own on unclaimed land ----------
-export function addRealm(st, geo, { id, name, color = '#8e2b2b', prov, men = 2000 }) {
+// force: carve the province out of whoever holds it (only at world creation, never in play)
+export function addRealm(st, geo, { id, name, color = '#8e2b2b', prov, men = 2000, force = false }) {
   if (!/^[a-z][a-z0-9_]{1,23}$/.test(id || '') || st.countries[id]) return { ok: false, reason: 'id ฝ่ายไม่ถูกต้องหรือซ้ำ' };
-  const p = st.provinces[prov]; if (!p) return { ok: false, reason: 'ไม่พบจังหวัด' }; if (p.owner) return { ok: false, reason: 'จังหวัดนี้มีเจ้าของแล้ว' };
+  const p = st.provinces[prov]; if (!p) return { ok: false, reason: 'ไม่พบจังหวัด' }; if (p.owner && !force) return { ok: false, reason: 'จังหวัดนี้มีเจ้าของแล้ว' }; delete p.siege;
   const s = geo.seats[prov]; p.owner = p.controller = id;
   st.countries[id] = { name, color, treasury: 100, manpower: 2000, tech: { land: 2 }, ships: 0, capital: prov };
   // a free town already standing there becomes our capital; otherwise a new one is founded on the seat

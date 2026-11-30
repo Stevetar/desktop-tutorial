@@ -1,4 +1,5 @@
 import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER as P0, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, marchPos, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
+import { eraWorld, ERA } from './era.js';
 import { landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, unitOf, kind as simKind, RULES as SR, BUILDINGS as SB } from './sim.js';
 let PLAYER = P0; // the sim mode plays whichever realm the save chose
 
@@ -182,7 +183,7 @@ function simView() {
   const foes = co ? sim.wars.filter(w => w.includes(sim.player)).map(w => cname(w[0] === sim.player ? w[1] : w[0])) : [];
   const LBL = { recruit: q => `เกณฑ์ ${unitOf(sim, q.unit)?.name || q.unit} ${q.men} นาย`, found: q => 'ตั้ง' + q.name, build: q => 'สร้าง' + (SB[q.building]?.name || q.building), ships: q => `ต่อเรือ ${q.n} ลำ`, project: q => 'โครงการ' + q.name };
   const tasks = sim.queue.filter(q => q.by === sim.player && q.start != null).map((q, k) => ({ id: 'q' + k, label: LBL[q.kind](q), kind: 'build', start: q.start, days: q.due - q.start, at: q.settlement ? 's' + q.settlement : q.prov != null ? atProv(q.prov) : undefined }));
-  const events = sim.log.filter(mine).map(e => { const f = LOGTXT[e.t]?.(e); return f && { ep: dateTH(e.day), text: f[0], kind: f[1], ...(f[2] ? { at: f[2] } : {}) }; }).filter(Boolean);
+  const events = sim.log.filter(mine).map(e => { const f = LOGTXT[e.t]?.(e); return f && { ep: dTH(e.day), text: f[0], kind: f[1], ...(f[2] ? { at: f[2] } : {}) }; }).filter(Boolean);
   return { meta: { episode: 0, pending: '', treaties: [] }, res: co ? { treasury: Math.floor(co.treasury), manpower: co.manpower, ships: co.ships, techLand: co.tech.land, ...(foes.length ? { wars: foes.join(', ') } : {}) } : {},
     sites, fleets: [], factions, events, explored: sim.player ? explore() : [[100, 15, 400]], clock: { day: sim.day }, tasks, mods: [], arrows: [], armies: [] };
 }
@@ -205,31 +206,72 @@ function saveSim(remote = true) {
   if (remote && db) db.doc('sim/main').set({ json, day: sim.day, t: Date.now() }).then(() => setSync('ok'), e => setSync(e?.code === 'invalid_argument' ? 'ro' : 'err'));
 }
 function newWorld() { return newGame(geo, WORLD_FACTIONS, { seed: Math.floor(Math.random() * 1e9), player: null }); }
-// setup: the new-realm menu (ruler, realm name, colour), then tap free land on the map to found it
+// setup: the player writes who they are in their own words; the host conjures it once, at creation (no god mode afterwards)
 let picking = null;
 function simSetup() { $('newRealm').hidden = false; $('toasts').replaceChildren(); }
-$('nrPick').onclick = () => {
-  const name = $('nrName').value.trim(), ruler = $('nrRuler').value.trim();
-  if (!name || !ruler) return toast(['ใส่ชื่อผู้ปกครองและชื่ออาณาจักรก่อน']);
-  picking = { name, ruler, color: $('nrColor').value }; $('newRealm').hidden = true;
-  const b = el('div', null, 'toast panel'), back = el('button', '◂ กลับไปแก้ชื่อ');
-  b.append(el('div', `แตะดินแดนว่างบนแผนที่ (ที่ไม่มีสีฝ่าย) เพื่อตั้ง ${name}`), back);
-  back.onclick = () => { picking = null; simSetup(); };
-  $('toasts').append(b); worldView();
+const clampN = (v, lo, hi, d) => Number.isFinite(+v) ? Math.min(hi, Math.max(lo, Math.round(+v))) : d;
+const realmList = () => Object.entries(sim.countries).filter(([id]) => sim.provinces.some(p => p.owner === id)).map(([id, c]) => `${id}: ${c.name} @ ${geo.seats[c.capital]?.name || ''} (${geo.seats[c.capital]?.lon.toFixed(1)},${geo.seats[c.capital]?.lat.toFixed(1)})`).join('\n');
+$('nrGo').onclick = async () => {
+  const story = $('nrStory').value.trim(); if (!story) return toast(['เขียนเรื่องราวตัวละครก่อน']);
+  if (!sample) return toast(['ต้องเปิดในหน้า artifact บน claude.ai']);
+  const b = $('nrGo'); b.disabled = true; b.textContent = '✨ โฮสต์กำลังเสก…'; $('nrInfo').textContent = '';
+  try {
+    const spec = await sample.json(`คุณคือผู้สร้างโลกของเกมวางแผนประวัติศาสตร์ เริ่ม 1 ม.ค. พ.ศ. 2307 (ค.ศ. 1764) ก่อนสงครามคราวเสียกรุงศรีอยุธยาครั้งที่ 2
+ผู้เล่นเขียนเรื่องราวตัวละครและอาณาจักรของตัวเองด้านล่าง ให้สร้างตามที่เขาต้องการให้มากที่สุด (นี่คือการเสกตอนเริ่มเกมครั้งเดียว ทำตามคำขอได้อิสระ) แล้วตอบเป็น JSON object เท่านั้น:
+{"ruler":"ชื่อผู้ปกครอง","name":"ชื่ออาณาจักร/ฝ่าย","color":"#rrggbb","takeover":"id ของฝ่ายที่มีอยู่ ถ้าผู้เล่นอยากเป็นฝ่ายนั้น ไม่งั้น null",
+"lon":เลข,"lat":เลข (ที่ตั้งเมืองหลวง บนบก ถ้าเรื่องไม่ระบุที่ให้ null),"pop":ประชากรเมืองหลวง,"treasury":เงิน,"manpower":กำลังพลสำรอง,"ships":จำนวนเรือ (ลำละ 100 คน),
+"tech":ระดับเทคทหาร 2-10 (2 = ทหารเกณฑ์ดาบหอก, 3 = ปืนคาบศิลา),"units":[{"name":"ชื่อหน่วย","tech":2-10,"men":จำนวน}],"buildings":{"farm":0-3,"market":0-3,"barracks":0-3,"fort":0-3},
+"story":"สรุปเรื่องตัวละครและสิ่งที่มี 2-5 ประโยค สำหรับให้โฮสต์จำ"}
+ค่าที่ไม่ได้ขอให้ใช้ค่าพอดีกับยุค (เช่น เงิน 100-300, ทหาร 2000-5000) อ้างอิงขนาด: อยุธยามีทหารราว 50000 เงินหน่วยละ 1 ≈ รายได้ประชากร 500 คนต่อเดือน
+ฝ่ายที่มีอยู่ตอนนี้ (id: ชื่อ @ เมืองหลวง (lon,lat)):
+${realmList()}
+
+## เรื่องราวของผู้เล่น
+${story.slice(0, 6000)}`, { modelTier: hostTier });
+    if (!spec || typeof spec !== 'object') throw 0;
+    conjure(spec, story);
+  } catch (e) { $('nrInfo').textContent = '✗ เสกไม่สำเร็จ: ' + (CHAT_ERR[e?.code] || 'ลองอีกครั้ง หรือเขียนเรื่องให้ชัดขึ้น'); }
+  finally { b.disabled = false; b.textContent = '✨ สร้างตัวละครจากเรื่องนี้'; }
 };
+function conjure(spec, story) {
+  const take = typeof spec.takeover === 'string' && sim.countries[spec.takeover] && sim.provinces.some(p => p.owner === spec.takeover) ? spec.takeover : null;
+  const lon = +spec.lon, lat = +spec.lat, p = Number.isFinite(lon) && Number.isFinite(lat) ? geo.provAt(lon, lat) : -1;
+  picking = { spec, story, take };
+  if (take || p >= 0) return found(p);
+  $('newRealm').hidden = true; const b = el('div', null, 'toast panel'), back = el('button', '◂ กลับไปแก้เรื่อง');
+  b.append(el('div', `เรื่องไม่ได้ระบุที่ตั้ง: แตะบนแผนที่ตรงที่อยากให้ ${String(spec.name || 'อาณาจักร').slice(0, 40)} ตั้งอยู่`), back);
+  back.onclick = () => { picking = null; simSetup(); }; $('toasts').append(b); worldView();
+}
 function setupTap(x, y) {
   if (!picking) return simSetup();
-  const lon = cam.lon + (x - W / 2) / cam.s, lat = cam.lat - (y - H / 2) / cam.s, p = geo.provAt(lon, lat);
-  if (p < 0) return toast(['ตรงนั้นเป็นทะเล']);
-  const r = addRealm(sim, geo, { id: 'me', name: picking.name, color: picking.color, prov: p });
-  if (!r.ok) return toast(['✗ ' + r.reason + ' เลือกดินแดนว่าง']);
-  sim.countries.me.ruler = picking.ruler; sim.player = PLAYER = 'me';
-  $('toasts').replaceChildren(); saveSim(); commitSim(false); focus(geo.seats[p].lon, geo.seats[p].lat, 300);
-  toast([`${picking.ruler} ก่อตั้ง ${picking.name} แล้ว`, 'กด ▶ ให้เวลาเดิน แล้วสั่งการผ่านแชท']); picking = null;
+  const p = geo.provAt(cam.lon + (x - W / 2) / cam.s, cam.lat - (y - H / 2) / cam.s);
+  if (p < 0) return toast(['ตรงนั้นเป็นทะเล']); found(p);
+}
+function found(p) {
+  const { spec, story, take } = picking, name = String(spec.name || 'อาณาจักรของเรา').slice(0, 40);
+  let id = take;
+  if (!id) { const color = /^#[0-9a-f]{6}$/i.test(spec.color) ? spec.color : '#c23b3b'; addRealm(sim, geo, { id: 'me', name, color, prov: p, men: 1, force: true }); id = 'me'; sim.armies = sim.armies.filter(a => a.owner !== 'me'); }
+  const co = sim.countries[id], capP = co.capital, town = sim.settlements.find(t => t.prov === capP);
+  co.ruler = String(spec.ruler || 'ผู้ปกครอง').slice(0, 40); co.story = String(spec.story || story).slice(0, 1500);
+  co.treasury = clampN(spec.treasury, 0, 1e5, co.treasury); co.manpower = clampN(spec.manpower, 0, 1e6, co.manpower); co.ships = clampN(spec.ships, 0, 5000, co.ships);
+  co.tech.land = clampN(spec.tech, 2, 10, co.tech.land);
+  if (town) { town.pop = clampN(spec.pop, 200, 1e6, town.pop); for (const [k, l] of Object.entries(spec.buildings || {})) if (SB[k]) { const v = clampN(l, 0, 3, 0); if (v) town.b[k] = v; else delete town.b[k]; } sim.provinces[capP].fort = town.b.fort || 0; }
+  // conjured units: each becomes a unit type only this realm can raise, standing at the capital
+  const units = {}; (Array.isArray(spec.units) ? spec.units : []).slice(0, 6).forEach((u, k) => {
+    const men = clampN(u?.men, 0, 300000, 0); if (!men) return; const uid = `${id}_u${k}`, tech = clampN(u.tech, 2, 10, 2);
+    (sim.units ??= {})[uid] = { name: String(u.name || 'ทหาร').slice(0, 40), tech, cost: Math.round(10 * 1.6 ** (tech - 2)), by: id }; units[uid] = men;
+  });
+  if (Object.keys(units).length) sim.armies.push({ id: sim.nextId++, owner: id, prov: capP, units, morale: 1, path: null, km: 0 });
+  else if (!take) sim.armies.push({ id: sim.nextId++, owner: id, prov: capP, units: { levy: 2000 }, morale: 1, path: null, km: 0 });
+  sim.player = PLAYER = id; picking = null;
+  const bad = invariants(sim, geo); if (bad.length) console.warn('conjure', bad);
+  if (db) db.doc(MEMDOC).set({ text: memory = `[ตัวละคร] ${co.ruler} แห่ง ${co.name}: ${co.story}`, t: Date.now() }).catch(() => {});
+  $('newRealm').hidden = true; $('toasts').replaceChildren(); saveSim(); commitSim(false); focus(geo.seats[capP].lon, geo.seats[capP].lat, 300);
+  toast([`${co.ruler} แห่ง ${co.name}`, co.story.slice(0, 160), 'กด ▶ ให้เวลาเดิน แล้วสั่งการผ่านแชท']);
 }
 function simBrief() {
   const recent = state.events.slice(-15).map(e => `- ${e.ep}: ${e.text}`).join('\n') || '(ยังไม่มี)';
-  return `คุณคือโฮสต์ของเกมวางแผนโลกปี 1771 (พ.ศ. 2314) แบบ Europa Universalis ผสม WorldBox ผู้เล่นคือ ${sim.countries[sim.player]?.ruler || 'ผู้ปกครอง'} ผู้ปกครองฝ่าย "${cname(sim.player)}" (id ${sim.player})
+  return `คุณคือโฮสต์ของเกมวางแผนประวัติศาสตร์ เริ่ม พ.ศ. 2307 (ค.ศ. 1764) ก่อนสงครามคราวเสียกรุงครั้งที่ 2 วันนี้ ${dTH(sim.day)} แบบ Europa Universalis ผสม WorldBox ผู้เล่นคือ ${sim.countries[sim.player]?.ruler || 'ผู้ปกครอง'} ผู้ปกครองฝ่าย "${cname(sim.player)}" (id ${sim.player}) · เรื่องตัวละคร: ${sim.countries[sim.player]?.story || '-'}
 โลกเดินเองตามกฎของแผนที่ (เศรษฐกิจ การรบลูกเต๋า ล้อมเมือง AI ทุกฝ่าย) คุณเปลี่ยนโลกเองไม่ได้ ไม่มีโหมดพระเจ้า สิ่งที่ผู้เล่นสั่งให้แปลงเป็นคำสั่งของฝ่ายผู้เล่นในบล็อก \`\`\`orders (JSON array) ระบบจะตรวจและรันให้ อาจถูกปฏิเสธได้ (เงินไม่พอ เทคไม่ถึง ไม่มีทาง ฯลฯ) ผลจะแจ้งในตาถัดไปเป็น [ระบบแผนที่: …]
 ถ้าผู้เล่นขอสิ่งที่ยุคนี้ทำไม่ได้ (เช่นรถถัง) ให้เสนอเป็นโครงการ project ที่ไต่เทคทีละขั้น อย่าเล่าว่าได้มาทันที
 ตอบภาษาไทย 60-150 คำ แบบรายงานของขุนนาง: รับคำสั่งอะไร ใช้เวลา/เงินเท่าไร ความเสี่ยง แล้วต่อท้ายด้วย
@@ -285,12 +327,11 @@ try { const v = JSON.parse(localStorage.getItem(KEY + '.pending') || 'null'); pe
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(patches)); localStorage.setItem(KEY + '.pending', JSON.stringify([...pending])); } catch {} };
 let state = replay(SEED, patches).state;
 // ---------- world simulation (sim.js) is the default; the old patch story stays reachable from the menu ----------
-const SIM = (localStorage.getItem('ironfort.mode') || 'sim') === 'sim', SKEY = 'ironfort.sim.v2';
-// a new world is plain 1771: the old story's own places and realm (the iron captain's forts, camps, oil wells) are left out,
-// story additions to real towns are trimmed, and towns the story destroyed stand again
-const STORY_ONLY = new Set(['fort']), RESTORE = { sulu: { name: 'โจโล (สุลู)', kind: 'city', pop: 20000 }, krung: { name: 'อยุธยา (ซากกรุง)' } };
-const WORLD_SITES = SEED.sites.filter(x => !STORY_ONLY.has(x.owner)).map(x => ({ ...x, name: x.name.split(' · ')[0], ...RESTORE[x.id] }));
-const WORLD_FACTIONS = Object.fromEntries(Object.entries(SEED.factions).filter(([id]) => !STORY_ONLY.has(id)));
+const SIM = (localStorage.getItem('ironfort.mode') || 'sim') === 'sim', SKEY = 'ironfort.sim.v3';
+// a new world starts in 1764, before the Burmese-Siamese war (era.js); the old story's realm and places are not in it
+const { sites: WORLD_SITES, factions: WORLD_FACTIONS } = eraWorld(SEED);
+// sim dates count from 1 Jan 1764; dateTH counts from 1771
+const dTH = d => dateTH(SIM ? d - ERA.shift : d);
 const CHAT = SIM ? 'simchat' : 'chat', MEMDOC = SIM ? 'sim/memory' : 'memory/main';
 let geo = null, sim = null, simSaved = 0;
 if (SIM) {
@@ -462,7 +503,7 @@ function renderHUD(prev, cur, animate) {
 const TASK_ICON = { build: '🔨', war: '⚔', trade: '⚖', diplo: '✉', story: '⏳', death: '⏳' };
 function renderClock() { // date, projected stockpiles, task chips: runs once per game day and after every commit
   const day = Math.floor(simDay); shownDay = day;
-  $('year').textContent = dateTH(day);
+  $('year').textContent = dTH(day);
   for (const [k, v] of Object.entries(stocksAt(state, day))) if (resEls[k]) resEls[k].v.textContent = fmt(v);
   const box = $('tasks'), ts = (state.tasks || []).filter(t => !t.hidden).sort((a, b) => taskDue(a) - taskDue(b));
   box.hidden = !ts.length;
@@ -647,7 +688,7 @@ function armyInfo(a) {
     ...(a.path ? (() => { const end = a.path.at(-1), dest = state.sites.find(s => Math.hypot(s.lon - end[0], s.lat - end[1]) < .3); return [el('p', `🚩 กำลังเดินทัพ${dest ? 'ไป ' + dest.name : ''} · ถึงในอีก ${Math.max(0, Math.ceil(a.dep + a.days - simDay))} วัน`)]; })() : []),
     ...(a.units || []).map(u => el('p', `· ${u.label} ${fmt(u.count)} (เทค ${u.tech}) = ${fmt(u.power)}`, 'dim')),
     ...mods.map(m => el('p', `${m.pct > 0 ? '▲ +' : '▼ '}${m.pct}% ${m.label}`, m.pct > 0 ? 'adv' : 'dis')),
-    ...(a.owner === PLAYER || sample ? [order] : []));
+    ...(a.owner === PLAYER || (sample && !SIM) ? [order] : []));
   info.hidden = false;
 }
 function tap(x, y) {
@@ -1157,6 +1198,7 @@ commit(null, state, false);
 if (SIM) {
   if (!sim.player) simSetup();
   for (const id of ['bPower', 'bPatch', 'bReplay']) $(id).hidden = true;
+  $('chatIn').placeholder = 'สั่งการในฐานะผู้ปกครอง…';
   $('bMode').textContent = '📖 กลับไปเรื่องเดิม (ระบบ worldpatch)';
   let armW = 0;
   $('bNewWorld').onclick = () => {
@@ -1211,7 +1253,7 @@ const syncTimer = setTimeout(() => { if ($('sync').dataset.k === 'wait') setSync
   if (SIM) { clearTimeout(syncTimer); setSync('ok'); db.doc('sim/main').get().then(doc => {
     const r = doc.data(); if (!r?.json || (sim.player && !(r.day > sim.day))) return;
     let n; try { n = JSON.parse(r.json); } catch { return; } if (n?.provinces?.length !== geo.seats.length || invariants(n, geo).length) return;
-    sim = n; PLAYER = sim.player || P0; $('toasts').replaceChildren(); resetTo(simView(), false); if (!sim.player) simSetup(); else toast([`โหลดเซฟจากคลาวด์: ${dateTH(sim.day)}`]);
+    sim = n; PLAYER = sim.player || P0; $('toasts').replaceChildren(); resetTo(simView(), false); if (!sim.player) simSetup(); else toast([`โหลดเซฟจากคลาวด์: ${dTH(sim.day)}`]);
   }, () => {}); }
   db.collection('patches').onSnapshot(snap => { if (!snap.metadata.fromCache) clearTimeout(syncTimer); onRemote(snap); },
     e => { clearTimeout(syncTimer); setSync(e?.code === 'revoked' || e?.code === 'not_granted' ? 'local' : 'err'); });
@@ -1434,7 +1476,7 @@ function closeMem() { if ($('memBox').hidden) return; saveMem(); $('memBox').hid
 $('bMem').onclick = () => { if (!$('memBox').hidden) return closeMem(); $('memText').value = memory; $('memInfo').textContent = memory ? `(${fmt(memory.length)} ตัวอักษร)` : '(ยังว่าง)'; $('memBox').hidden = false; $('dock').classList.add('mem'); };
 $('memText').addEventListener('blur', saveMem);
 $('bMemSave').onclick = async () => { if (await saveMem()) { $('memBox').hidden = true; $('dock').classList.remove('mem'); toast(['บันทึกความจำเรื่องแล้ว']); } };
-function chatOff(why) { $('chatIn').disabled = true; $('bSend').disabled = true; $('chatIn').placeholder = why; renderChat(); }
+function chatOff(why) { if (SIM) $('nrInfo').textContent = 'ต้องเปิดในหน้า artifact บน claude.ai เพื่อให้โฮสต์สร้างตัวละคร'; $('chatIn').disabled = true; $('bSend').disabled = true; $('chatIn').placeholder = why; renderChat(); }
 Promise.all([window.claude?.use?.('sample'), window.claude?.use?.('db')]).then(([sm, d]) => {
   if (d) {
     setTimeout(() => loadArchive(), 0);
