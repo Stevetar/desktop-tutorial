@@ -1042,7 +1042,8 @@ function onRemote(snap) {
     const ext = patches.every((p, i) => J(p) === J(merged[i])), from = patches.length;
     patches = merged; for (const p of patches) if (have.has(p.ep)) pending.delete(p.ep); save();
     if (replaying) {} // replay finishes with a full rebuild
-    else if (ext) for (const p of merged.slice(from)) { const r = applyPatch(state, p); if (!r.skipped) commit(state, r.state, true); }
+    // a few new episodes play out; a backlog (new device) rebuilds quietly
+    else if (ext && merged.length - from <= 3) for (const p of merged.slice(from)) { const r = applyPatch(state, p); if (!r.skipped) commit(state, r.state, true); }
     else resetTo(replay(SEED, merged).state, false, merged.length > 0); // another device reset or rewrote history
   }
   mine.forEach(push);
