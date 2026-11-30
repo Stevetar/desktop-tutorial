@@ -104,6 +104,10 @@
   #logSheet { display: flex; flex-direction: column; gap: 6px; max-height: 62vh; }
   #logSheet b, #powerSheet > .row b { font: 700 15px Trirong, serif; }
   #powerSheet, #logSheet, #patch { background: #11141a; }
+  #newRealm { top: 50%; transform: translate(-50%, -50%); background: #11141a; display: grid; gap: 10px; z-index: 9; }
+  #newRealm label { display: grid; gap: 4px; font-size: 14px; } #newRealm label.inline { display: flex; align-items: center; gap: 10px; }
+  #newRealm input:not([type=color]) { background: #0c0e12; color: var(--fg); border: 1px solid #2c313a; border-radius: 10px; font: 16px Sarabun, sans-serif; padding: 8px 10px; }
+  #newRealm input[type=color] { width: 48px; height: 34px; border: 0; background: none; } #newRealm .gold { flex: 1; min-height: 44px; }
   #powerSheet { bottom: calc(var(--gut) + var(--sb) + var(--kb)); display: flex; flex-direction: column; gap: 6px; max-height: 72vh; }
   #powerSheet .pnote { color: var(--dim); font-size: 11px; }
   #powerList { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; overscroll-behavior: contain; }
@@ -205,6 +209,14 @@
 <div id="patch" class="sheet panel" hidden>
   <textarea id="patchText" placeholder="วางบล็อก ```worldpatch … ``` หรือ log แชททั้งก้อน" spellcheck="false"></textarea>
   <div class="row"><button class="gold" id="bApply">ใช้ patch</button><button id="bClose">ปิด</button><button id="bReset">ล้างประวัติ</button></div>
+</div>
+<div id="newRealm" class="sheet panel" hidden>
+  <div class="row"><b>สร้างตัวละครและอาณาจักรใหม่</b></div>
+  <label>ชื่อผู้ปกครอง (ตัวละครของคุณ)<input id="nrRuler" maxlength="40" placeholder="เช่น พระยาเดชะ"></label>
+  <label>ชื่ออาณาจักร<input id="nrName" maxlength="40" placeholder="เช่น กรุงศรีนครใหม่"></label>
+  <label class="inline">สีประจำอาณาจักร <input id="nrColor" type="color" value="#c23b3b"></label>
+  <small>ปี พ.ศ. 2314 (ค.ศ. 1771) · เริ่มด้วยเมือง 1 เมือง ทหารเกณฑ์ 2,000 นาย เงิน 100 · ตั้งได้เฉพาะดินแดนที่ยังไม่มีเจ้าของ</small>
+  <div class="row"><button class="gold" id="nrPick">เลือกที่ตั้งบนแผนที่ ▸</button></div>
 </div>
 <script type="module" src="app.js"></script>
 </body>

@@ -204,24 +204,32 @@ function saveSim(remote = true) {
   simSaved = sim.day; const json = JSON.stringify(sim); try { localStorage.setItem(SKEY, json); } catch {}
   if (remote && db) db.doc('sim/main').set({ json, day: sim.day, t: Date.now() }).then(() => setSync('ok'), e => setSync(e?.code === 'invalid_argument' ? 'ro' : 'err'));
 }
-// setup: tap free land to found a realm (name = whatever is typed in the chat box), or take the iron captain's realm
-function simSetup() {
-  const b = el('div', null, 'toast panel'), go = el('button', 'เล่นเป็นท่านเรือเหล็ก', 'gold');
-  b.append(el('div', '🌍 โลกใหม่: แตะดินแดนว่าง (สีพื้น ไม่มีสีฝ่าย) เพื่อตั้งอาณาจักรของคุณ พิมพ์ชื่ออาณาจักรในช่องแชทก่อนได้'), go);
-  go.onclick = () => { if (sim.player) return; sim.player = PLAYER = 'fort'; b.remove(); saveSim(); commitSim(false); homeView(); toast(['เริ่มแล้ว: ท่านเรือเหล็ก', 'กด ▶ ให้เวลาเดิน แล้วสั่งการผ่านแชท']); };
-  $('toasts').append(b);
-}
+function newWorld() { return newGame(geo, WORLD_FACTIONS, { seed: Math.floor(Math.random() * 1e9), player: null }); }
+// setup: the new-realm menu (ruler, realm name, colour), then tap free land on the map to found it
+let picking = null;
+function simSetup() { $('newRealm').hidden = false; $('toasts').replaceChildren(); }
+$('nrPick').onclick = () => {
+  const name = $('nrName').value.trim(), ruler = $('nrRuler').value.trim();
+  if (!name || !ruler) return toast(['ใส่ชื่อผู้ปกครองและชื่ออาณาจักรก่อน']);
+  picking = { name, ruler, color: $('nrColor').value }; $('newRealm').hidden = true;
+  const b = el('div', null, 'toast panel'), back = el('button', '◂ กลับไปแก้ชื่อ');
+  b.append(el('div', `แตะดินแดนว่างบนแผนที่ (ที่ไม่มีสีฝ่าย) เพื่อตั้ง ${name}`), back);
+  back.onclick = () => { picking = null; simSetup(); };
+  $('toasts').append(b); worldView();
+};
 function setupTap(x, y) {
+  if (!picking) return simSetup();
   const lon = cam.lon + (x - W / 2) / cam.s, lat = cam.lat - (y - H / 2) / cam.s, p = geo.provAt(lon, lat);
   if (p < 0) return toast(['ตรงนั้นเป็นทะเล']);
-  const name = $('chatIn').value.trim().slice(0, 40) || 'อาณาจักรของเรา', r = addRealm(sim, geo, { id: 'me', name, color: '#c23b3b', prov: p });
+  const r = addRealm(sim, geo, { id: 'me', name: picking.name, color: picking.color, prov: p });
   if (!r.ok) return toast(['✗ ' + r.reason + ' เลือกดินแดนว่าง']);
-  sim.player = PLAYER = 'me'; $('chatIn').value = ''; $('toasts').replaceChildren(); saveSim(); commitSim(false); focus(geo.seats[p].lon, geo.seats[p].lat, 300);
-  toast([`ก่อตั้ง ${name} แล้ว`, 'กด ▶ ให้เวลาเดิน แล้วสั่งการผ่านแชท']);
+  sim.countries.me.ruler = picking.ruler; sim.player = PLAYER = 'me';
+  $('toasts').replaceChildren(); saveSim(); commitSim(false); focus(geo.seats[p].lon, geo.seats[p].lat, 300);
+  toast([`${picking.ruler} ก่อตั้ง ${picking.name} แล้ว`, 'กด ▶ ให้เวลาเดิน แล้วสั่งการผ่านแชท']); picking = null;
 }
 function simBrief() {
   const recent = state.events.slice(-15).map(e => `- ${e.ep}: ${e.text}`).join('\n') || '(ยังไม่มี)';
-  return `คุณคือโฮสต์ของเกมวางแผนโลกปี 1771 (พ.ศ. 2314) แบบ Europa Universalis ผสม WorldBox ผู้เล่นคือฝ่าย "${cname(sim.player)}" (id ${sim.player})
+  return `คุณคือโฮสต์ของเกมวางแผนโลกปี 1771 (พ.ศ. 2314) แบบ Europa Universalis ผสม WorldBox ผู้เล่นคือ ${sim.countries[sim.player]?.ruler || 'ผู้ปกครอง'} ผู้ปกครองฝ่าย "${cname(sim.player)}" (id ${sim.player})
 โลกเดินเองตามกฎของแผนที่ (เศรษฐกิจ การรบลูกเต๋า ล้อมเมือง AI ทุกฝ่าย) คุณเปลี่ยนโลกเองไม่ได้ ไม่มีโหมดพระเจ้า สิ่งที่ผู้เล่นสั่งให้แปลงเป็นคำสั่งของฝ่ายผู้เล่นในบล็อก \`\`\`orders (JSON array) ระบบจะตรวจและรันให้ อาจถูกปฏิเสธได้ (เงินไม่พอ เทคไม่ถึง ไม่มีทาง ฯลฯ) ผลจะแจ้งในตาถัดไปเป็น [ระบบแผนที่: …]
 ถ้าผู้เล่นขอสิ่งที่ยุคนี้ทำไม่ได้ (เช่นรถถัง) ให้เสนอเป็นโครงการ project ที่ไต่เทคทีละขั้น อย่าเล่าว่าได้มาทันที
 ตอบภาษาไทย 60-150 คำ แบบรายงานของขุนนาง: รับคำสั่งอะไร ใช้เวลา/เงินเท่าไร ความเสี่ยง แล้วต่อท้ายด้วย
@@ -277,14 +285,19 @@ try { const v = JSON.parse(localStorage.getItem(KEY + '.pending') || 'null'); pe
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(patches)); localStorage.setItem(KEY + '.pending', JSON.stringify([...pending])); } catch {} };
 let state = replay(SEED, patches).state;
 // ---------- world simulation (sim.js) is the default; the old patch story stays reachable from the menu ----------
-const SIM = (localStorage.getItem('ironfort.mode') || 'sim') === 'sim', SKEY = 'ironfort.sim.v1';
+const SIM = (localStorage.getItem('ironfort.mode') || 'sim') === 'sim', SKEY = 'ironfort.sim.v2';
+// a new world is plain 1771: the old story's own places and realm (the iron captain's forts, camps, oil wells) are left out,
+// story additions to real towns are trimmed, and towns the story destroyed stand again
+const STORY_ONLY = new Set(['fort']), RESTORE = { sulu: { name: 'โจโล (สุลู)', kind: 'city', pop: 20000 }, krung: { name: 'อยุธยา (ซากกรุง)' } };
+const WORLD_SITES = SEED.sites.filter(x => !STORY_ONLY.has(x.owner)).map(x => ({ ...x, name: x.name.split(' · ')[0], ...RESTORE[x.id] }));
+const WORLD_FACTIONS = Object.fromEntries(Object.entries(SEED.factions).filter(([id]) => !STORY_ONLY.has(id)));
 const CHAT = SIM ? 'simchat' : 'chat', MEMDOC = SIM ? 'sim/memory' : 'memory/main';
 let geo = null, sim = null, simSaved = 0;
 if (SIM) {
-  geo = buildGeo(SEED.sites, landRaster(LAND));
+  geo = buildGeo(WORLD_SITES, landRaster(LAND));
   try { sim = JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch { sim = null; }
-  // a fresh world waits for the player to pick a realm (sim.player null = setup)
-  if (!sim?.provinces) sim = newGame(geo, SEED.factions, { seed: Math.floor(Math.random() * 1e9), player: null });
+  // a fresh world waits for the player to create a realm (sim.player null = setup); saves on another map layout are dropped
+  if (sim?.provinces?.length !== geo.seats.length) sim = newWorld();
   if (sim.player) PLAYER = sim.player;
   state = simView();
 }
@@ -1149,7 +1162,7 @@ if (SIM) {
   $('bNewWorld').onclick = () => {
     const b = $('bNewWorld'); if (!armW) { b.textContent = 'แตะอีกครั้งเพื่อเริ่มโลกใหม่'; armW = setTimeout(() => { armW = 0; b.textContent = '🔄 เริ่มโลกใหม่'; }, 3000); return; }
     clearTimeout(armW); armW = 0; b.textContent = '🔄 เริ่มโลกใหม่'; setRunning(false);
-    sim = newGame(geo, SEED.factions, { seed: Math.floor(Math.random() * 1e9), player: null }); PLAYER = P0; saveSim(); resetTo(simView(), false); $('menu').hidden = true; simSetup(); worldView();
+    sim = newWorld(); PLAYER = P0; saveSim(); resetTo(simView(), false); $('menu').hidden = true; simSetup(); worldView();
   };
 } else $('bNewWorld').hidden = true;
 $('bMode').onclick = () => { try { localStorage.setItem('ironfort.mode', SIM ? 'patch' : 'sim'); } catch {} location.reload(); };
@@ -1197,7 +1210,7 @@ const syncTimer = setTimeout(() => { if ($('sync').dataset.k === 'wait') setSync
   // sim: the shared save wins when it is further along (another device played on); it must pass the invariants to be loaded
   if (SIM) { clearTimeout(syncTimer); setSync('ok'); db.doc('sim/main').get().then(doc => {
     const r = doc.data(); if (!r?.json || (sim.player && !(r.day > sim.day))) return;
-    let n; try { n = JSON.parse(r.json); } catch { return; } if (!n?.provinces || invariants(n, geo).length) return;
+    let n; try { n = JSON.parse(r.json); } catch { return; } if (n?.provinces?.length !== geo.seats.length || invariants(n, geo).length) return;
     sim = n; PLAYER = sim.player || P0; $('toasts').replaceChildren(); resetTo(simView(), false); if (!sim.player) simSetup(); else toast([`โหลดเซฟจากคลาวด์: ${dateTH(sim.day)}`]);
   }, () => {}); }
   db.collection('patches').onSnapshot(snap => { if (!snap.metadata.fromCache) clearTimeout(syncTimer); onRemote(snap); },
