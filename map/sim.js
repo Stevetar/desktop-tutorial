@@ -490,9 +490,9 @@ export function step(st, geo) {
       if (GOODS[g][2] === 'trade') trade[p.controller] = (trade[p.controller] || 0) + RULES.goodTrade;
       else if (GOODS[g][2] === 'food') pop[p.controller].tax += st.settlements.filter(t => t.prov === i).reduce((n, t) => n + t.pop, p.pop) * RULES.goodFood; });
     for (const [id, co] of Object.entries(st.countries)) {
-      const P = pop[id] || { pop: 0, tax: 0, mp: 0 }; co.treasury += (P.tax * RULES.taxPerPop * (aiPerk(co) ? RULES.aiTax : 1) + (trade[id] || 0) + (aiPerk(co) ? RULES.aiGold : 0)) * (co.blockade > st.day ? RULES.blockadeTax : 1) - (men[id] || 0) / 1000 * RULES.upkeepPer1000;
-      co.manpower = Math.min(Math.max(Math.round(P.mp * RULES.manpowerCapPerPop), co.manpower), co.manpower + Math.round(P.mp * RULES.manpowerPerPop)); // ponytail: above the cap it just stops growing, so a fresh realm keeps its starting draft
-      if (co.overlord && st.countries[co.overlord]) { const t = P.tax * RULES.taxPerPop * RULES.vassalTax; co.treasury -= t; st.countries[co.overlord].treasury += t; }
+      const P = pop[id] || { pop: 0, tax: 0, mp: 0 }; co.treasury += (P.tax * RULES.taxPerPop * (co.taxRate ?? 1) * (aiPerk(co) ? RULES.aiTax : 1) + (trade[id] || 0) + (aiPerk(co) ? RULES.aiGold : 0)) * (co.blockade > st.day ? RULES.blockadeTax : 1) - (men[id] || 0) / 1000 * RULES.upkeepPer1000;
+      co.manpower = Math.min(Math.max(Math.round(P.mp * RULES.manpowerCapPerPop), co.manpower), co.manpower + Math.round(P.mp * RULES.manpowerPerPop * (co.levy ?? 6) / 6)); // ponytail: above the cap it just stops growing, so a fresh realm keeps its starting draft
+      if (co.overlord && st.countries[co.overlord]) { const t = P.tax * RULES.taxPerPop * (co.tribute ?? RULES.vassalTax); co.treasury -= t; st.countries[co.overlord].treasury += t; }
       co.treasury -= Math.max(0, co.treasury) * RULES.court; // court, palaces and graft eat a share of any hoard, so gold stays worth spending
       if (co.treasury < 0) { co.treasury = 0; ev.push({ t: 'bankrupt', by: id }); for (const a of st.armies) if (a.owner === id) for (const u in a.units) a.units[u] = Math.max(1, Math.round(a.units[u] * .97)); } // unpaid troops desert 3% a month
     }

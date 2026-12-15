@@ -12,7 +12,7 @@ assert.equal(act(newHero('x', 0), 'befriend', 'narai').ok, false, 'สามั�
 assert.equal(act(Object.assign(newHero('x', 0), { money: 5 }), 'trade').ok, false, 'ค้าขายต้องมีทุน');
 h = newHero('x', 0); h.event = 'witch'; assert.equal(act(h, 'work').ok, false); assert.equal(choose(h, 0).ok, false, 'พระยังไม่สนิท'); assert(choose(h, 2).ok && !h.event);
 // ทุกเหตุการณ์ ทุกตัวเลือก เล่นได้และค่าอยู่ในช่วง
-for (const id in EVENTS) EVENTS[id].choices.forEach((c, k) => { for (let s = 0; s < 5; s++) { const x = Object.assign(newHero('x', 0, s), { money: 50, fame: 50, event: id }); x.rel.monk = 30; const r = choose(x, k); assert(r.ok && r.text, id); assert(x.money >= 0 && x.fame >= 0 && x.fame <= 100); } });
+for (const id in EVENTS) if (!EVENTS[id].auto) EVENTS[id].choices.forEach((c, k) => { for (let s = 0; s < 5; s++) { const x = Object.assign(newHero('x', 0, s), { money: 50, fame: 50, event: id }); x.rel.monk = 30; const r = choose(x, k); assert(r.ok && r.text, id); assert(x.money >= 0 && x.fame >= 0 && x.fame <= 100); } });
 // เล่น 20 ปีแบบสุ่ม: เดินได้ ไม่ค้าง ซ้ำได้ด้วย seed เดิม
 const play = seed => { const x = newHero('x', 0, seed); let evs = 0; for (let m = 0; m < 240; m++) { for (const a of ['trade', 'teach', 'work']) act(x, a); act(x, 'befriend', Object.keys(PEOPLE)[m % 6]); if (monthEnd(x, m * 30)) { evs++; let k = 0; while (!choose(x, k).ok) k++; } assert(x.acts === ACTS && x.money >= 0 && Number.isFinite(x.money + x.fame)); } return [x, evs]; };
 const [a, evs] = play(7); assert.deepEqual(a, play(7)[0]); assert(evs > 40 && a.fame > 25, `เหตุการณ์ ${evs} ชื่อเสียง ${a.fame}`);
@@ -23,3 +23,53 @@ const s1 = mk(), s2 = mk(); s2.hero = newHero('กล้า', geo.index.ayutthay
 for (let d = 0; d < 720; d++) { step(s1, geo); chronicle(s1, geo); step(s2, geo); chronicle(s2, geo); if (s2.day % 30 === 0) { act(s2.hero, 'work'); if (monthEnd(s2.hero, s2.day)) choose(s2.hero, EVENTS[s2.hero.event].choices.length - 1); } }
 assert.deepEqual(invariants(s2, geo), []); const hero = s2.hero; delete s2.hero; assert.deepEqual(s2, s1, 'ตัวละครต้องไม่เปลี่ยนโลก'); assert(s1.log.some(e => e.t === 'war' || e.t === 'declare' || e.t === 'history'), 'โลกยังมีเหตุการณ์');
 console.log(`hero ok: 20 ปี ${evs} เหตุการณ์ เงิน ${a.money} ชื่อเสียง ${a.fame} · โลก 2 ปี player=null ผ่าน (ตัวละคร เงิน ${hero.money})`);
+
+// ---------- เมืองของตัวเอง ----------
+import { townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, TOWN } from './hero.js';
+import { atWar, opinion } from './sim.js';
+const R = landRaster(LAND), ready = (x, o = {}) => Object.assign(x, { money: 1500, folk: 250, rice: 6, fame: 40 }, o);
+// ตั้งเมืองที่ (lon, lat) แล้วเดินโลกจนเมืองเสร็จ คืน [st, geo, hero]
+function found(mode, lon, lat, o) {
+  let st = mk(), g = geo; st.hero = ready(newHero('กล้า', g.index.ayutthaya, 9), o); const h = st.hero;
+  const r = planTown(st, g, h, mode, lon, lat); assert(r.ok, r.reason); assert.equal(h.money, 1500 - TOWN.money - (mode === 'vassal' && h.rel.narai < TOWN.favor ? TOWN.bribe : 0)); assert.equal(h.folk, 50);
+  while (st.day < h.town.due) { step(st, g); chronicle(st, g); }
+  const ng = buildGeo([...w.sites, townSite(h)], R), s = settle(st, g, ng, w.factions, h); assert(s.ok, s.reason);
+  assert.deepEqual(invariants(st, ng), []); assert.equal(st.player, 'hero'); assert.equal(st.provinces[h.prov].owner, 'hero'); assert(st.settlements.some(t => t.prov === h.prov && t.seat && t.pop === 1000));
+  return [st, ng, h];
+}
+const run = (st, g, h, months, pick = 1) => { for (let d = 0; d < months * 30; d++) { step(st, g); chronicle(st, g); if (st.day % 30 === 0) { monthEnd(h, st.day); townMonth(st, g, h); if (h.event) choose(h, h.event === 'tribute' ? pick : EVENTS[h.event].choices.length - 1, st.day, st, g); } } assert.deepEqual(invariants(st, g), []); };
+{ // เงื่อนไข
+  const st = mk(), h = newHero('x', geo.index.ayutthaya); assert.match(townBlock(st, geo, h, 'free'), /เงิน 1000/); ready(h, { folk: 10 }); assert.match(townBlock(st, geo, h, 'free'), /ครัวเรือน/); ready(h, { rice: 2 }); assert.match(townBlock(st, geo, h, 'free'), /ข้าว/);
+  ready(h, { money: 1100 }); assert.match(townBlock(st, geo, h, 'vassal'), /สินบน/); h.rel.narai = 30; assert.equal(townBlock(st, geo, h, 'vassal'), undefined);
+  assert.match(townBlock(st, geo, h, 'free', 100.5, 8), /ทะเล/); assert.match(townBlock(st, geo, h, 'free', 96.2, 21.5), /ฝ่ายอื่น/); assert.match(townBlock(st, geo, h, 'free', 100.6, 14.4), /ใกล้เมืองอื่น/);
+  assert.equal(rule(st, geo, h, 'tax', 'high').ok, false, 'ยังไม่มีเมือง');
+}
+{ // 2ก เมืองขึ้น: ส่งส่วย ไม่ถูกเรียกส่วยซ้ำ แล้วประกาศอิสระ = สงครามกู้เอกราชของระบบเดิม
+  const [st, g, h] = found('vassal', 101.6, 15.6); const co = st.countries.hero; assert.equal(co.overlord, 'ayutthaya'); assert.equal(co.tribute, .2);
+  assert(rule(st, g, h, 'tax', 'high').ok && co.taxRate === 1.3 && rule(st, g, h, 'levy', 8).ok && co.levy === 8); assert(rule(st, g, h, 'chest').ok && co.treasury === 30);
+  assert(rule(st, g, h, 'recruit', 100).ok, 'เกณฑ์ไพร่'); const f = rule(st, g, h, 'fort'); assert(f.ok || /เงินไม่พอ/.test(f.reason), f.reason);
+  const pop0 = st.settlements.find(t => t.prov === h.prov).pop; run(st, g, h, 12); assert(!h.town.asked && !atWar(st, 'hero', 'ayutthaya'), 'เมืองขึ้นปลอดภัย');
+  assert(st.armies.some(a => a.owner === 'hero' && a.units.levy >= 100));
+  assert(rule(st, g, h, 'free').ok && atWar(st, 'hero', 'ayutthaya') && !co.overlord); townMonth(st, g, h); assert.equal(h.town.mode, 'free');
+  console.log(`  เมืองขึ้น 12 เดือน: พลเมือง ${pop0} → ${st.settlements.find(t => t.prov === h.prov)?.pop} (ภาษีหนัก เกณฑ์ 8 เดือน) คลัง ${co.treasury.toFixed(1)}`);
+}
+{ // 2ข อิสระใกล้กรุง: ถูกรู้ทันที ถูกเรียกส่วยใน 3 เดือน ปฏิเสธ = กรุงศรีประกาศสงคราม แล้วโลกยังเดินต่อได้ 3 ปี
+  const [st, g, h] = found('free', 101.6, 15.6); assert(h.town.near && opinion(st, 'hero', 'ayutthaya') === -10);
+  run(st, g, h, 6); assert(h.town.asked && (atWar(st, 'hero', 'ayutthaya') || h.town.lost), 'ปฏิเสธแล้วต้องเป็นสงคราม'); run(st, g, h, 36);
+  assert(h.town.lost && st.player === null && !st.provinces.some(p => p.owner === 'hero'), 'เมือง 100 คนต้านทัพกรุงศรีไม่ได้'); assert.equal(act(h, 'work').ok, true);
+  console.log(`  อิสระใกล้กรุง ปฏิเสธส่วย: ${h.log.filter(l => /ยึด|สามัญชน/.test(l.text)).map(l => `วัน ${l.day} ${l.text}`).join(' / ')}`);
+  // ยอมเป็นเมืองขึ้น
+  const [s2, g2, h2] = found('free', 101.6, 15.6); run(s2, g2, h2, 6, 0); assert(s2.countries.hero.overlord === 'ayutthaya' && h2.town.mode === 'vassal' && !atWar(s2, 'hero', 'ayutthaya'));
+}
+{ // ฮอลันดาคุ้มครอง หรือการยอมรับถึง 80: ไม่ถูกเรียกส่วย · ส่งทูตเพิ่มการยอมรับ
+  const [st, g, h] = found('free', 101.6, 15.6); h.rel.voc = 50; run(st, g, h, 12); assert(!h.town.asked && !atWar(st, 'hero', 'ayutthaya'), 'VOC คุ้มครอง');
+  h.money = 5000; for (let k = 0; k < 20; k++) { h.acts = 1; assert(act(h, 'envoy', 'ayutthaya', st.day, st).ok); } assert(recog(st, 'ayutthaya') >= 80, String(recog(st, 'ayutthaya')));
+  h.rel.voc = 0; townMonth(st, g, h); assert(h.town.asked && /ยอมรับ/.test(h.log.at(-1).text));
+}
+{ // ทาง 3: กรุงศรีอ่อนแอ ตั้งเมืองอิสระใกล้กรุงได้โดยไม่ถูกเรียกส่วย และตั้งเป็นเมืองขึ้นไม่ได้
+  const st = mk(); assert(!weak(st)); st.provinces[st.countries.ayutthaya.capital].controller = 'ava'; assert(weak(st));
+  assert.match(townBlock(st, geo, ready(newHero('x', 0)), 'vassal'), /ไม่มีอำนาจ/);
+  const [s3, g3, h3] = found('free', 101.6, 15.6); s3.provinces[s3.countries.ayutthaya.capital].controller = 'ava'; s3.wars.push(['ava', 'ayutthaya', s3.day]);
+  for (let m = 0; m < 6; m++) { s3.provinces[s3.countries.ayutthaya.capital].controller = 'ava'; townMonth(s3, g3, h3); } assert(!h3.town.asked && !h3.town.known);
+}
+console.log('town ok');

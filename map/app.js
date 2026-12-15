@@ -1,7 +1,7 @@
 import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER as P0, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, marchPos, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
 import { eraWorld, ERAS, LAYOUT } from './era.js';
 import { chronicle } from './history.js';
-import { newHero, act as heroAct, monthEnd, choose, ACTIONS, EVENTS as HEV, PEOPLE, ACTS, LIVING } from './hero.js';
+import { newHero, act as heroAct, monthEnd, choose, ACTIONS, EVENTS as HEV, PEOPLE, ACTS, LIVING, TOWN, FOREIGN, TAX, LEVY, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak } from './hero.js';
 import { landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, migrate } from './sim.js';
 let PLAYER = P0; // the sim mode plays whichever realm the save chose
 
@@ -324,31 +324,77 @@ function startHero() {
   toast([`${sim.hero.name}: คนจากอนาคต ตื่นขึ้นมาที่กรุงศรีอยุธยา ${dTH(sim.day)}`, `ทุกเดือนเลือกทำได้ ${ACTS} อย่างจากแผงด้านล่าง แล้วกด ▶ หรือ ⏭ ให้เวลาเดิน`]);
 }
 $('nrHero').onclick = startHero;
-// after every sim day: a new month restores the actions and may raise an event, which stops the clock (true = stop stepping)
+// after every sim day: a town under construction is finished on its day; a new month restores the actions, runs the town's month and may raise an event, which stops the clock (true = stop stepping)
 function heroDay() {
-  const h = sim.hero; if (!h || sim.day % SR.monthDays) return false;
-  if (monthEnd(h, sim.day)) { setRunning(false); return true; }
+  const h = sim.hero; if (!h) return false;
+  if (h.town?.due <= sim.day) heroSettle();
+  if (sim.day % SR.monthDays) return false;
+  monthEnd(h, sim.day); const news = townMonth(sim, geo, h); if (news) toast([news]); PLAYER = sim.player || P0;
+  if (h.event) { setRunning(false); return true; }
   return false;
 }
-function heroSay(r) { if (!r.ok) toast(['✗ ' + r.reason]); saveSim(); renderHero(); }
+// the new town becomes a site of its own, so the map is rebuilt around it and the running world is carried over (hero.js settle)
+function heroSettle() {
+  const h = sim.hero, og = geo; sim.extraSites = [...(sim.extraSites || []), townSite(h)]; geo = makeGeo(sim.extraSites, sim.era); polProv = seenR = null; polSig = '';
+  const r = settle(sim, og, geo, worldOf(sim.era).factions, h); PLAYER = sim.player || P0;
+  const bad = invariants(sim, geo); if (bad.length) console.warn('settle', bad);
+  setRunning(false); toast([r.ok ? '🏘 ' + r.text : '✗ ' + r.reason, 'แชทกับโฮสต์และคำสั่งทัพของระบบเดิมใช้ได้แล้วในฐานะเจ้าเมือง']); focus(h.town.lon, h.town.lat, 300);
+}
+let heroPick = null, heroAsk = false, heroMin = false, heroArm = 0;
+function heroSay(r, id) {
+  if (!r.ok) toast(['✗ ' + r.reason]); else if (r.days) toast([`สั่งแล้ว เสร็จใน ${r.days} วัน${r.cost ? ` (คลัง -${r.cost})` : ''}`]);
+  // scouting opens the fog one ring further out from everything seen so far, by land and by sea lane
+  if (r.ok && id === 'scout') { const seen = new Set(sim.seen); for (const i of [...seen]) for (const [j] of [...geo.adj[i], ...geo.sea[i]]) if (!seen.has(j)) { seen.add(j); sim.seen.push(j); } }
+  saveSim(); commitSim(false); renderHero();
+}
+function heroTap(x, y) { // the player is choosing where the town goes
+  const lon = cam.lon + (x - W / 2) / cam.s, lat = cam.lat - (y - H / 2) / cam.s, h = sim.hero;
+  if (fogged(lon, lat)) return toast(['ตรงนั้นยังอยู่ในหมอก ออกสำรวจก่อน']);
+  const r = planTown(sim, geo, h, heroPick, lon, lat); if (!r.ok) return toast(['✗ ' + r.reason, 'แตะที่อื่น หรือกดยกเลิกในแผงตัวละคร']);
+  heroPick = null; $('toasts').replaceChildren(); toast([r.text]); heroSay(r);
+}
 function renderHero() {
-  const h = SIM && sim?.hero, box = $('hero'); box.hidden = !h; $('dock').hidden = !!h; $('heroEv').hidden = !h?.event; if (!h) return;
-  const chip = (id, p) => { const b = el('button', `${p.name} ${h.rel[id] > 0 ? '+' : ''}${h.rel[id]}`, 'hrel' + (h.fame < p.need ? ' far' : '')); b.title = `${p.role} · ผูกมิตร (ของกำนัล 3 เงิน${h.fame < p.need ? `, ต้องมีชื่อเสียง ${p.need}` : ''})`; b.onclick = () => heroSay(heroAct(h, 'befriend', id, sim.day)); return b; };
-  const acts = Object.entries(ACTIONS).filter(([id]) => id !== 'befriend').map(([id, a]) => { const b = el('button', a.name); b.title = a.hint; b.disabled = h.acts < 1 || !!a.can?.(h); b.onclick = () => heroSay(heroAct(h, id, null, sim.day)); return b; });
-  const next = el('button', '⏭ จบเดือน', 'gold'); next.onclick = heroSkip;
-  const stats = el('div', null, 'row'); stats.append(el('b', `💰 ${h.money}`), el('b', `⭐ ${h.fame}`), el('small', `ทำได้อีก ${h.acts}/${ACTS} · ค่ากินอยู่เดือนละ ${LIVING}`), el('span', null, 'sp'), next);
-  const rels = el('div', null, 'row wrap'); rels.append(el('small', '🤝 ผูกมิตร:'), ...Object.entries(PEOPLE).map(([id, p]) => chip(id, p)));
-  const row = el('div', null, 'row wrap'); row.append(...acts);
-  box.replaceChildren(stats, row, rels, ...h.log.slice(-2).reverse().map(l => el('small', `${dTH(l.day)}: ${l.text}`)));
+  const h = SIM && sim?.hero, box = $('hero'), ev = $('heroEv'); box.hidden = !h; $('dock').hidden = !!h && !sim.player; ev.hidden = !h?.event && !heroAsk; if (!h) return;
+  const T = h.town, co = T?.live && sim.countries[TOWN.id]; box.classList.toggle('town', !!sim.player);
+  const btn = (text, fn, cls, no) => { const b = el('button', text, cls); if (no) { b.disabled = true; b.title = no; } b.onclick = fn; return b; };
+  const row = (...kids) => { const r = el('div', null, 'row wrap'); r.append(...kids.filter(Boolean)); return r; };
+  const doAct = (id, arg) => () => heroSay(heroAct(h, id, arg, sim.day, sim), id);
+  const next = btn('⏭ จบเดือน', e => { e.stopPropagation(); heroSkip(); }, 'gold');
+  const stats = el('div', null, 'row'); stats.append(el('b', `💰 ${h.money}`), el('b', `⭐ ${h.fame}`), el('b', `👪 ${h.folk || 0}`), el('b', `🌾 ${h.rice || 0}`), el('small', `${heroMin ? '▸' : '▾'} ทำได้อีก ${h.acts}/${ACTS}`), el('span', null, 'sp'), next);
+  stats.title = `เงิน (บาท) · ชื่อเสียง · ครัวเรือนที่พร้อมตามไป · ข้าว (เดือน) · ค่ากินอยู่เดือนละ ${LIVING}`; stats.onclick = () => { heroMin = !heroMin; renderHero(); };
+  const acts = row(...Object.entries(ACTIONS).filter(([id]) => id !== 'befriend' && id !== 'envoy').map(([id, a]) => { const b = btn(a.name, doAct(id), null, h.acts < 1 ? 'เดือนนี้ทำครบแล้ว' : a.can?.(h, null, sim) || ''); b.title ||= a.hint; return b; }));
+  const rels = row(el('small', '🤝 ผูกมิตร:'), ...Object.entries(PEOPLE).map(([id, p]) => { const b = btn(`${p.name} ${h.rel[id] > 0 ? '+' : ''}${h.rel[id]}`, doAct('befriend', id), 'hrel' + (h.fame < p.need ? ' far' : '')); b.title = `${p.role} · ของกำนัล 3 บาท${h.fame < p.need ? `, ต้องมีชื่อเสียง ${p.need}` : ''}`; return b; }));
+  let town;
+  if (heroPick) town = row(el('small', 'แตะแผนที่ตรงที่จะตั้งเมือง (ต้องพ้นหมอก)'), btn('ยกเลิก', () => { heroPick = null; renderHero(); }));
+  else if (!T) town = row(btn('🏘 ตั้งเมืองของตัวเอง', () => { heroAsk = true; renderHero(); }), el('small', `ต้องมี 💰 ${TOWN.money} · 👪 ${TOWN.folk} · 🌾 ${TOWN.rice}`));
+  else if (T.due) town = row(el('small', `🏗 กำลังตั้ง${T.name} เสร็จ ${dTH(T.due)}`));
+  else if (T.lost) town = row(el('small', `🏚 เสีย${T.name}ไปแล้ว`));
+  else if (co) { // the ruler's layer: tax, corvée, levy, fort, treasury, recognition
+    const cap = sim.settlements.find(t => t.prov === co.capital && t.seat), foes = sim.wars.filter(w => w.includes(TOWN.id)).map(w => w[0] === TOWN.id ? w[1] : w[0]);
+    const pick = (label, opts, cur, what) => row(el('small', label), ...opts.map(([k, v, t]) => btn(t, () => heroSay(rule(sim, geo, h, what, k)), 'hrel' + (v === cur ? ' on' : ''))));
+    const free = btn(heroArm ? 'แตะอีกครั้ง = ประกาศสงครามกู้เอกราช' : '🚩 ประกาศอิสระ', () => { if (!heroArm) { heroArm = setTimeout(() => { heroArm = 0; renderHero(); }, 3000); return renderHero(); } clearTimeout(heroArm); heroArm = 0; heroSay(rule(sim, geo, h, 'free')); });
+    town = el('details'); town.open = !heroMin; town.append(el('summary', `🏘 ${T.name} · ${co.overlord ? 'เมืองขึ้น' + cname(co.overlord).replace(/\s*\(.*\)/, '') : 'อิสระ'} · พลเมือง ${fmt(cap?.pop || 0)} · คลัง ${Math.floor(co.treasury)} · ไพร่ ${fmt(co.manpower)}${sim.provinces[co.capital].fort ? ` · ป้อม ${sim.provinces[co.capital].fort}` : ''}`),
+      pick('ภาษี:', Object.entries(TAX).map(([k, v]) => [k, v[0], v[1]]), co.taxRate ?? 1, 'tax'), pick('เกณฑ์แรงงาน (เดือน/ปี):', Object.entries(LEVY).map(([k, v]) => [k, v[0], k]), co.levy ?? 6, 'levy'),
+      row(btn('⚔ เกณฑ์ไพร่ 200', () => heroSay(rule(sim, geo, h, 'recruit', 200))), btn('🧱 สร้างป้อม', () => heroSay(rule(sim, geo, h, 'fort'))), btn(`💰 โอน ${TOWN.chest} บาทเข้าคลัง (+${TOWN.chestGold})`, () => heroSay(rule(sim, geo, h, 'chest'))), co.overlord && free,
+        ...foes.map(f => btn(`🕊 ขอสงบศึกกับ${cname(f).replace(/\s*\(.*\)/, '')}`, () => heroSay(rule(sim, geo, h, 'peace', f))))),
+      row(el('small', `✉ การยอมรับ (ส่งทูต ${TOWN.envoy} บาท):`), ...[TOWN.lord, ...FOREIGN].filter(id => sim.countries[id]).map(id => btn(`${cname(id).replace(/\s*\(.*\)/, '')} ${recog(sim, id)}`, doAct('envoy', id), 'hrel', h.acts < 1 ? 'เดือนนี้ทำครบแล้ว' : ACTIONS.envoy.can(h, id, sim) || ''))));
+  }
+  box.replaceChildren(stats, ...(heroMin ? [] : [acts, rels]), town, ...(heroMin ? [] : h.log.slice(-2).reverse().map(l => el('small', `${dTH(l.day)}: ${l.text}`))));
   if (h.event) { // the event popup: time stays stopped until a choice is made
-    const E = HEV[h.event], ev = $('heroEv');
-    ev.replaceChildren(el('b', E.title), el('p', E.text), ...E.choices.map((c, k) => { const no = c.need?.(h), b = el('button', c.label + (no ? ` (${no})` : '')); b.disabled = !!no; b.onclick = () => { const r = choose(h, k, sim.day); if (r.ok) toast([r.text]); heroSay(r); }; return b; }));
+    const E = HEV[h.event];
+    ev.replaceChildren(el('b', E.title), el('p', E.text), ...E.choices.map((c, k) => { const no = c.need?.(h); return btn(c.label + (no ? ` (${no})` : ''), () => { const r = choose(h, k, sim.day, sim, geo); if (r.ok) toast([r.text]); heroSay(r); }, null, no || ''); }));
+  } else if (heroAsk) { // how to found the town: vassal of Ayutthaya, or free from the first day
+    const go = mode => () => { heroAsk = false; heroPick = mode; setRunning(false); renderHero(); }, nv = townBlock(sim, geo, h, 'vassal'), nf = townBlock(sim, geo, h, 'free'), wk = weak(sim);
+    ev.replaceChildren(el('b', 'ตั้งเมืองของตัวเอง'), el('p', `ใช้เงิน ${TOWN.money} บาท คน ${TOWN.folk} ครัวเรือน ข้าว ${TOWN.rice} เดือน ใช้เวลาตั้ง ${TOWN.days / 30} เดือน แล้วเลือกที่บนแผนที่ที่พ้นหมอก`),
+      btn(`เมืองขึ้นกรุงศรี: ปลอดภัย ส่งส่วย ${TOWN.tribute * 100}% ประกาศอิสระทีหลังได้${nv ? ` (${nv})` : h.rel.narai < TOWN.favor ? ` (สินบน +${TOWN.bribe})` : ''}`, go('vassal'), null, nv || ''),
+      btn(`เมืองอิสระ: ${wk ? 'กรุงศรีอ่อนแอ ไม่มีแรงมาปราบ' : `ไม่ส่งส่วย แต่ถ้าอยู่ใกล้กรุงไม่เกิน ${TOWN.nearDays} วันเดินทัพจะถูกเรียกส่วยหรือปราบ`}${nf ? ` (${nf})` : ''}`, go('free'), null, nf || ''),
+      btn('ยังก่อน', () => { heroAsk = false; renderHero(); }));
   }
 }
 function heroSkip() { // run the world to the first day of next month (or to the event that interrupts it)
-  if (sim.hero.event) return; setRunning(false);
-  do { step(sim, geo); chronicle(sim, geo); } while (sim.day % SR.monthDays); // ponytail: 30 sim days in one frame (~50 ms); spread over frames if the world gets heavier
-  heroDay(); simDay = sim.day; saveSim(); commitSim(true);
+  if (sim.hero.event) return; setRunning(false); let stop = false;
+  do { step(sim, geo); chronicle(sim, geo); stop = heroDay(); } while (sim.day % SR.monthDays && !stop); // ponytail: 30 sim days in one frame (~50 ms); spread over frames if the world gets heavier
+  simDay = sim.day; saveSim(); commitSim(true);
 }
 function drawHero() { // the player's own marker at the town they live in
   const h = SIM && sim.hero; if (!h) return; const x = X(hprov().lon), y = Y(hprov().lat) - 16;
@@ -792,6 +838,7 @@ function armyInfo(a) {
 }
 function tap(x, y) {
   if (SIM && !sim.player && !sim.hero) return setupTap(x, y);
+  if (SIM && heroPick) return heroTap(x, y);
   for (const [kind, list, b] of [...counterHits].reverse()) if (x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]) {
     if (kind === 'army') return armyInfo(list[0]);
     const info = $('info'), MODE = { patrol: 'ลาดตระเวน', transit: 'เดินเรือประจำ', idle: 'จอด', battle: '⚔ กำลังรบ', goto: 'กำลังเดินทาง' };
@@ -1524,7 +1571,7 @@ async function send(given) {
   setRunning(false); // orders are given with the clock stopped; the player presses ▶ to let time run again
   if (replaying) return toast(['กำลังเล่นย้อน รอสักครู่']);
   let base = ''; if (!SIM) try { base = await rules(); } catch (e) { return toast(['✗ ' + e.message]); }
-  if (SIM && sim.hero) return toast(['ต้นแบบนี้ยังไม่มีแชทกับตัวละคร ใช้ปุ่มในแผงตัวละครก่อน']);
+  if (SIM && sim.hero && !sim.player) return toast(['ต้นแบบนี้ยังไม่มีแชทกับตัวละคร ใช้ปุ่มในแผงตัวละครก่อน']);
   if (SIM && !sim.player) return toast(['เลือกอาณาจักรบนแผนที่ก่อน']);
   const head = SIM ? simBrief() : hostBrief(base); let budget = 240000 - bytes(head) - bytes(text); const hist = [];
   for (let i = chatMsgs.length - 1; i >= 0 && hist.length < 30; i--) { const m = chatMsgs[i], c = (String(m.text) + (m.note ? `\n[ระบบแผนที่: ${m.note}]` : '')).slice(0, 8000), b = bytes(c); if (b > budget) break; budget -= b; hist.unshift({ role: chatMsgs[i].role, content: c }); }
