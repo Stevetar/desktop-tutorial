@@ -325,7 +325,7 @@ function heroSettle() {
   const bad = invariants(sim, geo); if (bad.length) console.warn('settle', bad);
   setRunning(false); toast([r.ok ? '🏘 ' + r.text : '✗ ' + r.reason, 'แชทกับโฮสต์และคำสั่งทัพของระบบเดิมใช้ได้แล้วในฐานะเจ้าเมือง']); focus(h.town.lon, h.town.lat, 300);
 }
-let heroTalk = null, talkBusy = false, talkDraft = '', heroSpot = null, heroPick = null, heroAsk = false, heroJump = null, heroMin = false, heroArm = 0, heroSvc = null;
+let heroTalk = null, talkBusy = false, talkDraft = '', heroSpot = null, heroPick = null, heroAsk = false, heroJump = null, heroMin = false, heroArm = 0, heroSvc = null, heroPpl = false;
 function heroSay(r, id) {
   if (!r.ok) toast(['✗ ' + r.reason]); else if (r.days) toast([`สั่งแล้ว เสร็จใน ${r.days} วัน${r.cost ? ` (คลัง -${r.cost})` : ''}`]);
   // scouting opens the fog one ring further out from everything seen so far, by land and by sea lane
@@ -410,7 +410,9 @@ function renderHero() {
   // the family chronicle: one entry per time skip, newest first
   const saga = el('details'); if (h.saga?.length) saga.append(el('summary', `📜 พงศาวดารตระกูล (${h.saga.length})`), ...h.saga.slice().reverse().flatMap(g => g.map((t, i) => el(i ? 'small' : 'b', t))));
   if (h.dead) return box.replaceChildren(stats, el('b', '☠ ตระกูลสิ้นสุดแล้ว'), el('small', h.log.at(-1)?.text || ''), el('small', 'เปิดเมนู ☰ แล้วเริ่มโลกใหม่เพื่อเล่นอีกครั้ง'));
-  box.replaceChildren(stats, ...(heroMin ? [] : [acts, kin, rels, talks, talkBox]), svc || '', res, town, ...(heroMin ? [] : h.log.slice(-2).reverse().map(l => el('small', `${dTH(l.day)}: ${l.text}`))), !heroMin ? lore : '', !heroMin && h.saga?.length ? saga : '');
+  // people (befriend + talk) fold away by default so the panel leaves the map visible on a phone
+  const ppl = el('details'); ppl.open = heroPpl || !!heroTalk; ppl.ontoggle = () => { heroPpl = ppl.open; }; ppl.append(el('summary', `👥 ผู้คน · ผูกมิตรและพูดคุย (คุยได้อีก ${Math.max(0, left)})`), rels, talks);
+  box.replaceChildren(stats, ...(heroMin ? [] : [acts, kin, ppl, talkBox]), svc || '', res, town, ...(heroMin ? [] : h.log.slice(-2).reverse().map(l => el('small', `${dTH(l.day)}: ${l.text}`))), !heroMin ? lore : '', !heroMin && h.saga?.length ? saga : '');
   // a time skip's progress and its summary come before anything else, also before the event that stopped it
   if (heroJump?.busy) ev.replaceChildren(el('b', '⏩ กำลังข้ามเวลา'), el('p', heroJump.busy));
   else if (heroJump?.done) ev.replaceChildren(...heroJump.done.map((t, i) => el(i ? 'p' : 'b', t)), btn('รับทราบ', () => { heroJump = null; renderHero(); }, 'gold'));
