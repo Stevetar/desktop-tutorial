@@ -636,7 +636,15 @@ function march(st, geo, id) {
   const co = st.countries[id], fs = st.wars.filter(w => w.includes(id)).map(w => w[0] === id ? w[1] : w[0]); if (!fs.length) return;
   const foeAt = new Set(st.armies.filter(a => fs.includes(a.owner) && !a.retreat).map(a => a.prov)), invaded = [...foeAt].filter(i => st.provinces[i].owner === id);
   const incoming = new Set(st.armies.filter(o => fs.includes(o.owner) && o.path && !o.retreat).map(o => o.path[0]));
+  // co.quota = { ฝ่าย: จำนวนคน } (hero.js ตั้งให้ทัพปราบ): ส่งทัพไปรบฝ่ายนั้นได้ไม่เกินเท่านี้ ที่เหลืออยู่บ้าน ทัพที่ใหญ่เกินถูกแบ่ง ส่วนเกินตั้งเป็นทัพใหม่เฝ้าบ้าน
+  // ponytail: ใช้เฉพาะตอนรบกับฝ่ายนั้นฝ่ายเดียวและไม่ถูกบุก · ทัพที่แพ้แล้วจะถูกส่งชุดใหม่มาแทนจนเต็มโควตา
+  const quota = fs.length === 1 && !invaded.length && co.quota?.[fs[0]], away = a => st.provinces[a.prov].owner !== id || a.path && st.provinces[a.path.at(-1)].owner !== id;
+  let sent = quota ? st.armies.reduce((n, a) => n + (a.owner === id && away(a) ? armyMen(a) : 0), 0) : 0;
   for (const a of st.armies) {
+    if (quota && a.owner === id && !away(a)) { const need = quota - sent, men = armyMen(a); if (need < 50) continue;
+      if (men > need) { const b = { id: st.nextId++, owner: id, prov: a.prov, units: {}, morale: a.morale, path: null, km: 0 }; for (const [u, v] of Object.entries(a.units)) { const k = Math.round(v * need / men); if (v - k) b.units[u] = v - k; if (k) a.units[u] = k; else delete a.units[u]; }
+        if (armyMen(b)) st.armies.push(b); }
+      sent += armyMen(a); }
     if (a.owner !== id || a.retreat || engaged(st, a) || a.manual > st.day || id === st.player && st.provinces[a.prov].siege?.by === id) continue; // a siege the player started is never pulled off
     if (a.goal != null) { // a scripted campaign marches on its goal until the goal is no longer enemy land; while the garrison is stronger it camps next door
       if (fs.includes(st.provinces[a.goal].controller)) {

@@ -126,7 +126,7 @@ export function choose(h, k, day = 0, st = null, geo = null) {
 // ---------- เมืองของตัวเองและเมืองอิสระ (เอกสารออกแบบหัวข้อเดียวกัน) ตัวเลขเป็นค่าตั้งต้น ยังไม่ได้จูน ----------
 // ทาง 2ก เมืองขึ้น · 2ข อิสระตั้งแต่แรก · ทาง 3 ฉวยจังหวะตอนกรุงศรีอ่อนแอ (ตั้งแบบ 2ข โดยไม่ถูกเรียกส่วย)
 // ponytail: ทาง 1 (เจ้าเมืองแยกตัว) รอระบบยศ · เมืองขึ้นประกาศอิสระทีหลังได้ด้วยสงครามกู้เอกราชของ sim (declare ใส่เจ้าเหนือหัว)
-export const TOWN = { money: 1000, folk: 200, rice: 6, days: 180, bribe: 300, favor: 20, nearDays: 15, spot: .05, protect: 40, tribute: .2, fall: 3, parley: 12, equal: 80, post: 50, postGold: 2, envoy: 50, envoyGain: 5, chest: 100, chestGold: 10, lord: 'ayutthaya', id: 'hero' };
+export const TOWN = { money: 1000, folk: 200, rice: 6, days: 180, bribe: 300, favor: 20, nearDays: 15, spot: .05, protect: 40, tribute: .2, fall: 3, parley: 12, force: 1.5, forceMin: 300, equal: 80, post: 50, postGold: 2, envoy: 50, envoyGain: 5, chest: 100, chestGold: 10, lord: 'ayutthaya', id: 'hero' };
 export const FOREIGN = ['dutch', 'france', 'britain', 'portugal'];
 export const TAX = { low: [.7, 'เบา', .005], mid: [1, 'ปกติ', 0], high: [1.3, 'หนัก', -.01] }, LEVY = { 4: [4, .0025], 6: [6, 0], 8: [8, -.005] };
 // กรุงศรีอ่อนแอ = ไม่มีฝ่ายนี้แล้ว หรือเมืองหลวงตกอยู่ในมือคนอื่น
@@ -210,6 +210,8 @@ export function townMonth(st, geo, h) {
   if (f !== 1) for (const t of st.settlements) if (st.provinces[t.prov].controller === TOWN.id) t.pop = Math.max(50, Math.round(t.pop * f));
   townCare(st, geo, h, co);
   co.treasury += TOWN.postGold * FOREIGN.filter(id => st.countries[id] && recog(st, id) >= TOWN.post).length;
+  // ทัพปราบ = TOWN.force เท่าของกำลังเรา (เอกสารออกแบบ) ไม่ใช่ทั้งกองทัพกรุงศรี: ตั้งโควตาให้ march ของ sim ทุกเดือนตามกำลังเราตอนนั้น (ตั้งไว้ตั้งแต่ยามสงบ ทัพแรกจึงถูกจำกัดด้วย)
+  if (st.countries[TOWN.lord]) (st.countries[TOWN.lord].quota ??= {})[TOWN.id] = Math.max(TOWN.forceMin, Math.round(TOWN.force * st.armies.reduce((n, a) => n + (a.owner === TOWN.id ? armyMen(a) : 0), 0)));
   const war = atWar(st, TOWN.id, TOWN.lord);
   if (T.punish && st.day >= T.punish) { delete T.punish; if (!war && st.countries[TOWN.lord] && !weak(st)) { command(st, geo, { type: 'declare', by: TOWN.lord, target: TOWN.id }); return note(h, st.day, `กรุงศรีประกาศว่า${h.name}เป็นกบฏ และยกทัพมาปราบ${T.name}`); } }
   if (war) { T.war = (T.war || 0) + 1; if (T.war === TOWN.parley && !h.event) h.event = 'parley'; }
@@ -263,7 +265,6 @@ export function campaign(st, geo, h) {
   return { ok: true, text: note(h, st.day, `${title(h)}คุมไพร่ ${h.camp.men} คนยกไปตี${geo.seats[goal].name || 'เมืองข้าศึก'}`) };
 }
 // แยกตัวจากตำแหน่งเจ้าเมือง (ทาง 1): เมืองที่ครองกลายเป็นฝ่ายของผู้เล่น เสียยศ ขุนนางในกรุงเสื่อมศรัทธา กรุงศรียกมาปราบใน 2-6 เดือนตามระยะทาง
-// ponytail: ทัพปราบคือทัพทั้งหมดที่ AI ของกรุงศรีส่งมาตามกฎ sim ไม่ได้จำกัดที่ 1.5 เท่าตามเอกสาร
 export function secede(st, geo, h) {
   const no = reason => ({ ok: false, reason }), P = h.post; if (!P) return no('ต้องเป็นเจ้าเมืองก่อน'); if (h.town || st.countries[TOWN.id]) return no('มีเมืองของตัวเองแล้ว');
   if (P.loyal < SERVE.loyal) return no(`ความภักดีของเมืองต่อคุณต้องถึง ${SERVE.loyal}`); if (h.camp) return no('ไพร่ของคุณออกศึกอยู่');

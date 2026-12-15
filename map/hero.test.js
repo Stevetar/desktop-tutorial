@@ -26,7 +26,7 @@ console.log(`hero ok: 20 ปี ${evs} เหตุการณ์ เงิน 
 
 // ---------- เมืองของตัวเอง ----------
 import { townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, TOWN, CARE } from './hero.js';
-import { atWar, opinion, command } from './sim.js';
+import { atWar, opinion, command, armyMen } from './sim.js';
 const command0 = (st, by, target) => command(st, geo, { type: 'declare', by, target }).ok;
 const R = landRaster(LAND), ready = (x, o = {}) => Object.assign(x, { money: 1500, folk: 250, rice: 6, fame: 40 }, o);
 // ตั้งเมืองที่ (lon, lat) แล้วเดินโลกจนเมืองเสร็จ คืน [st, geo, hero]
@@ -116,7 +116,10 @@ import { campaign, secede, serviceMonth, RANKS, SERVE, title } from './hero.js';
   assert.match(secede(st, geo, h).reason, /เจ้าเมือง/); assert(go('post').ok); const prov = h.post.prov; assert(st.provinces[prov].owner === 'ayutthaya' && prov !== st.countries.ayutthaya.capital);
   assert.match(secede(st, geo, h).reason, /ภักดี/); while (h.post.loyal < SERVE.loyal) assert(go('tend').ok); const m0 = h.money; serviceMonth(st, geo, h); assert.equal(h.money, m0 + SERVE.pay + RANKS[3].sakdina / 100, "ส่วยเจ้าเมือง + เบี้ยหวัดต้นปี");
   const r = secede(st, geo, h); assert(r.ok, r.reason); assert(st.player === 'hero' && st.provinces[prov].owner === 'hero' && h.rank === 0 && !h.patron && h.rel.lek === -30 && h.town.rebel); assert.deepEqual(invariants(st, geo), []);
-  for (let d = 0; d < 240; d++) { step(st, geo); chronicle(st, geo); if (st.day % 30 === 0) { monthEnd(h, st.day); h.event = null; townMonth(st, geo, h); } }
+  // ทัพปราบไม่เกิน 1.5 เท่าของกำลังเรา (ขั้นต่ำ TOWN.forceMin): ทัพกรุงศรีที่ออกนอกแดนตัวเองต้องไม่เกินโควตา ที่เหลือเฝ้าบ้าน
+  let most = 0, q = 0; const out = () => st.armies.reduce((n, a) => n + (a.owner === 'ayutthaya' && (st.provinces[a.prov].owner !== 'ayutthaya' || a.path && st.provinces[a.path.at(-1)].owner !== 'ayutthaya') ? armyMen(a) : 0), 0);
+  for (let d = 0; d < 240; d++) { step(st, geo); chronicle(st, geo); if (st.wars.filter(w => w.includes('ayutthaya')).length === 1 && atWar(st, 'hero', 'ayutthaya') && out() > most) { most = out(); q = st.countries.ayutthaya.quota.hero; } if (st.day % 30 === 0) { monthEnd(h, st.day); h.event = null; townMonth(st, geo, h); } }
+  const all = st.armies.reduce((n, a) => n + (a.owner === 'ayutthaya' ? armyMen(a) : 0), 0); assert(most > 0 && most <= q + 50 && most < all / 2, `ทัพปราบ ${most} โควตา ${q} ทั้งกองทัพ ${all}`); console.log(`  ทัพปราบมากสุด ${most} คน (โควตา ${q} · กรุงศรีมีทั้งหมด ${all})`);
   assert(atWar(st, 'hero', 'ayutthaya') || h.town.lost, 'กรุงศรีต้องมาปราบ'); assert.deepEqual(invariants(st, geo), []);
   console.log(`  แยกตัวที่${h.town.name}: ${h.log.filter(l => /กบฏ|ยึด|สามัญชน|แยก/.test(l.text)).map(l => `วัน ${l.day} ${l.text}`).join(' / ').slice(0, 300)}`);
 }
