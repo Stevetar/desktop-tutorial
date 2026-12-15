@@ -25,7 +25,7 @@ assert.deepEqual(invariants(s2, geo), []); const hero = s2.hero; delete s2.hero;
 console.log(`hero ok: 20 ปี ${evs} เหตุการณ์ เงิน ${a.money} ชื่อเสียง ${a.fame} · โลก 2 ปี player=null ผ่าน (ตัวละคร เงิน ${hero.money})`);
 
 // ---------- เมืองของตัวเอง ----------
-import { townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, TOWN, CARE, KIN, ageOf, setHeir, heirOf } from './hero.js';
+import { townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, TOWN, CARE, KIN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks } from './hero.js';
 import { atWar, opinion, command, armyMen } from './sim.js';
 const command0 = (st, by, target) => command(st, geo, { type: 'declare', by, target }).ok;
 const R = landRaster(LAND), ready = (x, o = {}) => Object.assign(x, { money: 1500, folk: 250, rice: 6, fame: 40 }, o);
@@ -117,6 +117,16 @@ console.log('town ok');
   Object.assign(KIN, keep);
   // โอกาสรอดถึงอายุ 60 ของรุ่นแรก (ค่าตั้งต้น) ต้องไม่ต่ำหรือสูงเกิน
   let alive = 0; for (let i = 0; i < 300; i++) { const x = newHero('x', 0, i + 1); x.money = 1e6; for (let y = 1; y <= 35 && !x.dead; y++) year(x, y); alive += !x.dead; } assert(alive > 60 && alive < 200, `รอด ${alive}/300`);
+  // ข้ามยุค: รายได้ 70% ของค่าเฉลี่ย ความสัมพันธ์จางปีละ 5 (เก็บตัวไม่จาง) รับราชการได้เลื่อนยศ สร้างกำลังได้คนและข้าว ทายาทรับช่วงระหว่างข้าม
+  const sk = (o, policy, years) => { const x = mkH(o); for (let m = 1; m <= years * 12; m++) skipMonth(x, policy, m * 30); return x; }; KIN.sick = 0; KIN.oldRate = 0;
+  let a = sk({ avg: 10, money: 0, rel: { chan: 40, phet: -12 } }, 'trade', 2); assert.equal(a.money, Math.round(.7 * 10 * 1.3) * 24); assert(a.rel.chan === 30 && a.rel.phet === -2 && a.acts === 0);
+  a = sk({ avg: 10, money: 0, rel: { chan: 40, phet: -3 } }, 'hide', 2); assert(a.money === Math.round(.7 * 10 * .5) * 24 && a.rel.chan === 40 && a.rel.phet === -3);
+  a = sk({ avg: -5, money: 50, patron: 'lek', rank: 1, fame: 500, rel: { lek: 60, chan: 20 } }, 'serve', 10); assert(a.money === 50 && a.rank > 1 && a.rel.lek === 60 && a.rel.chan === 0, `ยศ ${a.rank}`);
+  a = sk({ avg: 0, fame: 100 }, 'build', 3); assert(a.folk === 3 * (SKIP.folk + 10) && a.rice === 3);
+  KIN.sick = 1; a = mkH({ avg: 10, kids: [{ name: 'น้อย', born: 0 }] }); for (let m = 1; m <= 24; m++) skipMonth(a, 'trade', m * 30); assert(a.dead && a.gen === 1 && /รับช่วง/.test(a.log.map(l => l.text).join()), 'ลูกรับช่วงปีแรก แล้วสิ้นตระกูลปีที่สอง'); Object.assign(KIN, keep);
+  const st = mk(); st.hero = a = mkH(); assert.equal(skipBlock(st, a), undefined); assert.match(skipRisks(st, a).join(), /ทายาท/); a.event = 'fever'; assert.match(skipBlock(st, a), /ตัดสินใจ/); a.event = null; st.wars.push(['hero', 'ayutthaya', 0]); assert.match(skipBlock(st, a), /สงคราม/);
+  // monthEnd เก็บรายได้สุทธิเฉลี่ย
+  a = mkH({ money: 100 }); a.event = null; monthEnd(a, 30); a.event = null; a.money += 120; monthEnd(a, 60); assert(a.avg > 5 && a.avg < 12, String(a.avg));
   console.log(`kin ok: 200 ปีมีลูก ${born} คน · รุ่นแรกรอดถึงอายุ 60 ${alive}/300`);
 }
 

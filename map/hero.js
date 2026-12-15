@@ -109,6 +109,8 @@ const open = (h, id) => { const E = EVENTS[id]; return !E.auto && !(E.once && h.
 // เรียกเมื่อขึ้นเดือนใหม่: หักค่ากินอยู่ คืนจำนวนการกระทำ และอาจมีเหตุการณ์ (คืน id, เก็บใน h.event จนกว่าจะเลือก)
 export function monthEnd(h, day = 0) {
   if (h.dead) return null; if (h.event) return h.event;
+  // รายได้สุทธิเฉลี่ยต่อเดือน (ถ่วง 12 เดือน) ใช้ตอนข้ามยุค
+  h.avg = +(((h.avg ?? 0) * 11 + h.money - (h.m0 ?? h.money)) / 12).toFixed(2); h.m0 = h.money;
   debts(h, day); if (day > 0 && day % 360 === 0 && kin(h, day)) return null;
   if (h.money >= LIVING) h.money -= LIVING; else { h.money = 0; apply(h, { fame: -2 }); note(h, day, 'เงินไม่พอกิน ต้องขอข้าววัด (ชื่อเสียง -2)'); }
   h.acts = ACTS;
@@ -342,6 +344,29 @@ function kin(h, day) {
   const noble = (h.rank || 0) >= KIN.noble; for (const k of Object.keys(h.rel)) if (h.rel[k] > 0) h.rel[k] = Math.round(h.rel[k] * KIN.rel); for (const k of Object.keys(h.trust || {})) if (h.trust[k] > 0) h.trust[k] = Math.round(h.trust[k] * KIN.rel);
   Object.assign(h, { name: heir.name, born: Math.min(heir.born, day - KIN.adult * 360), money: Math.round(h.money * KIN.money), fame: Math.round(h.fame * KIN.fame) + (noble ? KIN.nobleFame : 0), rank: 0, patron: null, men: 0, post: null, wife: false, kids: [], gen: (h.gen || 0) + 1, event: null, acts: ACTS });
   note(h, day, `${old}ล้มป่วยและสิ้นใจเมื่ออายุ ${age} ปี ${h.name}${heir.pupil ? 'ศิษย์เอก' : 'ผู้เป็นลูก'}รับช่วงต่อ (เงินเหลือ ${h.money} ชื่อเสียง ${h.fame}${noble ? ' รวมบารมีลูกขุนนาง' : ''})`); return true;
+}
+
+// ---------- ข้ามยุค (เอกสารออกแบบ: ข้ามยุค) ----------
+// ผู้เล่นเลือกนโยบายตระกูลแล้วปล่อยเวลาเดินหลายปี โลกยังจำลองทุกวันตามปกติ (app.js เป็นคนเดิน) แต่ไม่มีการกระทำรายเดือนและไม่มีเหตุการณ์สุ่ม
+// skipMonth ใช้แทน monthEnd: รายได้ 70% ของรายได้สุทธิเฉลี่ยก่อนข้าม (h.avg) · ต้นปี: ความสัมพันธ์เข้าหา 0 ปีละ 5 นโยบายออกผล แก่ ตาย มีลูก ทายาทรับช่วงตามปกติ
+// ponytail: ยังไม่มีความสงสัย ความลับรั่ว บันทึกความรู้ ค่าบิดเบี้ยว · ไม่มีการลดยศ · เมืองของตัวเองยังเดินด้วย townMonth ตามปกติ และข้ามจะหยุดเองเมื่อมีศึกหรือมีเรื่องให้ตัดสินใจ
+export const SKIP = { years: [5, 10, 25], income: .7, fade: 5, old: 50, promote: .5, folk: 20, rice: 1,
+  policies: { trade: { name: '⚖ ค้าขาย', note: 'รายได้มากขึ้น 30%', money: 1.3 }, serve: { name: '📜 รับราชการ', note: 'มีโอกาสเลื่อนยศทุกปี ความสัมพันธ์กับมูลนายไม่จาง', money: 1 },
+    hide: { name: '🏡 เก็บตัว', note: 'รายได้ครึ่งเดียว แต่ความสัมพันธ์ไม่จาง', money: .5 }, build: { name: '🛡 สร้างกำลัง', note: 'รายได้ครึ่งเดียว รวบรวมผู้คนและข้าวไว้ตั้งเมืองทุกปี', money: .5 } } };
+export const skipBlock = (st, h) => h.dead ? 'ตระกูลสิ้นสุดแล้ว' : h.event ? 'ต้องตัดสินใจเรื่องตรงหน้าก่อน' : h.town?.due ? 'กำลังตั้งเมืองอยู่' : h.camp ? 'กำลังออกศึกอยู่' : st.wars.some(w => w.includes(TOWN.id)) ? 'เมืองของคุณอยู่ในสงคราม' : undefined;
+// คำเตือนก่อนข้าม (เกมถามยืนยันทุกครั้ง)
+export function skipRisks(st, h) {
+  const out = [], T = h.town; if (!heirOf(h)) out.push('ยังไม่มีทายาท ถ้าตายระหว่างข้าม ตระกูลจะสิ้นสุด'); if (ageOf(h, st.day) >= SKIP.old) out.push(`อายุ ${ageOf(h, st.day)} ปีแล้ว เสี่ยงตายระหว่างข้าม`);
+  if (T?.live && T.mode === 'free' && !T.asked && !weak(st)) out.push('กรุงศรียังไม่ได้ตัดสินเรื่องเมืองของคุณ อาจเรียกส่วยหรือยกทัพมาระหว่างข้าม'); if (h.debts?.length) out.push('ยังมีหนี้ค้างอยู่ ถ้าถึงกำหนดแล้วไม่มีเงินจะเสียชื่อ');
+  return out;
+}
+export function skipMonth(h, policy, day) {
+  const P = SKIP.policies[policy] || SKIP.policies.hide; if (h.dead) return; debts(h, day); h.acts = 0; h.money += Math.round(SKIP.income * Math.max(0, h.avg || 0) * P.money); h.m0 = h.money;
+  if (!day || day % 360) return;
+  if (policy !== 'hide') for (const k of Object.keys(h.rel)) if (!(policy === 'serve' && k === h.patron)) h.rel[k] -= Math.sign(h.rel[k]) * Math.min(SKIP.fade, Math.abs(h.rel[k]));
+  if (policy === 'serve' && !ACTIONS.promote.can(h) && rnd(h) < SKIP.promote) { const r = h.rank || 0, [t, e] = ACTIONS.promote.run(h); if (h.rank > r) note(h, day, `${t} (${apply(h, e)})`); }
+  if (policy === 'build' && !h.town?.live) apply(h, { folk: SKIP.folk + Math.round(h.fame / 10), rice: SKIP.rice });
+  if (kin(h, day)) h.m0 = h.money;
 }
 
 // ---------- คุยกับตัวละคร (เอกสารออกแบบ: การทูตผ่านแชท) ----------
