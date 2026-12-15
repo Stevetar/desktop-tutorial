@@ -109,6 +109,7 @@ const open = (h, id) => { const E = EVENTS[id]; return !E.auto && !(E.once && h.
 // เรียกเมื่อขึ้นเดือนใหม่: หักค่ากินอยู่ คืนจำนวนการกระทำ และอาจมีเหตุการณ์ (คืน id, เก็บใน h.event จนกว่าจะเลือก)
 export function monthEnd(h, day = 0) {
   if (h.event) return h.event;
+  debts(h, day);
   if (h.money >= LIVING) h.money -= LIVING; else { h.money = 0; apply(h, { fame: -2 }); note(h, day, 'เงินไม่พอกิน ต้องขอข้าววัด (ชื่อเสียง -2)'); }
   h.acts = ACTS;
   if (rnd(h) < .4) { const ids = Object.keys(EVENTS).filter(id => open(h, id) && id !== h.last); if (ids.length) h.event = h.last = ids[int(h, 0, ids.length - 1)]; }
@@ -278,4 +279,74 @@ export function serviceMonth(st, geo, h) {
   const back = lost ? 0 : Math.min(RANKS[h.rank || 0].men, a ? armyMen(a) : Math.round(C.men * .8)); if (a) st.armies.splice(st.armies.indexOf(a), 1); // ไม่เจอทัพและไม่มีข่าวแตกทัพ = ถูกรวมเข้าทัพหลวงหลังเสร็จศึก
   h.camp = null; h.men = back; const where = geo.seats[C.goal].name || 'เมืองข้าศึก';
   return note(h, st.day, lost ? `ทัพของคุณแตกยับที่${where} (${apply(h, { fame: -SERVE.lose })})` : won ? `ตี${where}ได้ ไพร่กลับมา ${back} คน (${apply(h, { fame: SERVE.win + Math.round(C.men / 20) })})` : `ศึกที่${where}ยุติ ไพร่กลับมา ${back} คน (${apply(h, { fame: 5 })})`);
+}
+
+// ---------- คุยกับตัวละคร (เอกสารออกแบบ: การทูตผ่านแชท) ----------
+// AI แค่ฟังว่าผู้เล่นขออะไร (ask) เสนอเงินเท่าไร (offer) พูดเข้าหูแค่ไหน (tone) แล้วเขียนคำพูดไว้ทั้งแบบยอมและไม่ยอม เกมเป็นคนตัดสินด้วยสูตรของเอกสาร:
+// คะแนนยอม = ฐานคำขอ + 0.5 ความเห็น + 0.3 ความไว้ใจ + ผลประโยชน์ + 10 log2(อำนาจผู้ขอ ÷ อำนาจผู้รับ) + นิสัย   ยอมเมื่อมากกว่า 0
+// ponytail: อำนาจ = ชื่อเสียงของเราเทียบกับชื่อเสียงที่ต้องมีจึงเข้าหาเขาได้ · ผลประโยชน์ = เงินที่เสนอ · คำขอมีแค่ 4 อย่าง (เพิ่มใน ASKS ได้) · ตัวเลขเป็นค่าตั้งต้น
+export const TALK = { perMonth: 3, tone: 5, chat: 2, offerPer: 5, offerMax: 20, interest: 1.2, loanDays: 360, repay: 10, cheat: 30, cheatFame: 10, keep: 6 };
+export const ASKS = {
+  none: { name: 'คุยทั่วไป' },
+  tip: { name: 'ขอคำแนะนำหรือน้ำใจเล็กน้อย', base: 0, wait: 30 },
+  loan: { name: 'ขอยืมเงิน', base: -20, wait: 360 },
+  vouch: { name: 'ขอให้ออกหน้ารับรอง', base: -20, wait: 360 },
+  aid: { name: 'ขอคนและข้าว', base: -40, wait: 360 },
+};
+// goal = เป้าหมายลับที่อิงประวัติศาสตร์ (แกนของบทสนทนา) · loan = เงินที่ให้ยืมได้ · like = นิสัยต่อคำขอแต่ละแบบ
+const CARDS = {
+  chan: { goal: 'อยากให้ลูกหลานพ้นจากการเป็นไพร่ และให้แผงของตนในตลาดน้ำขายดี', loan: 20, like: { tip: 10 } },
+  monk: { goal: 'รักษาพระศาสนาให้พ้นอิทธิพลบาทหลวงฝรั่ง และอยากให้วัดเป็นที่เรียนของลูกคนจน', loan: 0, like: { loan: -100, vouch: 10, aid: 10 } },
+  voc: { goal: 'ผูกขาดหนังกวางและดีบุก กันพ่อค้าอังกฤษ ฝรั่งเศส และแขกมัวร์ออกจากตลาดสยาม', loan: 200, like: { aid: -20 } },
+  phet: { goal: 'ไม่ไว้ใจฝรั่งที่เข้ามามีอำนาจในราชสำนัก อยากให้ขุนนางไทยคุมบ้านเมือง และมองหาคนที่จะเป็นพวกในวันหน้า', loan: 80, like: { aid: 10 } },
+  lek: { goal: 'อยากชนะศึกพม่าและมีปืนใหญ่ที่ยิงแม่น เชื่อฝีมือมากกว่าชาติกำเนิด', loan: 80, like: { vouch: 10 } },
+  narai: { goal: 'อยากให้กรุงศรีเป็นที่นับถือของนานาประเทศ ใช้ฝรั่งเศสถ่วงดุลฮอลันดา และโปรดวิทยาการแปลกใหม่', loan: 300, like: { tip: -10, vouch: -10 } },
+};
+for (const k in CARDS) Object.assign(PEOPLE[k], CARDS[k]);
+export const talkBlock = (h, who) => !PEOPLE[who] ? 'ไม่รู้จักคนนี้' : h.fame < PEOPLE[who].need ? `ต้องมีชื่อเสียง ${PEOPLE[who].need} จึงเข้าพบ${PEOPLE[who].name}ได้` : (h.talks || 0) >= TALK.perMonth ? `เดือนนี้คุยครบ ${TALK.perMonth} ครั้งแล้ว` : undefined;
+export const talkScore = (h, who, ask, offer = 0, tone = 0) => ASKS[ask].base + .5 * (h.rel[who] || 0) + .3 * (h.trust?.[who] || 0) + Math.min(TALK.offerMax, offer / TALK.offerPer)
+  + 10 * Math.log2((h.fame + 20) / (PEOPLE[who].need + 20)) + (PEOPLE[who].like?.[ask] || 0) + clamp(tone, -1, 1) * TALK.tone;
+// สิ่งที่ส่งให้ AI: บัตรตัวละคร สถานะของเรา เหตุการณ์ล่าสุด และบทสนทนาล่าสุดไม่กี่ประโยค (ไม่ส่งประวัติทั้งหมด)
+export function talkPrompt(h, who, said, when = '') {
+  const P = PEOPLE[who], T = h.town;
+  return `คุณสวมบทเป็น${P.name} (${P.role}) ในกรุงศรีอยุธยา${when ? ' ' + when : ''} เกมวางแผนประวัติศาสตร์ ตอบตามบทเท่านั้น
+เป้าหมายลับของคุณ (ไม่พูดออกมาตรง ๆ แต่ใช้ตัดสินว่าชอบหรือไม่ชอบสิ่งที่ได้ยิน): ${P.goal}
+คนที่มาคุย: ${title(h)} สามัญชนผู้มีความรู้แปลก ๆ ชื่อเสียง ${h.fame} เงิน ${h.money} บาท${h.patron ? ` มูลนายคือ${PEOPLE[h.patron].name}` : ''}${h.post ? ` เป็นเจ้าเมือง${h.post.name}` : ''}${T?.live ? ` ครอง${T.name} (${T.mode === 'free' ? 'เมืองอิสระ' : 'เมืองขึ้นกรุงศรี'})` : ''}${(h.debts || []).some(d => d.who === who) ? ' ยังเป็นหนี้คุณอยู่' : ''}
+ความเห็นของคุณต่อเขา ${h.rel[who] || 0} (จาก -100 ถึง 100) ความไว้ใจ ${h.trust?.[who] || 0}
+เรื่องล่าสุดของเขา: ${h.log.slice(-3).map(l => l.text).join(' / ') || '-'}
+${(h.chat?.[who] || []).map(([a, b]) => `เขา: ${a}\nคุณ: ${b}`).join('\n')}
+เขาพูดว่า: "${String(said).slice(0, 400)}"
+
+เกมจะตัดสินเองว่าคุณยอมตามคำขอหรือไม่ คุณมีหน้าที่ฟังและเขียนคำพูด ตอบเป็น JSON object เท่านั้น:
+{"ask":"none|tip|loan|vouch|aid","offer":0,"tone":0,"say":"...","yes":"...","no":"..."}
+ask = สิ่งที่เขาขอในประโยคนี้: none คุยทั่วไป · tip ขอคำแนะนำหรือน้ำใจเล็กน้อย · loan ขอยืมเงิน · vouch ขอให้คุณออกหน้ารับรองเขา · aid ขอคนและข้าว (ขออย่างอื่นให้เลือกอันที่ใกล้สุด หรือ none)
+offer = เงินบาทที่เขาเสนอให้คุณในประโยคนี้ (ไม่เสนอ = 0) · tone = -1 หยาบ ข่มขู่ หรือโกหกเห็น ๆ, 0 ธรรมดา, 1 สุภาพและมีเหตุผลที่เข้าทางเป้าหมายลับของคุณ
+say = คำตอบตามบท 1-3 ประโยค ยังไม่บอกว่ายอมหรือไม่ · yes = ประโยคที่พูดต่อถ้ายอม · no = ประโยคที่พูดต่อถ้าไม่ยอม (ask เป็น none ให้สองช่องนี้ว่าง)
+ใช้ภาษาไทยมีกลิ่นอายสมัยอยุธยาแต่อ่านง่าย ห้ามพูดถึงตัวเลขหรือกติกาของเกม`;
+}
+// r = คำตอบ JSON จาก AI (เชื่อไม่ได้ จึงตัดค่าทุกช่อง) คืน { ok, yes: true|false|null, line: คำพูดของตัวละคร, text: บันทึก }
+export function talk(h, who, said, r, day = 0) {
+  const no = talkBlock(h, who); if (no) return { ok: false, reason: no };
+  const P = PEOPLE[who], ask = ASKS[r?.ask] && r.ask !== 'none' ? r.ask : null, A = ASKS[ask], tone = clamp(Math.round(+r?.tone || 0), -1, 1), offer = clamp(Math.round(+r?.offer || 0), 0, h.money), key = who + '.' + ask;
+  h.talks = (h.talks || 0) + 1; const e = { rel: { [who]: tone * TALK.chat } }; let yes = null, why = '';
+  if (ask) {
+    if (day - (h.asked?.[key] ?? -1e9) < A.wait) why = 'เพิ่งขอเรื่องนี้ไปไม่นาน'; else if (ask === 'loan' && (h.debts || []).some(d => d.who === who)) why = 'หนี้เก่ายังไม่ได้ใช้';
+    yes = !why && talkScore(h, who, ask, offer, tone) > 0;
+    if (yes) { (h.asked ??= {})[key] = day; e.money = -offer;
+      if (ask === 'tip') { e.money += int(h, 2, 6); e.fame = 1; }
+      if (ask === 'loan') { e.money += P.loan; (h.debts ??= []).push({ who, owe: Math.round(P.loan * TALK.interest), due: day + TALK.loanDays }); }
+      if (ask === 'vouch') e.fame = 5 + Math.floor(P.need / 10);
+      if (ask === 'aid') { e.folk = 30; e.rice = 3; } }
+  }
+  const str = v => typeof v === 'string' ? v.trim().slice(0, 400) : '', line = [str(r?.say), yes == null ? '' : str(yes ? r?.yes : r?.no)].filter(Boolean).join(' ') || (yes ? 'ตกลง' : yes === false ? 'เรื่องนี้ยังรับปากไม่ได้' : '...');
+  (h.chat ??= {})[who] = [...(h.chat[who] || []), [String(said).slice(0, 200), line.slice(0, 300)]].slice(-TALK.keep);
+  const d = apply(h, e), text = ask ? note(h, day, `${A.name}กับ${P.name}: ${yes ? 'เขายอม' : 'เขาไม่ยอม' + (why ? ` (${why})` : '')}${d ? ` (${d})` : ''}${yes && ask === 'loan' ? ` ต้องใช้คืน ${h.debts.at(-1).owe} บาทใน 12 เดือน` : ''}`) : d ? `คุยกับ${P.name} (${d})` : '';
+  return { ok: true, yes, line, text };
+}
+// ต้นเดือน: หนี้ที่ครบกำหนด มีเงินก็ใช้คืน (ความไว้ใจเพิ่ม) ไม่มีก็เสียทั้งความเห็น ความไว้ใจ และชื่อเสียง
+function debts(h, day) {
+  h.talks = 0;
+  for (const d of (h.debts || []).filter(d => d.due <= day)) { h.debts.splice(h.debts.indexOf(d), 1); const P = PEOPLE[d.who]; h.trust ??= {};
+    if (h.money >= d.owe) { h.money -= d.owe; h.trust[d.who] = clamp((h.trust[d.who] || 0) + TALK.repay, -100, 100); note(h, day, `ใช้หนี้${P.name} ${d.owe} บาทครบตามสัญญา เขาไว้ใจคุณมากขึ้น`); }
+    else { h.trust[d.who] = clamp((h.trust[d.who] || 0) - TALK.cheat, -100, 100); note(h, day, `ไม่มีเงินใช้หนี้${P.name} ${d.owe} บาท ข่าวเบี้ยวหนี้แพร่ไปทั่ว (${apply(h, { fame: -TALK.cheatFame, rel: { [d.who]: -TALK.cheat } })})`); } }
 }

@@ -1,7 +1,7 @@
 import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER as P0, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, marchPos, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
 import { eraWorld, ERAS, LAYOUT } from './era.js';
 import { chronicle } from './history.js';
-import { newHero, act as heroAct, monthEnd, choose, ACTIONS, EVENTS as HEV, PEOPLE, ACTS, LIVING, TOWN, FOREIGN, TAX, LEVY, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth } from './hero.js';
+import { newHero, act as heroAct, monthEnd, choose, ACTIONS, EVENTS as HEV, PEOPLE, ACTS, LIVING, TOWN, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth } from './hero.js';
 import { command, campOf, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, migrate, TERRAIN } from './sim.js';
 import { h2, fbm, inBox, DES, STP, elevAt, isPlain, wetAt, terrainAt } from './terrain.js';
 const landTxt = k => TERRAIN[k] ? `${TERRAIN[k].icon} ${TERRAIN[k].name}: ${TERRAIN[k].note}` : '';
@@ -322,12 +322,20 @@ function heroSettle() {
   const bad = invariants(sim, geo); if (bad.length) console.warn('settle', bad);
   setRunning(false); toast([r.ok ? '🏘 ' + r.text : '✗ ' + r.reason, 'แชทกับโฮสต์และคำสั่งทัพของระบบเดิมใช้ได้แล้วในฐานะเจ้าเมือง']); focus(h.town.lon, h.town.lat, 300);
 }
-let heroSpot = null, heroPick = null, heroAsk = false, heroMin = false, heroArm = 0, heroSvc = null;
+let heroTalk = null, talkBusy = false, talkDraft = '', heroSpot = null, heroPick = null, heroAsk = false, heroMin = false, heroArm = 0, heroSvc = null;
 function heroSay(r, id) {
   if (!r.ok) toast(['✗ ' + r.reason]); else if (r.days) toast([`สั่งแล้ว เสร็จใน ${r.days} วัน${r.cost ? ` (คลัง -${r.cost})` : ''}`]);
   // scouting opens the fog one ring further out from everything seen so far, by land and by sea lane
   if (r.ok && id === 'scout') { const seen = new Set(sim.seen); for (const i of [...seen]) for (const [j] of [...geo.adj[i], ...geo.sea[i]]) if (!seen.has(j)) { seen.add(j); sim.seen.push(j); } }
   saveSim(); commitSim(false); renderHero();
+}
+async function heroTalkSend(text) {
+  const h = sim.hero, who = heroTalk, no = talkBlock(h, who); text = String(text || '').trim(); if (!text || talkBusy) return; if (no) return toast(['✗ ' + no]); if (!sample) return toast(['คุยได้เฉพาะในหน้า artifact บน claude.ai']);
+  talkBusy = true; renderHero();
+  try { const r = await sample.json(talkPrompt(h, who, text, dTH(sim.day)), { modelTier: 'quick', cache: false }); if (typeof r?.say !== 'string') throw new Error('bad reply'); // an unreadable answer does not use up a talk
+    const out = talk(h, who, text, r, sim.day); if (!out.ok) toast(['✗ ' + out.reason]); else { talkDraft = ''; if (out.text) toast([out.text]); } }
+  catch (e) { toast(['✗ คุยไม่สำเร็จ ลองอีกครั้ง']); }
+  talkBusy = false; saveSim(); renderHero();
 }
 function heroTap(x, y) { // the player is choosing where the town goes
   const lon = cam.lon + (x - W / 2) / cam.s, lat = cam.lat - (y - H / 2) / cam.s, h = sim.hero;
@@ -349,6 +357,13 @@ function renderHero() {
   stats.title = `เงิน (บาท) · ชื่อเสียง · ครัวเรือนที่พร้อมตามไป · ข้าว (เดือน) · ค่ากินอยู่เดือนละ ${LIVING}`; stats.onclick = () => { heroMin = !heroMin; renderHero(); };
   const SVC = ['patron', 'promote', 'duty', 'muster', 'post', 'tend'], acts = row(...Object.entries(ACTIONS).filter(([id]) => id !== 'befriend' && id !== 'envoy' && !SVC.includes(id)).map(([id, a]) => { const b = btn(a.name, doAct(id), null, h.acts < 1 ? 'เดือนนี้ทำครบแล้ว' : a.can?.(h, null, sim) || ''); b.title ||= a.hint; return b; }));
   const rels = row(el('small', '🤝 ผูกมิตร:'), ...Object.entries(PEOPLE).map(([id, p]) => { const b = btn(`${p.name} ${h.rel[id] > 0 ? '+' : ''}${h.rel[id]}`, doAct('befriend', id), 'hrel' + (h.fame < p.need ? ' far' : '')); b.title = `${p.role} · ของกำนัล 3 บาท${h.fame < p.need ? `, ต้องมีชื่อเสียง ${p.need}` : ''}`; return b; }));
+  // talking to a character: free text in, the host model only reads the request and voices both answers, hero.js talk() decides by the formula
+  const left = TALK.perMonth - (h.talks || 0), talks = row(el('small', `💬 คุย (เหลือ ${Math.max(0, left)}):`), ...Object.entries(PEOPLE).filter(([, p]) => h.fame >= p.need).map(([id, p]) => { const no = talkBlock(h, id), b = btn(p.name, () => { if (no) return toast(['✗ ' + no]); heroTalk = heroTalk === id ? null : id; setRunning(false); renderHero(); }, 'hrel' + (no ? ' far' : '') + (heroTalk === id ? ' on' : '')); b.title = p.role; return b; }));
+  let talkBox = '';
+  if (heroTalk && PEOPLE[heroTalk]) { const p = PEOPLE[heroTalk], ta = el('textarea'), go = btn(talkBusy ? '…' : 'พูด', () => heroTalkSend(ta.value), 'gold', talkBusy ? 'กำลังรอคำตอบ' : !sample ? 'คุยได้เฉพาะในหน้า artifact บน claude.ai' : '');
+    ta.rows = 2; ta.placeholder = sample ? `พูดกับ${p.name} เช่น ขอคำแนะนำ ขอยืมเงิน ขอให้รับรอง ขอคนและข้าว หรือคุยเรื่องอื่น` : 'คุยได้เฉพาะในหน้า artifact บน claude.ai'; ta.style.cssText = 'flex:1;min-width:0;font:inherit'; ta.disabled = talkBusy || !sample; ta.value = talkDraft; ta.oninput = () => { talkDraft = ta.value; };
+    talkBox = el('div', null, 'talk'); talkBox.style.cssText = 'display:grid;gap:4px';
+    talkBox.append(el('small', `💬 ${p.name} · ${p.role} · ความเห็นต่อคุณ ${h.rel[heroTalk]}`), ...(h.chat?.[heroTalk] || []).slice(-2).flatMap(([a, b]) => [el('small', 'คุณ: ' + a), el('div', `${p.name}: ${b}`)]), row(ta, go)); }
   // court service: patron, rank, men, campaign, governorship (buttons stay tappable and answer with the reason, since phones show no tooltip)
   let svc = null;
   if (!T?.live) { const R = RANKS[h.rank || 0], soft = (id, arg, label) => btn(label || ACTIONS[id].name, doAct(id, arg), h.acts < 1 || ACTIONS[id].can?.(h, arg, sim) ? 'far' : null);
@@ -374,7 +389,7 @@ function renderHero() {
         ...foes.map(f => btn(`🕊 ขอสงบศึกกับ${cname(f).replace(/\s*\(.*\)/, '')}`, () => heroSay(rule(sim, geo, h, 'peace', f))))),
       row(el('small', `✉ การยอมรับ (ส่งทูต ${TOWN.envoy} บาท):`), ...[TOWN.lord, ...FOREIGN].filter(id => sim.countries[id]).map(id => btn(`${cname(id).replace(/\s*\(.*\)/, '')} ${recog(sim, id)}`, doAct('envoy', id), 'hrel', h.acts < 1 ? 'เดือนนี้ทำครบแล้ว' : ACTIONS.envoy.can(h, id, sim) || ''))));
   }
-  box.replaceChildren(stats, ...(heroMin ? [] : [acts, rels]), svc || '', town, ...(heroMin ? [] : h.log.slice(-2).reverse().map(l => el('small', `${dTH(l.day)}: ${l.text}`))));
+  box.replaceChildren(stats, ...(heroMin ? [] : [acts, rels, talks, talkBox]), svc || '', town, ...(heroMin ? [] : h.log.slice(-2).reverse().map(l => el('small', `${dTH(l.day)}: ${l.text}`))));
   if (h.event) { // the event popup: time stays stopped until a choice is made
     const E = HEV[h.event];
     ev.replaceChildren(el('b', E.title), el('p', E.text), ...E.choices.map((c, k) => { const no = c.need?.(h); return btn(c.label + (no ? ` (${no})` : ''), () => { const r = choose(h, k, sim.day, sim, geo); if (r.ok) toast([r.text]); heroSay(r); }, null, no || ''); }));
@@ -1633,8 +1648,9 @@ Promise.all([window.claude?.use?.('sample'), window.claude?.use?.('db')]).then((
     if (!SIM) d.doc('clock/main').onSnapshot(doc => { const dd = +doc.data()?.day; if (!running && dd > simDay) { simDay = dd; renderClock(); } }, () => {});
     d.doc(MEMDOC).onSnapshot(doc => { if ($('memBox').hidden) memory = doc.data()?.text || ''; }, () => {});
   }
+  sample = sm || null; renderHero(); // talking to characters needs only the model, not the shared db
   if (!sm || !d) return chatOff(SIM ? 'คุยกับโฮสต์ได้เฉพาะในหน้า artifact บน claude.ai' : 'คุยกับโฮสต์ไม่ได้ที่นี่ ใช้ 📜 วาง patch แทน');
-  sample = sm; renderChat();
+  renderChat();
   sm.limits?.().then(l => { if (l?.modelTiers?.includes('inherit')) hostTier = 'inherit'; toolsOn = !!l?.tools; }, () => {});
 }, () => chatOff(SIM ? 'คุยกับโฮสต์ได้เฉพาะในหน้า artifact บน claude.ai' : 'คุยกับโฮสต์ไม่ได้ที่นี่ ใช้ 📜 วาง patch แทน'));
 renderChat();

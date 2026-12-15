@@ -125,3 +125,21 @@ import { campOf, campsDue, moveCamp } from './sim.js';
   town.pop = 6000; assert.match(command(st, ng, { type: 'camp', by: 'hero', lon: 101, lat: 16 }).reason, /ใหญ่เกิน/);
   console.log(`camp ok: ย้าย ${r.days} วัน · ${r.note}`);
 }
+import { talk, talkBlock, talkScore, talkPrompt, TALK, ASKS } from './hero.js';
+{ // คุยกับตัวละคร: AI บอกแค่ว่าขออะไร เกมตัดสินด้วยสูตร ความสัมพันธ์จึงเป็นตัวชี้ขาด ไม่ใช่คำพูดของ AI
+  const mkH = o => Object.assign(newHero('กล้า', 0, 3), { fame: 30, money: 50 }, o), sweet = { ask: 'loan', offer: 0, tone: 1, say: 'อืม', yes: 'เอาไปเถิด', no: 'ยังไม่ได้' };
+  const cold = mkH(), r0 = talk(cold, 'voc', 'ขอยืมเงินหน่อย', sweet, 10); assert(r0.ok && r0.yes === false && cold.money === 50 && /ยังไม่ได้/.test(r0.line), 'คนแปลกหน้าไม่ให้ยืม แม้ AI จะว่าพูดดี');
+  const pal = mkH(); pal.rel.voc = 40; const r1 = talk(pal, 'voc', 'ขอยืมเงินหน่อย', sweet, 10); assert(r1.yes === true && pal.money === 250 && pal.debts[0].owe === 240 && /เอาไปเถิด/.test(r1.line), 'คนสนิทให้ยืม');
+  assert.equal(talk(pal, 'voc', 'ขออีก', sweet, 40).yes, false, 'หนี้เก่ายังค้าง ไม่ให้ยืมซ้ำ'); assert.equal(pal.money, 250);
+  // AI ที่เชื่อไม่ได้: ค่าเกินขอบเขตถูกตัด คำขอที่ไม่รู้จักกลายเป็นคุยทั่วไป เสนอเงินเกินที่มีไม่ได้
+  const odd = mkH(); assert(talkScore(odd, 'voc', 'loan', 0, 99) === talkScore(odd, 'voc', 'loan', 0, 1)); const r2 = talk(odd, 'chan', 'x', { ask: 'crown', tone: 50, offer: 1e9, say: 7 }, 1); assert(r2.ok && r2.yes === null && odd.money === 50 && odd.rel.chan === 10 + TALK.chat && r2.line === '...');
+  assert(talk(odd, 'chan', 'x', null, 1).ok && talk(odd, 'chan', 'x', {}, 1).ok); assert.match(talkBlock(odd, 'chan'), /ครบ 3/); assert.match(talkBlock(odd, 'narai'), /ชื่อเสียง 60/); monthEnd(odd, 30); assert.equal(talkBlock(odd, 'chan'), undefined);
+  // เงินที่เสนอช่วยได้แต่มีเพดาน และจ่ายจริงเมื่อเขายอมเท่านั้น · พระไม่มีเงินให้ยืมไม่ว่าจะสนิทแค่ไหน
+  const buy = mkH({ money: 200 }); assert(talkScore(buy, 'lek', 'vouch', 0, 0) <= 0 && talkScore(buy, 'lek', 'vouch', 100, 0) > 0); const f0 = buy.fame, r3 = talk(buy, 'lek', 'ฝากตัวด้วย', { ask: 'vouch', offer: 100 }, 5); assert(r3.yes && buy.money === 100 && buy.fame === f0 + 7);
+  const dev = mkH(); dev.rel.monk = 100; assert.equal(talk(dev, 'monk', 'ขอยืม', { ask: 'loan' }, 1).yes, false);
+  // หนี้ครบกำหนด: มีเงินก็ใช้คืนและได้ความไว้ใจ ไม่มีก็เสียชื่อ
+  pal.money = 500; monthEnd(pal, 390); assert(!pal.debts.length && pal.trust.voc === TALK.repay && pal.money === 500 - 240 - 4, 'ใช้หนี้');
+  const bad = mkH(); bad.rel.voc = 60; talk(bad, 'voc', 'ยืม', { ask: 'loan' }, 0); bad.money = 0; const f1 = bad.fame; monthEnd(bad, 360); assert(bad.trust.voc === -TALK.cheat && bad.rel.voc === 30 && bad.fame < f1 && !bad.debts.length, 'เบี้ยวหนี้');
+  const p = talkPrompt(pal, 'voc', 'สวัสดี', 'พ.ศ. 2200'); assert(/นายห้างฮอลันดา/.test(p) && /ผูกขาด/.test(p) && /เขา: ขอยืมเงินหน่อย/.test(p) && Object.keys(ASKS).every(k => p.includes(k)));
+  console.log(`talk ok: คะแนนยืมเงิน VOC คนแปลกหน้า ${talkScore(cold, 'voc', 'loan').toFixed(1)} คนสนิท ${talkScore(mkH({ rel: { ...cold.rel, voc: 40 } }), 'voc', 'loan').toFixed(1)}`);
+}
