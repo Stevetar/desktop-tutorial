@@ -300,4 +300,22 @@ console.log(`war soak: ${a.s.wars.length} wars open, battle-days ${a.seen.battle
   co.story = 'มีหุ่นยนต์และ AI'; assert.ok(aiPerk(co));
   const fast = command(g, geo, { type: 'project', by: 'fort', id: 'pb', name: 'ข', tech: co.tech.land + 1 });
   assert.ok(fast.cost * 2 === plain.cost && fast.days * 2 === plain.days, JSON.stringify([plain, fast])); }
+// terrain: every province has one, and it changes roads, town size and growth, battles and sieges (numbers in sim.js TERRAIN)
+{ const { terrainAt } = await import('./terrain.js'), { TERRAIN, landOf } = await import('./sim.js');
+  assert.deepEqual([terrainAt(100.56, 14.35), terrainAt(102.13, 19.89), terrainAt(5, 25)], ['plain', 'valley', 'desert']);
+  assert.ok(geo.seats.every(x => TERRAIN[x.terrain]), 'every province has a terrain');
+  const V = geo.seats.findIndex((x, i) => x.terrain === 'valley' && geo.adj[i].length), [J, km] = geo.adj[V][0], slow = i => landOf(geo, i).march ?? 1;
+  assert.ok(Math.abs(km - Math.max(20, dist(geo.seats[V], geo.seats[J])) * (slow(V) + slow(J)) / 2) < 1e-6 && km > dist(geo.seats[V], geo.seats[J]), 'roads through hills are longer');
+  const g = newGame(geo, SEED.factions, { seed: 5, player: null }), PL = geo.seats.findIndex(x => x.terrain === 'plain'), town = (prov, pop) => { const t = { id: g.nextId++, name: 't', prov, lon: 0, lat: 0, pop, b: {} }; g.settlements.push(t); return t; };
+  const a = town(V, 1000), b = town(PL, 1000), full = town(V, 1300); g.wars = []; for (const c of Object.values(g.countries)) { c.passive = true; c.treasury = 100; }
+  for (let i = 0; i < 30; i++) step(g, geo);
+  assert.ok(b.pop > a.pop && a.pop > 1000 && full.pop <= 1300, `river plain outgrows the valley (${b.pop} > ${a.pop}); a valley town stops at 40% of the cap (${full.pop})`);
+  // the same fight on the same dice: the defender of a valley loses fewer men and is besieged longer than on open land
+  const fight = land => { const w = newGame(geo, SEED.factions, { seed: 9, player: null }), was = geo.seats[V].terrain; geo.seats[V].terrain = land;
+    const d = w.provinces[V].controller || (w.provinces[V].owner = w.provinces[V].controller = 'fort'), f = Object.keys(w.countries).find(k => k !== d); w.wars = [[f, d]]; w.provinces[V].fort = 1;
+    w.armies = [{ id: 1, owner: d, prov: V, units: { levy: 5000 }, morale: 1, path: null, km: 0 }, { id: 2, owner: f, prov: V, units: { levy: 5000 }, morale: 1, path: null, km: 0 }];
+    const lost = step(w, geo).find(e => e.t === 'battle').lost[1]; w.armies = [w.armies.find(x => x.id === 2) || { id: 2, owner: f, prov: V, units: { levy: 5000 }, morale: 1, path: null, km: 0 }]; step(w, geo);
+    geo.seats[V].terrain = was; return [lost, w.provinces[V].siege.need]; };
+  const [hl, hs] = fight('valley'), [gl, gs] = fight('grass'); assert.ok(hl < gl && hs > gs, `valley defender lost ${hl} vs ${gl}, siege ${hs} vs ${gs} days`);
+  console.log(`terrain: ${Object.keys(TERRAIN).map(k => k + ' ' + geo.seats.filter(x => x.terrain === k).length).join(', ')} · town 1000 → plain ${b.pop} / valley ${a.pop} · valley defender lost ${hl} (open land ${gl}), siege ${hs} (open ${gs}) days`); }
 console.log('ok');

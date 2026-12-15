@@ -2,7 +2,7 @@
 // pure: ไม่มี DOM ไม่แตะ state ของ sim เลย ตัวละครเก็บใน sim.hero (JSON ล้วน) และมี RNG ของตัวเอง
 // โลก (รบ ล้อมเมือง ทัพเรือ) จึงเดินเหมือนเดิมทุกประการไม่ว่าผู้เล่นจะทำอะไร
 // ตัวละครแตะโลกทางเดียว: ตั้งเมืองของตัวเอง (ครึ่งล่างของไฟล์) ซึ่งทำให้เกิดฝ่ายใหม่ id 'hero' ที่ใช้ระบบรบ ล้อมเมือง และคำสั่งเดิมทั้งหมด
-import { migrate, addRealm, command, route, edge, like, opinion, atWar, armyMen, allies, RULES } from './sim.js';
+import { migrate, addRealm, command, route, edge, like, opinion, atWar, armyMen, allies, RULES, landOf } from './sim.js';
 
 export const MONTH = 30, ACTS = 2, LIVING = 4, TRADE_CAP = 300, RICE = 40;
 // need = ชื่อเสียงขั้นต่ำที่จะเข้าหาได้
@@ -209,7 +209,7 @@ export function townMonth(st, geo, h) {
   const lord = st.countries[TOWN.lord]; if (T.mode !== 'free' || T.asked || !lord || weak(st) || atWar(st, TOWN.id, TOWN.lord)) return;
   if (recog(st, TOWN.lord) >= TOWN.equal) { T.asked = true; return note(h, st.day, `กรุงศรียอมรับ${T.name}เป็นบ้านเมืองที่ปกครองตัวเอง`); }
   if (h.rel.voc >= TOWN.protect) return; // ฮอลันดาคุ้มครอง: กรุงศรีลังเลเพราะกระทบการค้า (ponytail: ผู้คุ้มครองยังไม่ขอสิทธิ์เพิ่มรายปี)
-  if (!T.known) { if (!T.near && rnd(h) >= TOWN.spot) return; T.known = true; T.demand = st.day + 30 * int(h, 1, 3); return note(h, st.day, `ข่าวเรื่อง${T.name}ไปถึงกรุงศรีแล้ว`); }
+  if (!T.known) { const see = (T.near ? 1 : TOWN.spot) * (landOf(geo, co.capital).hide ?? 1); if (see < 1 && rnd(h) >= see) return; T.known = true; T.demand = st.day + 30 * int(h, 1, 3); return note(h, st.day, `ข่าวเรื่อง${T.name}ไปถึงกรุงศรีแล้ว`); }
   if (st.day >= T.demand && !h.event) { T.asked = true; h.event = 'tribute'; }
 }
 EVENTS.parley = { auto: true, title: 'กรุงศรีเปิดเจรจา', text: 'ศึกยืดเยื้อมาครบปี ราชทูตจากกรุงศรีมาถึงพร้อมข้อเสนอ: ยอมเป็นเมืองขึ้นที่ปกครองตัวเอง ส่งส่วยตามธรรมเนียม แล้วเลิกแล้วต่อกัน',

@@ -2,6 +2,20 @@
 // geo = static geography (provinces + adjacency), state = everything that changes. step() advances one day.
 // The only ways to change state are step() and command(); both are checked by invariants() in the tests.
 
+import { terrainAt } from './terrain.js';
+// Terrain of a province = terrain at its seat (terrain.js, the formulas that paint the map). Every number is a multiplier, missing = 1:
+// cap = how big a town can get, grow = town growth, def = defender's edge in battle and siege length, march = road length through it, sick = outbreak risk,
+// hide = chance a month that a far capital hears of an unannounced free town (hero.js). ponytail: one terrain per province, taken at the seat; starting values, tune here
+export const TERRAIN = {
+  plain: { name: 'ที่ราบลุ่มแม่น้ำ', icon: '🌾', grow: 1.5, def: .8, sick: 1.5, note: 'เมืองโตเร็ว แต่โรคเยอะและป้องกันยาก' },
+  valley: { name: 'หุบเขา', icon: '⛰', cap: .4, grow: .5, def: 1.5, march: 1.5, hide: .5, note: 'คนอยู่ได้น้อยและโตช้า แต่ป้องกันง่ายและทัพเดินช้า' },
+  forest: { name: 'ป่า', icon: '🌳', cap: .8, grow: .8, def: 1.2, march: 1.25, sick: 1.2, hide: .3, note: 'ซ่อนเมืองได้ดี ทัพเดินช้า มีไข้ป่า' },
+  desert: { name: 'ทะเลทราย', icon: '🏜', cap: .3, grow: .5, march: 1.3, sick: .7, note: 'คนอยู่ได้น้อยมาก ทัพเดินช้า' },
+  steppe: { name: 'ทุ่งหญ้า', icon: '🐎', cap: .6, grow: .8, def: .9, march: .8, note: 'เลี้ยงคนได้น้อย แต่ทัพเดินเร็ว' },
+  cold: { name: 'แดนหนาว', icon: '❄', cap: .2, grow: .4, march: 1.3, note: 'แทบไม่มีคนอยู่' },
+  grass: { name: 'ที่ราบ', icon: '🌿', note: 'ไม่มีผลพิเศษ' } };
+const TERRAIN_AT = { chiangmai: 'valley' }; // famous valleys the drawn ridges miss
+export const landOf = (geo, i) => TERRAIN[geo.seats[i]?.terrain] || {};
 export const KM = 111; // km per degree of latitude
 export const dist = (a, b) => Math.hypot((a.lon - b.lon) * Math.cos((a.lat + b.lat) / 2 * Math.PI / 180), a.lat - b.lat) * KM;
 
@@ -30,7 +44,7 @@ export function buildGeo(sites, R, { filler = 5 } = {}) { // R = landRaster(...)
     for (let r = Math.max(0, r0 - w); r <= Math.min(rows - 1, r0 + w); r++) for (let c = Math.max(0, c0 - w); c <= Math.min(cols - 1, c0 + w); c++) { const k = r * cols + c; if (comp[k] >= 0) { const d = (r - r0) ** 2 + (c - c0) ** 2; if (d < bd) { bd = d; best = comp[k]; } } }
     return best;
   };
-  const seats = sites.filter(s => s.pop > 0).map(s => ({ res: s.res, id: s.id, name: s.name, lon: s.lon, lat: s.lat, owner: s.owner === 'neutral' ? null : s.owner, pop: s.pop, fort: s.walls || 0, filler: false, comp: compAt(s.lon, s.lat) }));
+  const seats = sites.filter(s => s.pop > 0).map(s => ({ res: s.res, id: s.id, name: s.name, lon: s.lon, lat: s.lat, owner: s.owner === 'neutral' ? null : s.owner, pop: s.pop, fort: s.walls || 0, filler: false, comp: compAt(s.lon, s.lat), terrain: s.terrain || TERRAIN_AT[s.id] }));
   const byComp = {}; const add = s => { (byComp[s.comp] ??= []).push(seats.length); seats.push(s); };
   { const first = seats.splice(0); for (const s of first) add(s); }
   const near = (lon, lat, cm) => { let bi = -1, bd = 1e18; const k = Math.cos(lat * Math.PI / 180); for (const i of byComp[cm] || []) { const dx = (seats[i].lon - lon) * k, dy = seats[i].lat - lat, d = dx * dx + dy * dy; if (d < bd) { bd = d; bi = i; } } return [bi, Math.sqrt(bd) * KM]; };
@@ -46,7 +60,10 @@ export function buildGeo(sites, R, { filler = 5 } = {}) { // R = landRaster(...)
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { const a = cell[r * cols + c]; if (a < 0) continue; for (const j of [c + 1 < cols ? r * cols + c + 1 : -1, r + 1 < rows ? (r + 1) * cols + c : -1]) { const o = j < 0 ? -1 : cell[j]; if (o >= 0 && o !== a) { adjSet[a].add(o); adjSet[o].add(a); } } }
   // clustered towns can share one cell: link same-landmass seats that are very close
   for (let i = 0; i < seats.length; i++) for (let j = i + 1; j < seats.length; j++) if (seats[i].comp === seats[j].comp && seats[i].comp >= 0 && dist(seats[i], seats[j]) < 60) { adjSet[i].add(j); adjSet[j].add(i); }
-  const adj = adjSet.map((s, i) => [...s].sort((x, y) => x - y).map(j => [j, Math.max(20, dist(seats[i], seats[j]))]));
+  for (const s of seats) s.terrain ||= terrainAt(s.lon, s.lat);
+  // ponytail: terrain stretches the road itself (mean of both ends), so routes, travel days and marching all slow down together; sea lanes are untouched
+  const slow = i => TERRAIN[seats[i].terrain]?.march ?? 1;
+  const adj = adjSet.map((s, i) => [...s].sort((x, y) => x - y).map(j => [j, Math.max(20, dist(seats[i], seats[j])) * (slow(i) + slow(j)) / 2]));
   // ports: provinces touching the sea; sea lanes join ports up to seaKm apart (straight line, km scaled to marching days)
   for (let i = 0; i < N; i++) { if (cell[i] < 0) continue; const c = i % cols; for (const k of [c > 0 ? i - 1 : -1, c < cols - 1 ? i + 1 : -1, i - cols, i + cols]) if (k >= 0 && k < N && !land[k]) seats[cell[i]].coast = true; }
   const ports = seats.flatMap((s, i) => s.coast ? [i] : []), sea = seats.map(() => []);
@@ -480,7 +497,7 @@ export function step(st, geo) {
     if (q.kind === 'ships') { st.countries[q.by].ships += q.n; ev.push({ t: 'ships', by: q.by, n: q.n }); }
     if (q.kind === 'build') { const s = st.settlements.find(x => x.id === q.settlement); if (s && st.provinces[s.prov].controller === q.by) { s.b[q.building] = (s.b[q.building] || 0) + 1; if (q.building === 'fort') st.provinces[s.prov].fort++; ev.push({ t: 'built', by: q.by, settlement: s.id, building: q.building }); } }
   }
-  const fought = battles(st, geo, ev); sieges(st, ev, fought);
+  const fought = battles(st, geo, ev); sieges(st, geo, ev, fought);
   for (const a of st.armies) if (!fought.has(a.id)) a.morale = Math.min(1, a.morale + RULES.moraleRegen);
   if (st.day % RULES.monthDays === 0) { // monthly economy
     const men = {}, home = (id, i) => { const c = st.provinces[i].controller; return c === id || allies(st, id).includes(c); };
@@ -491,8 +508,8 @@ export function step(st, geo) {
       men[a.owner] = (men[a.owner] || 0) + armyMen(a) * (away ? 2 : 1); }
     for (const p of st.provinces) p.pop = Math.round(p.pop * (1 + RULES.popGrowth));
     for (let i = st.settlements.length - 1; i >= 0; i--) { // towns grow toward their cap (farms, markets raise it), shrink when the realm is broke, die out under 50
-      const s = st.settlements[i], o = st.provinces[s.prov].controller, broke = o && st.countries[o].treasury <= 0;
-      s.pop = Math.round(broke ? s.pop * .99 : s.pop < capOf(s) ? s.pop * (1 + RULES.townGrowth * (1 + (s.b.farm || 0))) : s.pop);
+      const s = st.settlements[i], L = landOf(geo, s.prov), o = st.provinces[s.prov].controller, broke = o && st.countries[o].treasury <= 0;
+      s.pop = Math.round(broke ? s.pop * .99 : s.pop < capOf(s) * (L.cap ?? 1) ? s.pop * (1 + RULES.townGrowth * (L.grow ?? 1) * (1 + (s.b.farm || 0))) : s.pop);
       if (s.pop < 50) { st.settlements.splice(i, 1); ev.push({ t: 'abandoned', settlement: s.id }); }
     }
     const pop = popBy(st), trade = {}; // resources: food adds to the town's tax, trade goods pay gold, and the realm's set of goods is kept for the army bonuses
@@ -527,7 +544,7 @@ function battles(st, geo, ev) {
     const p = st.provinces[prov], owners = [...new Set(here.map(a => a.owner))].sort((x, y) => (y === p.controller) - (x === p.controller));
     const d = owners.find(o => here.some(a => atWar(st, o, a.owner))); if (!d) continue;
     const def = here.filter(a => a.owner === d), att = here.filter(a => atWar(st, d, a.owner));
-    const fortMul = d === p.controller ? 1 / (1 + RULES.fortDefense * p.fort) : 1, ra = Math.floor(rnd(st) * 10), rd = Math.floor(rnd(st) * 10);
+    const fortMul = d === p.controller ? 1 / (1 + RULES.fortDefense * p.fort) / (landOf(geo, prov).def ?? 1) : 1, ra = Math.floor(rnd(st) * 10), rd = Math.floor(rnd(st) * 10);
     const hitD = Math.round(strength(st, att) * luck(ra) * fortMul * RULES.killRate), hitA = Math.round(strength(st, def) * luck(rd) * RULES.killRate);
     const lost = [wound(att, hitA), wound(def, hitD)];
     for (const a of [...att, ...def]) { a.path = null; a.km = 0; fought.add(a.id); }
@@ -551,12 +568,12 @@ function wound(side, hit) {
 }
 // An army that holds an enemy-controlled province uncontested takes it after occupyDays + fort × siegeDaysPerFort × roll (0.7…1.3).
 // Control changes, ownership doesn't (until peace). ponytail: any army size can siege; a fight that day pauses it, losing the field ends it
-function sieges(st, ev, fought) {
+function sieges(st, geo, ev, fought) {
   const by = new Map();
   for (const a of st.armies) if (!a.retreat && !a.path && !fought.has(a.id) && !by.has(a.prov) && atWar(st, a.owner, st.provinces[a.prov].controller)) by.set(a.prov, a.owner);
   st.provinces.forEach((p, i) => {
     const b = by.get(i); if (!b) { if (!(p.siege && atWar(st, p.siege.by, p.controller) && st.armies.some(a => a.prov === i && a.owner === p.siege.by && !a.retreat))) delete p.siege; return; } // a sally that fails only pauses the siege
-    if (p.siege?.by !== b) p.siege = { by: b, days: 0, since: st.day, need: Math.ceil(RULES.occupyDays + p.fort * RULES.siegeDaysPerFort * (1.3 - Math.floor(rnd(st) * 10) / 15)) };
+    if (p.siege?.by !== b) p.siege = { by: b, days: 0, since: st.day, need: Math.ceil((RULES.occupyDays + p.fort * RULES.siegeDaysPerFort * (1.3 - Math.floor(rnd(st) * 10) / 15)) * (landOf(geo, i).def ?? 1)) };
     if (++p.siege.days >= p.siege.need) { ev.push({ t: 'occupied', prov: i, by: b, from: p.controller, owner: p.owner }); p.controller = b; delete p.siege; }
   });
 }
@@ -667,7 +684,7 @@ const health = (st, i) => 1 - BUILDINGS.hospital.health * Math.max(0, ...st.sett
 function riskOf(st, geo, t) {
   const p = st.provinces[t.prov], co = st.countries[p.controller], men = st.armies.reduce((n, a) => n + (a.prov === t.prov ? armyMen(a) : 0), 0);
   return RULES.sickBase * (t.pop >= 10000 ? 3 : t.pop >= 2000 ? 1.5 : .5) * (1 + .5 * (t.b.market || 0)) * (geo.seats[t.prov].coast ? 1.5 : 1) * (monsoon(st, geo.seats[t.prov]) ? 2 : 1)
-    * (p.siege ? 3 : 1) * (co && co.treasury <= 0 ? 2 : 1) * (men > 10000 ? 2 : 1) * (p.closed ? .5 : 1) * health(st, t.prov);
+    * (p.siege ? 3 : 1) * (co && co.treasury <= 0 ? 2 : 1) * (men > 10000 ? 2 : 1) * (p.closed ? .5 : 1) * health(st, t.prov) * (landOf(geo, t.prov).sick ?? 1);
 }
 function disease(st, geo, ev) {
   for (const t of st.settlements) if (rnd(st) < riskOf(st, geo, t)) outbreak(st, t.prov, ev);
@@ -750,6 +767,7 @@ export function orderGuide(st, geo) {
     'โรคระบาดในแดนเรา (จังหวัด·เหลือกี่เดือน): ' + (Object.entries(st.sick || {}).filter(([i]) => st.provinces[i].controller === me).map(([i, m]) => `${i} ${name(+i)}·${m}`).join(', ') || '-') + ` · โรคลามไปเมืองติดกันและเมืองท่า โรคเกิดเองง่ายในเมืองแออัด มีตลาด เมืองท่า หน้าฝน ถูกล้อม คลังหมด หรือทหารตั้งค่ายหมื่นขึ้นไป · โอสถศาลา (build hospital) ลดโอกาสเกิดและคนตายระดับละ 30% · เทค ${RULES.quarantineTech} ลามช้าลงครึ่งหนึ่ง เทค ${RULES.vaccineTech} คนตายครึ่งหนึ่ง · ทัพในเมืองที่มีโรคหรือล้อมเมืองนานเกิน ${RULES.siegeSickDays} วัน เสียคนเดือนละ ${RULES.sickArmy * 100}%`,
     'กองทัพ: ' + st.armies.filter(a => a.owner === me).map(a => `${a.id}@${name(a.prov)} ${armyMen(a)} นาย`).join(' · '),
     'แหล่งใต้ดินที่เทคเราเห็นแล้วแต่ยังไม่ได้คุม (ใกล้สุด): ' + (geo.seats.map((x, i) => i).filter(i => seesDeep(co, geo.seats[i].deep) && st.provinces[i].controller !== me).sort((i, j) => dist(geo.seats[i], geo.seats[co.capital]) - dist(geo.seats[j], geo.seats[co.capital])).slice(0, 6).map(i => `${GOODS[geo.seats[i].deep][0]}@${i} ${name(i)} (${st.provinces[i].controller || 'ว่าง'})`).join(' · ') || '-'),
+    'ภูมิประเทศ (มีผลจริง): ' + Object.values(TERRAIN).filter(t => t.note !== 'ไม่มีผลพิเศษ').map(t => `${t.name} = ${t.note}`).join(' · ') + ' · เมืองเรา: ' + [...new Set(st.provinces.flatMap((p, i) => p.controller === me && geo.seats[i].terrain ? [`${name(i)} ${TERRAIN[geo.seats[i].terrain].name}`] : []))].slice(0, 12).join(', '),
     'ทรัพยากรที่เราคุม: ' + ((co.goods || []).map(g => `${GOODS[g][0]} (${goodEffect(g)})`).join(', ') || '-') + ' · แย่งเมืองที่มีทรัพยากรที่เราไม่มีได้ ช้าง/ม้าเพิ่มกำลังทัพ เหล็กทำให้ทหารปืนถูกลง',
     'เมือง (id เมือง ≠ id จังหวัด; build ใช้ settlement = id เมือง, move/recruit ใช้ id จังหวัด): ' + st.settlements.filter(s => st.provinces[s.prov].controller === me).map(s => `เมือง ${s.id} ${s.name} (จังหวัด ${s.prov})`).join(' · '),
     `ผู้ปกครอง: ${co.ruler || '-'}${co.overlord ? ' · เป็นประเทศราชของ ' + co.overlord : ''} · พันธมิตร: ${allies(st, me).join(', ') || '-'} · ผ่านแดนได้: ${Object.keys(st.countries).filter(k => st.countries[k].access?.includes(me)).join(', ') || '-'} · ให้ผ่านแดนเรา: ${(co.access || []).join(', ') || '-'} · สงบศึก: ${(st.truces || []).filter(t => t[2] > st.day && t.includes(me)).map(t => `${t[0] === me ? t[1] : t[0]} อีก ${Math.ceil((t[2] - st.day) / 30)} เดือน`).join(', ') || '-'} · ข้อเสนอรอตอบ: ${(st.offers || []).filter(o => o.to === me).map(o => o.by + ' ขอสงบศึก (สั่ง peace เพื่อรับ)').join(', ') || '-'}`,

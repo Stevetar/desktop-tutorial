@@ -45,6 +45,11 @@ const run = (st, g, h, months, pick = 1) => { for (let d = 0; d < months * 30; d
   assert.match(townBlock(st, geo, h, 'free', 100.5, 8), /ทะเล/); assert.match(townBlock(st, geo, h, 'free', 96.2, 21.5), /ฝ่ายอื่น/); assert.match(townBlock(st, geo, h, 'free', 100.6, 14.4), /ใกล้เมืองอื่น/);
   assert.equal(rule(st, geo, h, 'tax', 'high').ok, false, 'ยังไม่มีเมือง');
 }
+{ // ป่าซ่อนเมืองอิสระ: เมืองไกลกรุงในป่าถูกรู้ช้ากว่าที่โล่ง (sim.js TERRAIN.forest.hide)
+  const [st, g, h] = found('free', 99.6, 17.6), T = h.town; assert(!T.near && !T.known, 'ต้องไกลกรุง');
+  const seen = land => { g.seats[h.prov].terrain = land; let n = 0; for (let i = 0; i < 2000; i++) { T.known = false; townMonth(st, g, h); n += T.known; delete T.demand; } return n; };
+  const open = seen('grass'), wood = seen('forest'); assert(wood < open * .6, `ป่า ${wood} ที่โล่ง ${open}`); console.log(`  ป่าซ่อนเมือง: 2000 เดือนถูกรู้ ${wood} ครั้ง (ที่โล่ง ${open})`);
+}
 { // 2ก เมืองขึ้น: ส่งส่วย ไม่ถูกเรียกส่วยซ้ำ แล้วประกาศอิสระ = สงครามกู้เอกราชของระบบเดิม
   const [st, g, h] = found('vassal', 101.6, 15.6); const co = st.countries.hero; assert.equal(co.overlord, 'ayutthaya'); assert.equal(co.tribute, .2);
   assert(rule(st, g, h, 'tax', 'high').ok && co.taxRate === 1.3 && rule(st, g, h, 'levy', 8).ok && co.levy === 8); assert(rule(st, g, h, 'chest').ok && co.treasury === 30);
@@ -98,7 +103,7 @@ import { campaign, secede, serviceMonth, RANKS, SERVE, title } from './hero.js';
   assert.match(secede(st, geo, h).reason, /เจ้าเมือง/); assert(go('post').ok); const prov = h.post.prov; assert(st.provinces[prov].owner === 'ayutthaya' && prov !== st.countries.ayutthaya.capital);
   assert.match(secede(st, geo, h).reason, /ภักดี/); while (h.post.loyal < SERVE.loyal) assert(go('tend').ok); const m0 = h.money; serviceMonth(st, geo, h); assert.equal(h.money, m0 + SERVE.pay + RANKS[3].sakdina / 100, "ส่วยเจ้าเมือง + เบี้ยหวัดต้นปี");
   const r = secede(st, geo, h); assert(r.ok, r.reason); assert(st.player === 'hero' && st.provinces[prov].owner === 'hero' && h.rank === 0 && !h.patron && h.rel.lek === -30 && h.town.rebel); assert.deepEqual(invariants(st, geo), []);
-  for (let d = 0; d < 210; d++) { step(st, geo); chronicle(st, geo); if (st.day % 30 === 0) { monthEnd(h, st.day); h.event = null; townMonth(st, geo, h); } }
+  for (let d = 0; d < 240; d++) { step(st, geo); chronicle(st, geo); if (st.day % 30 === 0) { monthEnd(h, st.day); h.event = null; townMonth(st, geo, h); } }
   assert(atWar(st, 'hero', 'ayutthaya') || h.town.lost, 'กรุงศรีต้องมาปราบ'); assert.deepEqual(invariants(st, geo), []);
   console.log(`  แยกตัวที่${h.town.name}: ${h.log.filter(l => /กบฏ|ยึด|สามัญชน|แยก/.test(l.text)).map(l => `วัน ${l.day} ${l.text}`).join(' / ').slice(0, 300)}`);
 }

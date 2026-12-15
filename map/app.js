@@ -2,7 +2,9 @@ import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER
 import { eraWorld, ERAS, LAYOUT } from './era.js';
 import { chronicle } from './history.js';
 import { newHero, act as heroAct, monthEnd, choose, ACTIONS, EVENTS as HEV, PEOPLE, ACTS, LIVING, TOWN, FOREIGN, TAX, LEVY, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth } from './hero.js';
-import { command, campOf, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, migrate } from './sim.js';
+import { command, campOf, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, migrate, TERRAIN } from './sim.js';
+import { h2, fbm, inBox, DES, STP, elevAt, isPlain, wetAt, terrainAt } from './terrain.js';
+const landTxt = k => TERRAIN[k] ? `${TERRAIN[k].icon} ${TERRAIN[k].name}: ${TERRAIN[k].note}` : '';
 let PLAYER = P0; // the sim mode plays whichever realm the save chose
 
 // ---------- utils ----------
@@ -14,43 +16,9 @@ const ease = t => t < .5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const hashStr = s => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 const rng = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-const h2 = (x, y) => { let n = Math.imul(x, 374761393) + Math.imul(y, 668265263) | 0; n = Math.imul(n ^ n >>> 13, 1274126177); return ((n ^ n >>> 16) >>> 0) / 4294967296; };
-const vn = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), u = x - xi, v = y - yi, a = h2(xi, yi), b = h2(xi + 1, yi), c = h2(xi, yi + 1), d = h2(xi + 1, yi + 1), su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v); return a + (b - a) * su + (c - a) * sv + (a - b - c + d) * su * sv; };
-const fbm = (x, y) => vn(x, y) * .55 + vn(x * 2.1, y * 2.1) * .3 + vn(x * 4.3, y * 4.3) * .15;
 const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 
 // ---------- terrain (built once): world raster 0.2° + detailed SE-Asia inset 0.05° ----------
-const RIDGES = [ // [from, to, width°, height]
-  [[94.3, 21.5], [94, 17], .5, .8], [[98.4, 18], [99.2, 13.5], .45, .85], [[99.2, 13.5], [98.8, 10], .4, .7], [[97, 21.5], [104, 20.5], 1.6, .75],
-  [[104.5, 19.5], [107.5, 15.5], .6, .85], [[107.5, 15.5], [108.3, 12.5], .5, .75], [[102.8, 12.4], [103.8, 11.4], .4, .6], [[101.3, 6.5], [102.6, 2.8], .4, .7],
-  [[95.6, 4.6], [101.5, -1.5], .45, .85], [[115.3, 4.8], [116.6, 6.2], .35, .9], [[113, 1.5], [116.5, 3.5], .9, .7],
-  // world
-  [[73, 35], [95, 28], 1.2, 1], [[80, 33], [98, 32.5], 3, .72], [[70, 41], [88, 43], 1, .85], [[85, 50], [98, 48], 1.2, .75], [[67, 35], [74, 36.5], 1, .9],
-  [[45, 36], [56, 28], 1.2, .75], [[39, 43.5], [49, 41.5], .7, .9], [[6, 45.5], [14, 47], .8, .9], [[-1.5, 42.8], [3, 42.5], .5, .75], [[18, 49.5], [26, 46], .8, .7],
-  [[59, 50], [63, 68], .8, .6], [[6, 59], [20, 69], 1.3, .7], [[-9, 30.5], [9, 35.5], 1, .75], [[37, 8], [39.5, 14], 1.5, .78], [[29, -3], [37, 3], 1.2, .7],
-  [[27, -31], [31, -26], .8, .7], [[-125, 60], [-105, 35], 2.5, .85], [[-108, 28], [-97, 17], 1.2, .75], [[-84, 34], [-70, 45], 1, .6], [[-79, 8], [-70, -20], 1.3, 1],
-  [[-70, -20], [-72, -55], 1, .9], [[136, 34], [140, 39], .8, .75], [[168, -45], [172, -42], .7, .8], [[146, -38], [145, -15], 1, .6], [[156, 51], [162, 58], 1, .75],
-  [[125, 62], [140, 70], 2, .65], [[100, 26], [103, 33], 1.2, .8], [[-45, 64], [-30, 75], 6, .9],
-];
-const DESERT = [[-17, 32, 15, 31], [34, 58, 14, 31], [55, 64, 26, 34], [69, 75, 24, 29], [75, 112, 37, 46], [118, 145, -32, -19], [12, 25, -28, -18], [-71, -69, -27, -18], [-117, -103, 28, 37]];
-const STEPPE = [[46, 88, 42, 52], [-105, -95, 32, 49], [-68, -60, -45, -35], [-5, 40, 10, 15]];
-const RAIN = [[-75, -48, -12, 5], [10, 30, -5, 5], [95, 150, -10, 8]];
-const flat = L => Float64Array.from(L.flat());
-const DES = flat(DESERT), STP = flat(STEPPE), RN = flat(RAIN);
-const inBox = (lon, lat, F) => { for (let k = 0; k < F.length; k += 4) if (lon >= F[k] && lon <= F[k + 1] && lat >= F[k + 2] && lat <= F[k + 3]) return true; return false; };
-// ridges flattened: ax ay bx by w amp x0 x1 y0 y1 (hot loop: ~400k land cells × 44 ridges)
-const RG = Float64Array.from(RIDGES.flatMap(([a, b, w, amp]) => [a[0], a[1], b[0], b[1], w, amp, Math.min(a[0], b[0]) - 2.5 * w, Math.max(a[0], b[0]) + 2.5 * w, Math.min(a[1], b[1]) - 2.5 * w, Math.max(a[1], b[1]) + 2.5 * w]));
-function ridgeElev(lon, lat, e0) {
-  let e = e0, n3 = 2;
-  for (let k = 0; k < RG.length; k += 10) {
-    if (lon <= RG[k + 6] || lon >= RG[k + 7] || lat <= RG[k + 8] || lat >= RG[k + 9]) continue;
-    const ax = RG[k], ay = RG[k + 1], dx = RG[k + 2] - ax, dy = RG[k + 3] - ay, t = clamp(((lon - ax) * dx + (lat - ay) * dy) / (dx * dx + dy * dy));
-    const dd = Math.hypot(lon - ax - t * dx, lat - ay - t * dy) / RG[k + 4];
-    if (n3 === 2) n3 = (fbm(lon * 3, lat * 3) - .5) * .25;
-    e = Math.max(e, RG[k + 5] * Math.exp(-dd * dd) + n3);
-  }
-  return e;
-}
 function makeRaster(lon0, lat1, res, cols, rows, density) {
   const canvas = document.createElement('canvas'); canvas.width = cols; canvas.height = rows;
   const R = { lon0, lat1, res, cols, rows, canvas, land: new Uint8Array(cols * rows), trees: [], density };
@@ -81,8 +49,7 @@ function makeRaster(lon0, lat1, res, cols, rows, density) {
     if (!land[i]) { const k = dist[i] * (res / .05), lat = cellLat(r); put(i, Math.abs(lat) > 68 && dist[i] * res < 3 ? C.pack : WATER[k <= 1 ? 0 : k <= 3 ? 1 : k <= 8 ? 2 : k <= 16 ? 3 : 4], j); continue; }
     if (land[i] === 2) { put(i, C.river, j); continue; }
     const lon = cellLon(c), lat = cellLat(r), al = Math.abs(lat);
-    let e = ridgeElev(lon, lat, .12 + (fbm(lon * 1.3, lat * 1.3) - .5) * .4);
-    const plain = lon > 99.5 && lon < 101 && lat > 13.4 && lat < 16.3; if (plain) e *= .3;
+    const e = elevAt(lon, lat), plain = isPlain(lon, lat);
     let col;
     if (al > 72 || (lon > -55 && lon < -20 && lat > 62)) col = e > .6 ? C.ice : C.ice2;
     else if (e > .85) col = C.peak; else if (e > .68) col = C.rock; else if (e > .5) col = C.hill;
@@ -92,7 +59,7 @@ function makeRaster(lon0, lat1, res, cols, rows, density) {
     else if (plain) col = (c + r) % 3 ? C.field : C.field2;
     else if (inBox(lon, lat, STP)) col = C.steppe;
     else {
-      const taiga = al > 50 && al < 66, m = fbm(lon * .6 + 50, lat * .6) + (inBox(lon, lat, RN) ? .25 : 0) + (taiga ? .2 : 0) + (lon > 108 && lon < 125 && lat > -10 && lat < 25 ? .15 : 0);
+      const taiga = al > 50 && al < 66, m = wetAt(lon, lat);
       if (m > .55) { col = taiga ? C.taiga : C.forest; R.trees.push(i, 4); } else { col = C.grass; if (h2(r, c) < .25) R.trees.push(i, 1); }
     }
     EL[i] = e; put(i, col, j);
@@ -188,7 +155,7 @@ function explore() {
 function simView() {
   const factions = {}, co = sim.countries[sim.player];
   for (const [id, c] of Object.entries(sim.countries)) factions[id] = { name: c.name, color: c.color, army: { tech: c.tech.land } };
-  const sites = sim.settlements.map(t => { const p = sim.provinces[t.prov]; return { good: geo.seats[t.prov]?.res, deep: seesDeep(co, geo.seats[t.prov]?.deep) ? geo.seats[t.prov].deep : undefined, id: 's' + t.id, name: t.name, lon: t.lon, lat: t.lat, owner: p.controller || 'neutral', pop: t.pop, kind: simKind(t) === 'city' ? 'city' : 'town', walls: t.b.fort || 0, industry: 0, buildings: Object.keys(t.b).filter(k => k !== 'fort'), status: p.siege ? 'siege' : 'ok' }; });
+  const sites = sim.settlements.map(t => { const p = sim.provinces[t.prov]; return { land: geo.seats[t.prov]?.terrain, good: geo.seats[t.prov]?.res, deep: seesDeep(co, geo.seats[t.prov]?.deep) ? geo.seats[t.prov].deep : undefined, id: 's' + t.id, name: t.name, lon: t.lon, lat: t.lat, owner: p.controller || 'neutral', pop: t.pop, kind: simKind(t) === 'city' ? 'city' : 'town', walls: t.b.fort || 0, industry: 0, buildings: Object.keys(t.b).filter(k => k !== 'fort'), status: p.siege ? 'siege' : 'ok' }; });
   const foes = co ? sim.wars.filter(w => w.includes(sim.player)).map(w => cname(w[0] === sim.player ? w[1] : w[0])) : [];
   const LBL = { recruit: q => `เกณฑ์ ${unitOf(sim, q.unit)?.name || q.unit} ${q.men} นาย`, found: q => 'ตั้ง' + q.name, build: q => 'สร้าง' + (SB[q.building]?.name || q.building), ships: q => `ต่อเรือ ${q.n} ลำ`, project: q => 'โครงการ' + q.name, lore: () => 'ศึกษาตำราโรค' };
   const tasks = sim.queue.filter(q => q.by === sim.player && q.start != null).map((q, k) => ({ id: 'q' + k, label: (LBL[q.kind]?.(q) || q.kind), kind: 'build', start: q.start, days: q.due - q.start, at: q.settlement ? 's' + q.settlement : q.prov != null ? atProv(q.prov) : undefined }));
@@ -355,7 +322,7 @@ function heroSettle() {
   const bad = invariants(sim, geo); if (bad.length) console.warn('settle', bad);
   setRunning(false); toast([r.ok ? '🏘 ' + r.text : '✗ ' + r.reason, 'แชทกับโฮสต์และคำสั่งทัพของระบบเดิมใช้ได้แล้วในฐานะเจ้าเมือง']); focus(h.town.lon, h.town.lat, 300);
 }
-let heroPick = null, heroAsk = false, heroMin = false, heroArm = 0, heroSvc = null;
+let heroSpot = null, heroPick = null, heroAsk = false, heroMin = false, heroArm = 0, heroSvc = null;
 function heroSay(r, id) {
   if (!r.ok) toast(['✗ ' + r.reason]); else if (r.days) toast([`สั่งแล้ว เสร็จใน ${r.days} วัน${r.cost ? ` (คลัง -${r.cost})` : ''}`]);
   // scouting opens the fog one ring further out from everything seen so far, by land and by sea lane
@@ -365,8 +332,11 @@ function heroSay(r, id) {
 function heroTap(x, y) { // the player is choosing where the town goes
   const lon = cam.lon + (x - W / 2) / cam.s, lat = cam.lat - (y - H / 2) / cam.s, h = sim.hero;
   if (fogged(lon, lat)) return toast(['ตรงนั้นยังอยู่ในหมอก ออกสำรวจก่อน']);
-  const r = planTown(sim, geo, h, heroPick, lon, lat); if (!r.ok) return toast(['✗ ' + r.reason, 'แตะที่อื่น หรือกดยกเลิกในแผงตัวละคร']);
-  heroPick = null; $('toasts').replaceChildren(); toast([r.text]); heroSay(r);
+  const no = townBlock(sim, geo, h, heroPick, lon, lat); if (no) return toast(['✗ ' + no, 'แตะที่อื่น หรือกดยกเลิกในแผงตัวละคร']);
+  // first tap shows what the land there does to a town; a second tap close by settles it
+  if (!heroSpot || Math.hypot(x - heroSpot[0], y - heroSpot[1]) > 40) { heroSpot = [x, y]; $('toasts').replaceChildren(); toast([landTxt(terrainAt(lon, lat)), 'แตะซ้ำที่เดิมเพื่อตั้งเมืองตรงนี้ หรือแตะที่อื่นเพื่อดูที่ใหม่']).style.pointerEvents = 'none'; return; }
+  const r = planTown(sim, geo, h, heroPick, lon, lat); if (!r.ok) return toast(['✗ ' + r.reason]);
+  heroSpot = null; heroPick = null; $('toasts').replaceChildren(); toast([r.text]); heroSay(r);
 }
 function renderHero() {
   const h = SIM && sim?.hero, box = $('hero'), ev = $('heroEv'); box.hidden = !h; $('dock').hidden = !!h && !sim.player; ev.hidden = !h?.event && !heroAsk; if (!h) return;
@@ -390,7 +360,7 @@ function renderHero() {
         h.rank >= SERVE.govern && !h.post ? soft('post') : null, h.post ? soft('tend') : null, h.post ? arm('🚩 แยกตัวตั้งตนเป็นอิสระ', () => { const r = secede(sim, geo, h); if (r.ok) { PLAYER = sim.player; polSig = ''; toast([r.text]); } heroSay(r); }) : null));
   }
   let town;
-  if (heroPick) town = row(el('small', 'แตะแผนที่ตรงที่จะตั้งเมือง (ต้องพ้นหมอก)'), btn('ยกเลิก', () => { heroPick = null; renderHero(); }));
+  if (heroPick) town = row(el('small', 'แตะแผนที่เพื่อดูภูมิประเทศตรงนั้น แล้วแตะซ้ำเพื่อตั้งเมือง (ต้องพ้นหมอก)'), btn('ยกเลิก', () => { heroPick = null; renderHero(); }));
   else if (!T) town = row(btn('🏘 ตั้งเมืองของตัวเอง', () => { heroAsk = true; renderHero(); }), el('small', `ต้องมี 💰 ${TOWN.money} · 👪 ${TOWN.folk} · 🌾 ${TOWN.rice}`));
   else if (T.due) town = row(el('small', `🏗 กำลังตั้ง${T.name} เสร็จ ${dTH(T.due)}`));
   else if (T.lost) town = row(el('small', `🏚 เสีย${T.name}ไปแล้ว`));
@@ -398,7 +368,7 @@ function renderHero() {
     const cap = sim.settlements.find(t => t.prov === co.capital && t.seat), foes = sim.wars.filter(w => w.includes(TOWN.id)).map(w => w[0] === TOWN.id ? w[1] : w[0]);
     const pick = (label, opts, cur, what) => row(el('small', label), ...opts.map(([k, v, t]) => btn(t, () => heroSay(rule(sim, geo, h, what, k)), 'hrel' + (v === cur ? ' on' : ''))));
     const free = btn(heroArm ? 'แตะอีกครั้ง = ประกาศสงครามกู้เอกราช' : '🚩 ประกาศอิสระ', () => { if (!heroArm) { heroArm = setTimeout(() => { heroArm = 0; renderHero(); }, 3000); return renderHero(); } clearTimeout(heroArm); heroArm = 0; heroSay(rule(sim, geo, h, 'free')); });
-    town = el('details'); town.open = !heroMin; town.append(el('summary', `🏘 ${T.name} · ${co.overlord ? 'เมืองขึ้น' + cname(co.overlord).replace(/\s*\(.*\)/, '') : 'อิสระ'} · พลเมือง ${fmt(cap?.pop || 0)} · คลัง ${Math.floor(co.treasury)} · ไพร่ ${fmt(co.manpower)}${sim.provinces[co.capital].fort ? ` · ป้อม ${sim.provinces[co.capital].fort}` : ''}`),
+    town = el('details'); town.open = !heroMin; town.append(el('summary', `🏘 ${T.name} · ${TERRAIN[geo.seats[co.capital].terrain]?.icon || ''}${TERRAIN[geo.seats[co.capital].terrain]?.name || ''} · ${co.overlord ? 'เมืองขึ้น' + cname(co.overlord).replace(/\s*\(.*\)/, '') : 'อิสระ'} · พลเมือง ${fmt(cap?.pop || 0)} · คลัง ${Math.floor(co.treasury)} · ไพร่ ${fmt(co.manpower)}${sim.provinces[co.capital].fort ? ` · ป้อม ${sim.provinces[co.capital].fort}` : ''}`),
       pick('ภาษี:', Object.entries(TAX).map(([k, v]) => [k, v[0], v[1]]), co.taxRate ?? 1, 'tax'), pick('เกณฑ์แรงงาน (เดือน/ปี):', Object.entries(LEVY).map(([k, v]) => [k, v[0], k]), co.levy ?? 6, 'levy'),
       row(btn('⚔ เกณฑ์ไพร่ 200', () => heroSay(rule(sim, geo, h, 'recruit', 200))), btn('🧱 สร้างป้อม', () => heroSay(rule(sim, geo, h, 'fort'))), btn(`💰 โอน ${TOWN.chest} บาทเข้าคลัง (+${TOWN.chestGold})`, () => heroSay(rule(sim, geo, h, 'chest'))), co.overlord && free,
         ...foes.map(f => btn(`🕊 ขอสงบศึกกับ${cname(f).replace(/\s*\(.*\)/, '')}`, () => heroSay(rule(sim, geo, h, 'peace', f))))),
@@ -409,7 +379,7 @@ function renderHero() {
     const E = HEV[h.event];
     ev.replaceChildren(el('b', E.title), el('p', E.text), ...E.choices.map((c, k) => { const no = c.need?.(h); return btn(c.label + (no ? ` (${no})` : ''), () => { const r = choose(h, k, sim.day, sim, geo); if (r.ok) toast([r.text]); heroSay(r); }, null, no || ''); }));
   } else if (heroAsk) { // how to found the town: vassal of Ayutthaya, or free from the first day
-    const go = mode => () => { heroAsk = false; heroPick = mode; setRunning(false); renderHero(); }, nv = townBlock(sim, geo, h, 'vassal'), nf = townBlock(sim, geo, h, 'free'), wk = weak(sim);
+    const go = mode => () => { heroAsk = false; heroPick = mode; heroSpot = null; setRunning(false); renderHero(); }, nv = townBlock(sim, geo, h, 'vassal'), nf = townBlock(sim, geo, h, 'free'), wk = weak(sim);
     ev.replaceChildren(el('b', 'ตั้งเมืองของตัวเอง'), el('p', `ใช้เงิน ${TOWN.money} บาท คน ${TOWN.folk} ครัวเรือน ข้าว ${TOWN.rice} เดือน ใช้เวลาตั้ง ${TOWN.days / 30} เดือน แล้วเลือกที่บนแผนที่ที่พ้นหมอก`),
       btn(`เมืองขึ้นกรุงศรี: ปลอดภัย ส่งส่วย ${TOWN.tribute * 100}% ประกาศอิสระทีหลังได้${nv ? ` (${nv})` : h.rel.narai < TOWN.favor ? ` (สินบน +${TOWN.bribe})` : ''}`, go('vassal'), null, nv || ''),
       btn(`เมืองอิสระ: ${wk ? 'กรุงศรีอ่อนแอ ไม่มีแรงมาปราบ' : `ไม่ส่งส่วย แต่ถ้าอยู่ใกล้กรุงไม่เกิน ${TOWN.nearDays} วันเดินทัพจะถูกเรียกส่วยหรือปราบ`}${nf ? ` (${nf})` : ''}`, go('free'), null, nf || ''),
@@ -777,7 +747,7 @@ $('bLogClose').onclick = () => { $('logSheet').hidden = true; };
 $('pending').onclick = () => $('pending').classList.toggle('wrap');
 // banners under the header: patch results (toast) and new events (eventBanner); tap to dismiss / fly there
 function banner(node, ms) { const box = $('toasts'); box.append(node); while (box.children.length > 3) box.firstChild.remove(); const kill = () => node.remove(); setTimeout(kill, ms); return kill; }
-function toast(lines) { if (!lines.length) return; const t = el('div', null, 'toast panel'); t.append(...lines.map(l => el('div', l))); t.onclick = banner(t, 8000); }
+function toast(lines) { if (!lines.length) return; const t = el('div', null, 'toast panel'); t.append(...lines.map(l => el('div', l))); const kill = banner(t, 8000); setTimeout(() => { t.onclick = kill; }, 400); return t; } // not at once: the tap that raised it would dismiss a toast that appears under the finger
 function eventBanner(ev) {
   const t = el('div', null, 'toast panel' + (ev.kind === 'diplo' ? ' diplo' : '')); t.style.setProperty('--k', KCOL[ev.kind] || '#888');
   if (ev.kind === 'diplo') t.append(el('b', '✉ สาส์นการทูต · ตอน ' + ev.ep), document.createTextNode(String(ev.text)));
@@ -785,7 +755,8 @@ function eventBanner(ev) {
   const kill = banner(t, ev.kind === 'diplo' ? 14000 : 7000);
   t.onclick = () => { kill(); const s = state.sites.find(x => x.id === ev.at); if (s) focus(s.lon, s.lat, 2600); };
 }
-$('info').onclick = () => { $('info').hidden = true; };
+let tapAt = 0; // the click that follows a map tap must not close the card that tap just opened under the finger
+$('info').onclick = e => { if (e.timeStamp - tapAt > 400) $('info').hidden = true; };
 
 // ---------- patch input ----------
 let replaying = false;
@@ -844,7 +815,7 @@ cv.addEventListener('pointermove', e => {
   }
   p.x = e.clientX; p.y = e.clientY;
 });
-const up = e => { if (!ptrs.delete(e.pointerId)) return; if (!ptrs.size && moved < 8) tap(e.clientX, e.clientY); };
+const up = e => { if (!ptrs.delete(e.pointerId)) return; if (!ptrs.size && moved < 8) { tapAt = e.timeStamp; tap(e.clientX, e.clientY); } };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', e => { ptrs.delete(e.pointerId); moved = 99; });
 cv.addEventListener('wheel', e => { e.preventDefault(); cam.fly = null; zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * .0015)); }, { passive: false });
 function armyInfo(a) {
@@ -882,6 +853,7 @@ function tap(x, y) {
     ...(t === 's' ? [el('p', `${KIND_TH[o.kind] || o.kind} · ประชากร ~${fmt(o.pop)} · กำแพง ${o.walls} · อุตสาหกรรม ${o.industry}`), el('p', 'สถานะ: ' + (STATUS_TH[o.status] || o.status))]
                   : [el('p', o.desc || `${o.kind} ×${o.count} · ${o.mode}`)]),
     ...(t === 's' && o.buildings?.length ? [el('p', 'สิ่งก่อสร้าง: ' + o.buildings.map(b => BUILD_TH[b] || b).join(', '))] : []),
+    ...(t === 's' && o.land ? [el('p', 'ภูมิประเทศ: ' + landTxt(o.land))] : []),
     ...(t === 's' && o.good ? [el('p', `ทรัพยากร: ${GOODS[o.good][1]} ${GOODS[o.good][0]} · ${goodEffect(o.good)}${o.deep ? ` · ใต้ดิน: ${GOODS[o.deep][1]} ${GOODS[o.deep][0]} (${goodEffect(o.deep)})` : ''}`)] : []),
     ...(t === 's' && o.note ? [el('p', o.note, 'dim')] : []), ...(t === 's' && SIM ? realmLines(o.owner) : []));
   info.hidden = false;
