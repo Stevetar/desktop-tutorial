@@ -25,7 +25,7 @@ assert.deepEqual(invariants(s2, geo), []); const hero = s2.hero; delete s2.hero;
 console.log(`hero ok: 20 ปี ${evs} เหตุการณ์ เงิน ${a.money} ชื่อเสียง ${a.fame} · โลก 2 ปี player=null ผ่าน (ตัวละคร เงิน ${hero.money})`);
 
 // ---------- เมืองของตัวเอง ----------
-import { townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, TOWN, CARE, KIN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks } from './hero.js';
+import { townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, TOWN, CARE, KIN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, TURNS } from './hero.js';
 import { atWar, opinion, command, armyMen } from './sim.js';
 const command0 = (st, by, target) => command(st, geo, { type: 'declare', by, target }).ok;
 const R = landRaster(LAND), ready = (x, o = {}) => Object.assign(x, { money: 1500, folk: 250, rice: 6, fame: 40 }, o);
@@ -128,6 +128,27 @@ console.log('town ok');
   // monthEnd เก็บรายได้สุทธิเฉลี่ย
   a = mkH({ money: 100 }); a.event = null; monthEnd(a, 30); a.event = null; a.money += 120; monthEnd(a, 60); assert(a.avg > 5 && a.avg < 12, String(a.avg));
   console.log(`kin ok: 200 ปีมีลูก ${born} คน · รุ่นแรกรอดถึงอายุ 60 ${alive}/300`);
+}
+
+// ---------- ประวัติศาสตร์บิดเบี้ยว ----------
+{
+  const day = (y, m, d) => (Date.UTC(y, m - 1, d) - Date.UTC(1657, 0, 1)) / 864e5, mkH = o => Object.assign(newHero('กล้า', 0, 3), { money: 500, fame: 300 }, o);
+  let st = mk(), h = st.hero = mkH(); assert.equal(sureness(h), 100); assert.equal(sureness(mkH({ gen: 2, warp: 30 })), 50);
+  assert.deepEqual(foresee(st, h).map(k => k.id), ['narai-chiangmai', 'voc', 'lopburi']); assert(!foresee(st, mkH({ warp: 60 })).some(k => k.id === 'voc') && !foresee(st, mkH({ warp: 100 })).length);
+  fateMonth(st, h); assert.equal(h.event, null, 'ยังไม่ถึงเวลา');
+  // สามเดือนก่อน 18 พ.ค. 2231: เสนอจุดเปลี่ยน ต้องเข้าถึงองค์ได้ก่อน สำเร็จแล้วรัฐประหารไม่เกิด
+  const cure = seed => { const s2 = mk(), x = s2.hero = mkH({ rng: seed, rel: { ...mkH().rel, narai: 50 } }); s2.day = day(1688, 3, 1); fateMonth(s2, x); assert.equal(x.event, 'turn_revolution'); x.rel.narai = 10; assert.match(choose(x, 0, s2.day, s2, geo).reason, /เข้าถึง/); x.rel.narai = 50; assert(choose(x, 0, s2.day, s2, geo).ok); return [s2, x]; };
+  let won, lost; for (let i = 1; i < 40 && !(won && lost); i++) { const r = cure(i); if (r[1].warp) won ??= r; else lost ??= r; } assert(won && lost, 'ต้องมีทั้งสำเร็จและพลาด');
+  [st, h] = won; assert(h.warp === 20 && st.done.includes('revolution') && h.bent[0] === 'revolution' && h.rel.phet < 0); fateMonth(st, h); assert.equal(h.event, null, 'ไม่เสนอซ้ำ');
+  assert(!foresee(st, h).some(k => k.id === 'revolution')); assert(!lost[0].done?.includes('revolution') && !lost[1].warp);
+  // ค่าบิดเบี้ยวจางปีละ 0.5 · คนที่ไม่รู้เรื่องแล้ว (บิดเบี้ยวสูง) ไม่ถูกเสนอ
+  st.day = 360 * 40; fateMonth(st, h); assert.equal(h.warp, 19.5); const s3 = mk(), blind = s3.hero = mkH({ warp: 100 }); s3.day = day(1688, 3, 1); fateMonth(s3, blind); assert.equal(blind.event, null);
+  // โลกจริง: เดินจาก 2200 ถึงกลางปี 2231 แล้วรักษาพระนารายณ์ กรุงศรียังเป็นของพระนารายณ์เมื่อสิ้นปี
+  if (process.env.LONG) { const s4 = mk(); s4.hero = mkH({ rel: { ...mkH().rel, narai: 50 } }); while (s4.day < day(1688, 3, 1)) { step(s4, geo); chronicle(s4, geo); } let s5, k = 0;
+    do { s5 = structuredClone(s4); s5.hero.rng = ++k; fateMonth(s5, s5.hero); assert(choose(s5.hero, 0, s5.day, s5, geo).ok); } while (!s5.hero.warp); while (s5.day < day(1689, 1, 1)) { step(s5, geo); chronicle(s5, geo); }
+    while (s4.day < day(1689, 1, 1)) { step(s4, geo); chronicle(s4, geo); } assert(/นารายณ์/.test(s5.countries.ayutthaya.ruler) && /เพทราชา/.test(s4.countries.ayutthaya.ruler)); assert.deepEqual(invariants(s5, geo), []);
+    console.log(`  โลกจริงสิ้นปี 2231: แทรกแซง = ${s5.countries.ayutthaya.ruler} · ไม่แทรกแซง = ${s4.countries.ayutthaya.ruler}`); }
+  console.log(`warp ok: รักษาพระนารายณ์สำเร็จ ค่าบิดเบี้ยว 20 → ${h.warp} · ความแม่น ${sureness(h)}%`);
 }
 
 // ---------- ยศและรับราชการ ----------

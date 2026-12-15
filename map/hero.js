@@ -121,7 +121,7 @@ export function choose(h, k, day = 0, st = null, geo = null) {
   const E = EVENTS[h.event], c = E?.choices[k]; if (!c) return { ok: false, reason: 'ไม่มีตัวเลือกนี้' };
   const no = c.need?.(h); if (no) return { ok: false, reason: no };
   const [text, e] = c.odds ? c.odds[rnd(h) < c.odds[0] ? 1 : 2] : c.e, id = h.event;
-  h.event = null; c.run?.(st, geo, h); h.done.push(id); if (h.done.length > 60) h.done.shift();
+  h.event = null; c.run?.(st, geo, h); if (e.bend && st) bend(st, h, e.bend); h.done.push(id); if (h.done.length > 60) h.done.shift();
   const d = apply(h, e); return { ok: true, text: note(h, day, `${E.title}: ${text}${d ? ` (${d})` : ''}`) };
 }
 
@@ -367,6 +367,42 @@ export function skipMonth(h, policy, day) {
   if (policy === 'serve' && !ACTIONS.promote.can(h) && rnd(h) < SKIP.promote) { const r = h.rank || 0, [t, e] = ACTIONS.promote.run(h); if (h.rank > r) note(h, day, `${t} (${apply(h, e)})`); }
   if (policy === 'build' && !h.town?.live) apply(h, { folk: SKIP.folk + Math.round(h.fame / 10), rice: SKIP.rice });
   if (kin(h, day)) h.m0 = h.money;
+}
+
+// ---------- ประวัติศาสตร์บิดเบี้ยว (เอกสารออกแบบ: เหตุการณ์ตายตัวและจุดเปลี่ยน · ความรู้อนาคต ค่าบิดเบี้ยว) ----------
+// ค่าบิดเบี้ยว h.warp 0-100 ลดเองปีละ 0.5 · จุดเปลี่ยน (TURNS): ก่อนเหตุการณ์จริงใน history.js ราว 3 เดือน เกมเปิดให้ตัวละครแทรกแซง ถ้าสำเร็จเหตุการณ์นั้นถูกปิด (id เข้า st.done) และค่าบิดเบี้ยวเพิ่มตามตารางของเอกสาร
+// ความรู้อนาคต (LORE): ตัวละครรู้เหตุการณ์ล่วงหน้า ความแม่น = 100 − ค่าบิดเบี้ยว − 10 ต่อรุ่นที่ส่งต่อ เรื่องที่ความแม่นไม่ถึงจะหายไปจากรายการ และจุดเปลี่ยนเรื่องนั้นจะไม่ถูกเสนอ
+// ponytail: มีเฉพาะโลกที่เริ่มปี 2200 (ค.ศ. 1657) และจุดเปลี่ยน 4 เรื่อง · ยังไม่มีผลของค่าบิดเบี้ยวเกิน 30/60/85 ต่อโลก แรงผลักใหญ่ บันทึกความรู้ และ 4 ทางเต็มรูปแบบของปี 2231 (ชิงราชย์เอง)
+const dayAt = (y, m, d) => (Date.UTC(y, m - 1, d) - Date.UTC(1657, 0, 1)) / 864e5;
+export const WARP = { fade: .5, lead: 90, gen: 10, ahead: 3 };
+export const LORE = [
+  ['narai-chiangmai', dayAt(1661, 10, 1), 'สมเด็จพระนารายณ์จะยกทัพขึ้นตีเชียงใหม่'], ['voc', dayAt(1664, 1, 15), 'ดัตช์จะส่งเรือรบปิดปากน้ำเจ้าพระยา ของนอกจะแพง'], ['lopburi', dayAt(1666, 1, 1), 'จะมีการสร้างลพบุรีเป็นราชธานีที่สอง'],
+  ['songkhla', dayAt(1679, 11, 1), 'กรุงศรีจะยกทัพไปปราบสุลต่านสงขลา'], ['phaulkon', dayAt(1683, 6, 1), 'ฟอลคอนชาวกรีกจะได้เป็นใหญ่ในราชสำนัก'], ['chaumont', dayAt(1685, 9, 22), 'คณะทูตฝรั่งเศสจะมาถึงลพบุรี'], ['makassar', dayAt(1686, 8, 1), 'ชาวมักกะสันจะก่อกบฏในกรุง'],
+  ['mergui', dayAt(1687, 8, 11), 'จะเกิดเหตุนองเลือดที่มะริด แล้วกรุงศรีจะรบกับอังกฤษ'], ['desfarges', dayAt(1687, 10, 1), 'ทหารฝรั่งเศสจะเข้ามาตั้งที่ป้อมบางกอก'], ['revolution', dayAt(1688, 5, 18), 'สมเด็จพระนารายณ์จะประชวรหนัก และพระเพทราชาจะยึดอำนาจ']];
+export const sureness = h => clamp(100 - (h.warp || 0) - WARP.gen * (h.gen || 0), 0, 100);
+// เรื่องนี้ยังรู้อยู่ไหม: แต่ละเรื่องมีเกณฑ์ของตัวเองคงที่ (กระจาย 0-99 ตามลำดับในตาราง) ความแม่นต้องเกินเกณฑ์
+const knows = (h, id) => { const i = LORE.findIndex(l => l[0] === id); return i >= 0 && (i * 37 + 11) % 100 < sureness(h); };
+export const foresee = (st, h) => (st.year0 || st.era) !== 1657 ? [] : LORE.filter(([id, at]) => at > st.day && !(st.done || []).includes(id) && knows(h, id)).slice(0, WARP.ahead).map(([id, at, text]) => ({ id, at, text }));
+function bend(st, h, id) { (st.done ??= []).push(id); h.warp = clamp((h.warp || 0) + TURNS[id].warp, 0, 100); (h.bent ??= []).push(id); note(h, st.day, `ประวัติศาสตร์เบี่ยงไปจากที่คุณรู้ (ค่าบิดเบี้ยว +${TURNS[id].warp} เป็น ${h.warp})`); }
+const stay = { label: 'อยู่เฉย ปล่อยให้เป็นไปตามที่รู้', e: ['คุณเฝ้าดูเหตุการณ์เดินไปตามหนังสือประวัติศาสตร์', {}] };
+export const TURNS = {
+  phaulkon: { warp: 15, title: 'ตำแหน่งล่ามพระคลังว่าง', text: 'คุณรู้ว่าฝรั่งชาวกรีกชื่อฟอลคอนกำลังจะได้ตำแหน่งนี้ และจะพาฝรั่งเศสเข้ามาถึงใจกลางราชสำนัก',
+    choices: [{ label: 'ขอรับตำแหน่งเสียเอง', need: h => (h.rank || 0) < 3 ? 'ต้องมียศขุนขึ้นไป' : h.rel.narai < 20 && 'สมเด็จพระนารายณ์ยังไม่โปรดพอ (ต้อง 20)', odds: [.6, ['ทรงเลือกคุณ ฟอลคอนยังเป็นแค่พ่อค้าคนหนึ่ง สายฝรั่งเศสในราชสำนักอ่อนลง', { fame: 40, rel: { narai: 10 }, bend: 'phaulkon' }], ['ทรงเลือกคนที่พูดภาษาฝรั่งได้มากกว่า', { fame: -5 }]] },
+      { label: 'ผูกมิตรกับฟอลคอนไว้ก่อน', e: ['ฟอลคอนจำได้ว่าใครดีกับเขาตั้งแต่ยังไม่มีอำนาจ', { money: 30, rel: { narai: 3 } }] }, stay] },
+  mergui: { warp: 8, title: 'ข่าวจากมะริด', text: 'แซมูเอล ไวท์ เจ้าท่าเมืองมะริดปล้นเรือในนามกรุงศรี คุณรู้ว่าอีกไม่นานจะมีการสังหารคนอังกฤษที่นั่น แล้วสงครามจะตามมา',
+    choices: [{ label: 'กราบทูลเตือนให้ปลดไวท์', need: h => h.rel.narai < 20 && h.rel.lek < 40 && 'ต้องมีคนพาเข้าถึง (พระนารายณ์ 20 หรือขุนเหล็ก 40)', odds: [.6, ['ไวท์ถูกเรียกตัวกลับก่อนเกิดเรื่อง ไม่มีสงครามกับอังกฤษ', { fame: 20, bend: 'mergui' }], ['ไม่มีใครเชื่อว่าคนโปรดของฟอลคอนจะก่อเรื่อง', { fame: -3 }]] }, stay] },
+  desfarges: { warp: 10, title: 'สัญญาให้ทหารฝรั่งเศสเข้าบางกอก', text: 'ที่ประชุมขุนนางกำลังพิจารณาให้ทหารฝรั่งเศสหกร้อยนายมาประจำป้อมบางกอก คุณรู้ว่านี่คือข้ออ้างที่พระเพทราชาจะใช้ยึดอำนาจ',
+    choices: [{ label: 'ค้านในที่ประชุม เสนอจ้างทหารชาติอื่นแทน', need: h => (h.rank || 0) < 5 && 'ต้องมียศพระขึ้นไปจึงมีเสียงในที่ประชุม', odds: [.5, ['ที่ประชุมเห็นด้วย ทหารฝรั่งเศสไม่ได้ขึ้นบก', { fame: 20, rel: { phet: 15 }, bend: 'desfarges' }], ['ฟอลคอนกราบทูลว่าคุณขัดพระราชประสงค์', { rel: { narai: -10 } }]] }, stay] },
+  revolution: { warp: 20, title: 'สมเด็จพระนารายณ์ประชวร', text: 'ข่าวจากลพบุรีว่าทรงประชวรหนัก คุณรู้ว่าอีกไม่กี่เดือนพระเพทราชาจะยึดอำนาจ ประหารฟอลคอน และขับฝรั่งเศสออกไป',
+    choices: [{ label: 'ถวายการรักษาด้วยความรู้แพทย์จากอนาคต', need: h => h.rel.narai < 40 && 'ต้องเข้าถึงองค์ได้ก่อน (พระนารายณ์ 40)', odds: [.6, ['พระอาการทุเลา แผ่นดินยังเป็นของสมเด็จพระนารายณ์ ทุกอย่างหลังจากนี้ไม่มีในหนังสือเล่มไหนแล้ว', { fame: 100, rel: { narai: 20, phet: -40 }, bend: 'revolution' }], ['พระอาการไม่ดีขึ้น และพระเพทราชาจำได้ว่าคุณอยู่ข้างไหน', { fame: -10, rel: { phet: -20 } }]] },
+      { label: 'เข้ากับพระเพทราชา', need: h => h.rel.phet < 30 && 'ออกพระเพทราชายังไม่ไว้ใจ (ต้อง 30)', e: ['คุณอยู่ข้างผู้ชนะตั้งแต่ก่อนใครรู้ว่าใครจะชนะ', { fame: 10, rel: { phet: 20 } }] }, stay] },
+};
+for (const [id, T] of Object.entries(TURNS)) EVENTS['turn_' + id] = { auto: true, title: T.title, text: T.text, choices: T.choices };
+// เรียกทุกต้นเดือนหลัง monthEnd หรือ skipMonth: ค่าบิดเบี้ยวจางรายปี และเสนอจุดเปลี่ยนที่ใกล้ถึง (เฉพาะเรื่องที่ตัวละครยังรู้)
+export function fateMonth(st, h) {
+  if (h.dead || (st.year0 || st.era) !== 1657) return; if (st.day % 360 === 0 && h.warp) h.warp = Math.max(0, h.warp - WARP.fade);
+  if (h.event) return; const t = LORE.find(([id, at]) => TURNS[id] && st.day >= at - WARP.lead && st.day < at && !(st.done || []).includes(id) && !h.done.includes('turn_' + id) && knows(h, id));
+  if (t) h.event = 'turn_' + t[0];
 }
 
 // ---------- คุยกับตัวละคร (เอกสารออกแบบ: การทูตผ่านแชท) ----------
