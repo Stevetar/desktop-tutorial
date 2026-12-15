@@ -510,3 +510,52 @@ function debts(h, day) {
     if (h.money >= d.owe) { h.money -= d.owe; h.trust[d.who] = clamp((h.trust[d.who] || 0) + TALK.repay, -100, 100); note(h, day, `ใช้หนี้${P.name} ${d.owe} บาทครบตามสัญญา เขาไว้ใจคุณมากขึ้น`); }
     else { h.trust[d.who] = clamp((h.trust[d.who] || 0) - TALK.cheat, -100, 100); note(h, day, `ไม่มีเงินใช้หนี้${P.name} ${d.owe} บาท ข่าวเบี้ยวหนี้แพร่ไปทั่ว (${apply(h, { fame: -TALK.cheatFame, rel: { [d.who]: -TALK.cheat } })})`); } }
 }
+
+// ---------- ฝ่ายกู้เอกราช (เอกสารออกแบบ: ยุคอาณานิคม · ฝ่ายกู้เอกราช) ตัวเลขเป็นค่าตั้งต้น ยังไม่ได้จูน ----------
+// เมื่อกรุงศรีอยุธยา (เมืองหลวง) ตกอยู่ในมือชาติตะวันตก (FOREIGN) เกมไม่จบ: ยศ มูลนาย และตำแหน่งหายไป ตระกูลเล่นต่อเป็นฝ่ายกู้เอกราช (h.free)
+// แรงสนับสนุนของราษฎร 0-100 (ช่วยชาวบ้าน ชนะการปะทะ เครือข่ายลับ) · ความสงสัย 0-100 (งานใต้ดินทุกอย่างเพิ่ม เย็นลงเดือนละ FREE.cool) ยิ่งสูงยิ่งเสี่ยงถูกกวาดล้าง
+// ลุกฮือ uprise(): แรงสนับสนุนถึง FREE.rise และอาวุธถึง FREE.ratio เท่าของทหารที่เฝ้ากรุง (ขั้นต่ำ FREE.armsMin) ถ้าเจ้าอาณานิคมติดสงครามที่อื่น เกณฑ์ทั้งสองลดเหลือ FREE.busy เท่า
+// ponytail: มีเฉพาะกรณีกรุงศรีถูกยึด (เมืองของผู้เล่นเองถูกยึดยังไม่เข้าโหมดนี้) · ขอชาติคู่แข่งเป็นการทอยโอกาส ยังไม่ผ่านแชท · กู้กรุงได้แล้วผู้เล่นยังไม่ได้ครองอาณาจักร (ได้ชื่อเสียง) · ยังไม่มีแรงกดดันตะวันตกจาก "ความเข้มแข็งของรัฐ" หลัง พ.ศ. 2369
+export const FREE = { support0: 20, aid: 20, aidGain: [3, 6], cell: 50, cellHeat: 5, cellMax: 5, cellGain: 1, arms: 100, armsMen: 100, armsHeat: 8, raidMen: 100, raidOdds: .4, raidCell: .1, raidWin: 8, raidHeat: 10, raidLose: 50,
+  rival: 50, rivalOdds: .5, rise: 60, ratio: .5, armsMin: 200, busy: .5, cool: 3, crushOdds: 300, crush: 10, fame: 200 };
+// ชาติตะวันตกที่ยึดกรุงศรีอยู่ (หรือ null)
+export const colonizer = (st, geo) => { const c = st.provinces[geo.index[TOWN.lord]]?.controller; return FOREIGN.includes(c) ? c : null; };
+const heat = (h, n) => { h.free.heat = clamp(h.free.heat + n, 0, 100); }, back = (h, n) => { h.free.support = clamp(h.free.support + n, 0, 100); return n; };
+const under = (need, why) => (h, _, st) => !h.free ? 'ทำได้เมื่อบ้านเมืองตกเป็นของต่างชาติ' : why?.(h, st) || (h.money < need && `ต้องมีเงิน ${need}`);
+Object.assign(ACTIONS, {
+  aid: { name: '🍚 ช่วยชาวบ้าน', hint: `แจกข้าว รักษาคนเจ็บ ทำบุญ: แรงสนับสนุนเพิ่ม (${FREE.aid} บาท)`, can: under(FREE.aid),
+    run: h => [`แจกข้าวและรักษาคนเจ็บในหมู่บ้านรอบกรุง (แรงสนับสนุน +${back(h, int(h, ...FREE.aidGain))})`, { money: -FREE.aid }] },
+  cell: { name: '🕯 ตั้งเครือข่ายลับ', hint: `แรงสนับสนุนเพิ่มเองทุกเดือน และปะทะชนะง่ายขึ้น (${FREE.cell} บาท)`, can: under(FREE.cell, h => h.free.cells >= FREE.cellMax && `มีเครือข่ายครบ ${FREE.cellMax} แห่งแล้ว`),
+    run: h => { h.free.cells++; heat(h, FREE.cellHeat); return ['ตั้งกลุ่มลับในวัดและตลาด คอยส่งข่าวและหาคน', { money: -FREE.cell }]; } },
+  arms: { name: '🗡 ซ่อนอาวุธ', hint: `สะสมอาวุธพอสำหรับ ${FREE.armsMen} คน (${FREE.arms} บาท)`, can: under(FREE.arms),
+    run: h => { h.free.arms += FREE.armsMen; heat(h, FREE.armsHeat); return [`ซื้อปืนและดาบซ่อนไว้ตามยุ้งข้าว (อาวุธพอสำหรับ ${h.free.arms} คน)`, { money: -FREE.arms }]; } },
+  raid: { name: '⚔ ปะทะ', hint: 'ดักตีขบวนเสบียงของผู้ยึดครอง ชนะแล้วราษฎรฮึกเหิม แพ้เสียอาวุธ', can: under(0, h => h.free.arms < FREE.raidMen && `ต้องมีอาวุธพอสำหรับ ${FREE.raidMen} คน`),
+    run: h => { heat(h, FREE.raidHeat); if (rnd(h) < Math.min(.9, FREE.raidOdds + FREE.raidCell * h.free.cells)) return [`ดักตีขบวนเสบียงสำเร็จ (แรงสนับสนุน +${back(h, FREE.raidWin)})`, { fame: 5 }]; h.free.arms -= FREE.raidLose; return ['ถูกซ้อนกล เสียคนและอาวุธ', {}]; } },
+  rival: { name: '✉ ขอชาติคู่แข่ง', hint: `ขออาวุธจากชาติตะวันตกที่เป็นคู่แข่งของผู้ยึดครอง (ต้องมีชื่อเสียง ${FREE.rival})`, can: under(0, (h, st) => h.fame < FREE.rival ? `ต้องมีชื่อเสียง ${FREE.rival}` : !FOREIGN.some(id => id !== h.free.by && st?.countries[id]) && 'ไม่มีชาติคู่แข่งเหลืออยู่'),
+    run: h => rnd(h) < FREE.rivalOdds ? (h.free.arms += FREE.armsMen, [`เรือของชาติคู่แข่งแอบส่งปืนขึ้นฝั่งให้ (อาวุธพอสำหรับ ${h.free.arms} คน)`, {}]) : ['ทูตของเขารับฟังแต่ยังไม่รับปาก', {}] },
+});
+// ทุกต้นเดือน: เข้าหรือออกจากโหมด เครือข่ายเพิ่มแรงสนับสนุน ความสงสัยเย็นลง และอาจถูกกวาดล้าง คืนข้อความข่าว (ถ้ามี)
+export function freeMonth(st, geo, h) {
+  if (h.dead) return; const by = colonizer(st, geo), F = h.free;
+  if (!F) { if (!by || h.town?.live) return; h.free = { by, support: FREE.support0, heat: 0, cells: 0, arms: 0 }; h.rank = 0; h.patron = h.post = null; h.men = 0;
+    return note(h, st.day, `กรุงศรีอยุธยาตกเป็นของ${st.countries[by].name} ยศและตำแหน่งสิ้นไป ตระกูลของคุณกลายเป็นฝ่ายกู้เอกราช`); }
+  if (!by) { delete h.free; return note(h, st.day, 'กรุงศรีอยุธยาพ้นมือต่างชาติแล้ว ขบวนการกู้เอกราชสลายตัว'); }
+  F.by = by; back(h, FREE.cellGain * F.cells); const hot = F.heat; heat(h, -FREE.cool);
+  if (rnd(h) < hot / FREE.crushOdds) { F.cells = Math.max(0, F.cells - 1); F.arms = Math.floor(F.arms / 2); back(h, -FREE.crush); heat(h, -20); return note(h, st.day, `${st.countries[by].name}กวาดล้างหนัก เครือข่ายถูกทลาย อาวุธถูกยึดครึ่งหนึ่ง (แรงสนับสนุน -${FREE.crush})`); }
+}
+// เกณฑ์ลุกฮือตอนนี้: { support, arms, busy } busy = เจ้าอาณานิคมติดสงครามกับฝ่ายอื่นอยู่
+export function riseNeed(st, geo, h) {
+  const by = h.free.by, busy = st.wars.some(w => w.includes(by) && !w.includes(TOWN.lord)), f = busy ? FREE.busy : 1, prov = geo.index[TOWN.lord];
+  return { busy, support: Math.round(FREE.rise * f), arms: Math.ceil(f * Math.max(FREE.armsMin, FREE.ratio * st.armies.reduce((n, a) => n + (a.owner === by && a.prov === prov ? armyMen(a) : 0), 0))) };
+}
+export function uprise(st, geo, h) {
+  const no = reason => ({ ok: false, reason }), F = h.free; if (!F) return no('ยังไม่มีใครยึดบ้านเมือง'); if (h.event) return no('ต้องตัดสินใจเรื่องตรงหน้าก่อน');
+  const N = riseNeed(st, geo, h); if (F.support < N.support) return no(`แรงสนับสนุนต้องถึง ${N.support}`); if (F.arms < N.arms) return no(`ต้องมีอาวุธพอสำหรับ ${N.arms} คน`);
+  const by = F.by, prov = geo.index[TOWN.lord], p = st.provinces[prov], name = st.countries[by].name;
+  // กรุงถูกยึดระหว่างสงคราม = สงบศึกแบบคืนดินแดน (ระบบเดิม) · ถูกผนวกไปแล้ว = คืนเมืองให้กรุงศรี หรือตั้งกรุงศรีขึ้นใหม่ถ้าไม่เหลือแล้ว พร้อมพักรบ
+  if (p.owner === TOWN.lord && atWar(st, by, TOWN.lord)) command(st, geo, { type: 'peace', by, target: TOWN.lord });
+  else { if (st.countries[TOWN.lord]) { p.owner = p.controller = TOWN.lord; delete p.siege; } else { const r = addRealm(st, geo, { id: TOWN.lord, name: 'กรุงศรีอยุธยา', color: '#c9a227', prov, men: F.arms, force: true }); if (!r.ok) return r; st.countries[TOWN.lord].ruler = h.name; }
+    st.truces = [...(st.truces || []), [by, TOWN.lord, st.day + RULES.truceDays]]; }
+  if (st.provinces[prov].controller !== TOWN.lord) return no('การลุกฮือไม่สำเร็จ');
+  delete h.free; h.freed = (h.freed || 0) + 1; return { ok: true, text: note(h, st.day, `ราษฎรลุกฮือทั่วกรุง ${name}ถอนตัวออกไป กรุงศรีอยุธยาเป็นไทอีกครั้ง (${apply(h, { fame: FREE.fame })})`) };
+}

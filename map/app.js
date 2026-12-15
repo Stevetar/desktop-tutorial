@@ -1,7 +1,7 @@
 import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER as P0, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, marchPos, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
 import { eraWorld, ERAS, LAYOUT } from './era.js';
 import { chronicle } from './history.js';
-import { newHero, act as heroAct, monthEnd, choose, ACTIONS, EVENTS as HEV, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth } from './hero.js';
+import { newHero, act as heroAct, monthEnd, choose, ACTIONS, EVENTS as HEV, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise } from './hero.js';
 const CARE_BTN = { census: `📜 สักเลก ${CARE.census.cost}฿`, patrol: '🗡 ปราบโจร', temple: `🛕 บูรณะวัด ${CARE.temple.cost}฿`, grain: `🌾 ซื้อข้าว ${CARE.grain.cost}฿` };
 import { command, campOf, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, migrate, TERRAIN } from './sim.js';
 import { h2, fbm, inBox, DES, STP, elevAt, isPlain, wetAt, terrainAt } from './terrain.js';
@@ -312,7 +312,7 @@ function heroDay() {
   const h = sim.hero; if (!h) return false;
   if (h.town?.due <= sim.day) heroSettle();
   if (sim.day % SR.monthDays) return false;
-  const gen = h.gen, name = h.name; monthEnd(h, sim.day); fateMonth(sim, h); const news = [serviceMonth(sim, geo, h), townMonth(sim, geo, h)].filter(Boolean); if (news.length) toast(news); PLAYER = sim.player || P0;
+  const gen = h.gen, name = h.name; monthEnd(h, sim.day); fateMonth(sim, h); const news = [freeMonth(sim, geo, h), serviceMonth(sim, geo, h), townMonth(sim, geo, h)].filter(Boolean); if (news.length) toast(news); PLAYER = sim.player || P0;
   // the character died this month: the heir takes over (or the line ends); stop the clock so the player reads it
   if (h.gen !== gen || h.dead && h.name === name && sim.day % 360 === 0 && /สิ้นใจ/.test(h.log.at(-1)?.text || '')) { toast(['⚰ ' + (h.log.findLast(l => /สิ้นใจ/.test(l.text))?.text || '')]); setRunning(false); return true; }
   if (h.event) { setRunning(false); return true; }
@@ -358,7 +358,7 @@ function renderHero() {
   const next = btn('⏭ จบเดือน', e => { e.stopPropagation(); heroSkip(); }, 'gold');
   const stats = el('div', null, 'row'); stats.append(el('b', `💰 ${h.money}`), el('b', `⭐ ${h.fame}`), el('b', `👪 ${h.folk || 0}`), el('b', `🌾 ${h.rice || 0}`), el('small', `${heroMin ? '▸' : '▾'} ทำได้อีก ${h.acts}/${ACTS}`), el('span', null, 'sp'), next);
   stats.title = `เงิน (บาท) · ชื่อเสียง · ครัวเรือนที่พร้อมตามไป · ข้าว (เดือน) · ค่ากินอยู่เดือนละ ${LIVING}`; stats.onclick = () => { heroMin = !heroMin; renderHero(); };
-  const SVC = ['patron', 'promote', 'duty', 'muster', 'post', 'tend'], acts = row(...Object.entries(ACTIONS).filter(([id]) => id !== 'befriend' && id !== 'envoy' && id !== 'marry' && id !== 'pupil' && !SVC.includes(id)).map(([id, a]) => { const b = btn(a.name, doAct(id), null, h.acts < 1 ? 'เดือนนี้ทำครบแล้ว' : a.can?.(h, null, sim) || ''); b.title ||= a.hint; return b; }));
+  const SVC = ['patron', 'promote', 'duty', 'muster', 'post', 'tend'], RES = ['aid', 'cell', 'arms', 'raid', 'rival'], acts = row(...Object.entries(ACTIONS).filter(([id]) => id !== 'befriend' && id !== 'envoy' && id !== 'marry' && id !== 'pupil' && !SVC.includes(id) && !RES.includes(id)).map(([id, a]) => { const b = btn(a.name, doAct(id), null, h.acts < 1 ? 'เดือนนี้ทำครบแล้ว' : a.can?.(h, null, sim) || ''); b.title ||= a.hint; return b; }));
   const rels = row(el('small', '🤝 ผูกมิตร:'), ...Object.entries(PEOPLE).map(([id, p]) => { const b = btn(`${p.name} ${h.rel[id] > 0 ? '+' : ''}${h.rel[id]}`, doAct('befriend', id), 'hrel' + (h.fame < p.need ? ' far' : '')); b.title = `${p.role} · ของกำนัล 3 บาท${h.fame < p.need ? `, ต้องมีชื่อเสียง ${p.need}` : ''}`; return b; }));
   // talking to a character: free text in, the host model only reads the request and voices both answers, hero.js talk() decides by the formula
   const left = TALK.perMonth - (h.talks || 0), talks = row(el('small', `💬 คุย (เหลือ ${Math.max(0, left)}):`), ...Object.entries(PEOPLE).filter(([, p]) => h.fame >= p.need).map(([id, p]) => { const no = talkBlock(h, id), b = btn(p.name, () => { if (no) return toast(['✗ ' + no]); heroTalk = heroTalk === id ? null : id; setRunning(false); renderHero(); }, 'hrel' + (no ? ' far' : '') + (heroTalk === id ? ' on' : '')); b.title = p.role; return b; }));
@@ -374,7 +374,14 @@ function renderHero() {
     talkBox.append(el('small', `💬 ${p.name} · ${p.role} · ความเห็นต่อคุณ ${h.rel[heroTalk]}`), ...(h.chat?.[heroTalk] || []).slice(-2).flatMap(([a, b]) => [el('small', 'คุณ: ' + a), el('div', `${p.name}: ${b}`)]), row(ta, go)); }
   // court service: patron, rank, men, campaign, governorship (buttons stay tappable and answer with the reason, since phones show no tooltip)
   let svc = null;
-  if (!T?.live) { const R = RANKS[h.rank || 0], soft = (id, arg, label) => btn(label || ACTIONS[id].name, doAct(id, arg), h.acts < 1 || ACTIONS[id].can?.(h, arg, sim) ? 'far' : null);
+  // resistance: shown instead of court service while a western power holds Ayutthaya
+  let res = '';
+  if (h.free) { const F = h.free, N = riseNeed(sim, geo, h), ok = F.support >= N.support && F.arms >= N.arms;
+    res = el('div', null, 'talk'); res.style.cssText = 'display:grid;gap:4px';
+    res.append(el('small', `🔥 ฝ่ายกู้เอกราช · ผู้ยึดครอง: ${cname(F.by).replace(/\s*\(.*\)/, '')} · แรงสนับสนุน ${F.support}/${N.support} · อาวุธ ${fmt(F.arms)}/${fmt(N.arms)} · เครือข่าย ${F.cells}/${FREE.cellMax} · ความสงสัย ${F.heat}${N.busy ? ' · ผู้ยึดครองติดศึกที่อื่น เกณฑ์ลดลง' : ''}`),
+      row(...RES.map(id => { const b = btn(ACTIONS[id].name, doAct(id), h.acts < 1 || ACTIONS[id].can?.(h, null, sim) ? 'far' : null); b.title = ACTIONS[id].hint; return b; }),
+        btn('🚩 ลุกฮือกู้กรุง', () => { const r = uprise(sim, geo, h); if (r.ok) { polSig = ''; toast(['🎉 ' + r.text]); } heroSay(r); }, ok ? 'gold' : 'far'))); }
+  if (!T?.live && !h.free) { const R = RANKS[h.rank || 0], soft = (id, arg, label) => btn(label || ACTIONS[id].name, doAct(id, arg), h.acts < 1 || ACTIONS[id].can?.(h, arg, sim) ? 'far' : null);
     const arm = (label, fn) => btn(heroArm ? 'แตะอีกครั้งเพื่อยืนยัน' : label, () => { if (!heroArm) { heroArm = setTimeout(() => { heroArm = 0; renderHero(); }, 3000); return renderHero(); } clearTimeout(heroArm); heroArm = 0; fn(); });
     svc = el('details'); svc.open = !heroMin && (heroSvc ?? (!!h.rank || !!h.patron)); svc.ontoggle = () => { if (!heroMin) heroSvc = svc.open; };
     svc.append(el('summary', `🎖 ราชการ · ยศ${R.name} (ศักดินา ${fmt(R.sakdina)}) · ไพร่ ${fmt(h.men || 0)}/${fmt(R.men)}${h.patron ? ` · มูลนาย ${PEOPLE[h.patron].name}` : ''}${h.post ? ` · เจ้าเมือง${h.post.name} (ภักดี ${h.post.loyal})` : ''}${h.camp ? ' · ⚔ ออกศึกอยู่' : ''}`),
@@ -403,7 +410,7 @@ function renderHero() {
   // the family chronicle: one entry per time skip, newest first
   const saga = el('details'); if (h.saga?.length) saga.append(el('summary', `📜 พงศาวดารตระกูล (${h.saga.length})`), ...h.saga.slice().reverse().flatMap(g => g.map((t, i) => el(i ? 'small' : 'b', t))));
   if (h.dead) return box.replaceChildren(stats, el('b', '☠ ตระกูลสิ้นสุดแล้ว'), el('small', h.log.at(-1)?.text || ''), el('small', 'เปิดเมนู ☰ แล้วเริ่มโลกใหม่เพื่อเล่นอีกครั้ง'));
-  box.replaceChildren(stats, ...(heroMin ? [] : [acts, kin, rels, talks, talkBox]), svc || '', town, ...(heroMin ? [] : h.log.slice(-2).reverse().map(l => el('small', `${dTH(l.day)}: ${l.text}`))), !heroMin ? lore : '', !heroMin && h.saga?.length ? saga : '');
+  box.replaceChildren(stats, ...(heroMin ? [] : [acts, kin, rels, talks, talkBox]), svc || '', res, town, ...(heroMin ? [] : h.log.slice(-2).reverse().map(l => el('small', `${dTH(l.day)}: ${l.text}`))), !heroMin ? lore : '', !heroMin && h.saga?.length ? saga : '');
   // a time skip's progress and its summary come before anything else, also before the event that stopped it
   if (heroJump?.busy) ev.replaceChildren(el('b', '⏩ กำลังข้ามเวลา'), el('p', heroJump.busy));
   else if (heroJump?.done) ev.replaceChildren(...heroJump.done.map((t, i) => el(i ? 'p' : 'b', t)), btn('รับทราบ', () => { heroJump = null; renderHero(); }, 'gold'));
@@ -430,7 +437,7 @@ async function heroJumpRun(policy, years) {
     heroJump = { busy: `ปีที่ ${y + 1} จาก ${years} · ${dTH(sim.day)}` }; renderHero(); await new Promise(r => setTimeout(r, 30));
     for (let m = 0; m < 12 && !why; m++) {
       do { step(sim, geo); for (const e of chronicle(sim, geo)) if (e.id && e.text) world.push(e.text); campDay(); } while (sim.day % SR.monthDays);
-      skipMonth(h, policy, sim.day); fateMonth(sim, h); serviceMonth(sim, geo, h); townMonth(sim, geo, h); PLAYER = sim.player || P0;
+      skipMonth(h, policy, sim.day); fateMonth(sim, h); freeMonth(sim, geo, h); serviceMonth(sim, geo, h); townMonth(sim, geo, h); PLAYER = sim.player || P0;
       why = h.dead ? 'ตระกูลสิ้นสุด' : h.event ? 'มีเรื่องให้ตัดสินใจ' : skipBlock(sim, h) || '';
     }
   }

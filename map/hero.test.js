@@ -207,6 +207,36 @@ import { campaign, secede, serviceMonth, RANKS, SERVE, title } from './hero.js';
 }
 console.log('service ok');
 
+// ---------- ฝ่ายกู้เอกราช ----------
+import { FREE, colonizer, freeMonth, riseNeed, uprise } from './hero.js';
+import { removeRealm } from './sim.js';
+{ // กรุงถูกฝรั่งเศสยึดระหว่างสงคราม: เสียยศ เข้าโหมด · งานใต้ดินเพิ่มแรงสนับสนุนและความสงสัย · ลุกฮือได้เมื่อแรงสนับสนุนและอาวุธถึงเกณฑ์ (สงบศึกคืนดินแดนของระบบเดิม)
+  const st = mk(), cap = geo.index.ayutthaya, h = st.hero = Object.assign(newHero('กล้า', cap, 6), { rank: 4, patron: 'lek', men: 200, fame: 300, money: 5000 }), go = (id, arg) => { h.acts = 1; return act(h, id, arg, st.day, st); };
+  assert.equal(colonizer(st, geo), null); assert.equal(freeMonth(st, geo, h), undefined); assert(!h.free && h.rank === 4); assert.match(go('aid').reason, /ต่างชาติ/); assert.match(uprise(st, geo, h).reason, /ยังไม่มีใคร/);
+  st.wars.push(['france', 'ayutthaya']); st.provinces[cap].controller = 'france'; st.armies.push({ id: st.nextId++, owner: 'france', prov: cap, units: { levy: 1000 }, morale: 1, path: null, km: 0 });
+  assert.match(freeMonth(st, geo, h), /ฝ่ายกู้เอกราช/); assert(h.free.by === 'france' && h.rank === 0 && !h.patron && h.men === 0 && h.free.support === FREE.support0);
+  assert.match(go('raid').reason, /อาวุธ/); assert(go('aid').ok && h.free.support > FREE.support0 && h.free.heat === 0); assert(go('cell').ok && go('arms').ok && h.free.cells === 1 && h.free.arms === FREE.armsMen && h.free.heat === FREE.cellHeat + FREE.armsHeat);
+  const N = riseNeed(st, geo, h); assert.deepEqual(N, { busy: false, support: FREE.rise, arms: 500 }); assert.match(uprise(st, geo, h).reason, /แรงสนับสนุน/);
+  // ฝรั่งเศสติดศึกที่อื่น: เกณฑ์ลดครึ่ง
+  st.wars.push(['france', 'britain']); assert.deepEqual(riseNeed(st, geo, h), { busy: true, support: 30, arms: 250 }); st.wars.pop();
+  // ความสงสัยสูง = ถูกกวาดล้าง: 24 เดือนที่ความสงสัยเต็ม ต้องโดนอย่างน้อยครั้งหนึ่ง และแรงสนับสนุนไม่หลุดช่วง
+  { const x = structuredClone(h); let hit = 0; for (let m = 0; m < 24; m++) { x.free.heat = 100; x.free.arms = 400; const a = x.free.arms; freeMonth(st, geo, x); if (x.free.arms < a) hit++; assert(x.free.support >= 0 && x.free.support <= 100); } assert(hit > 2 && hit < 20, `ถูกกวาดล้าง ${hit}/24`); }
+  while (h.free.support < FREE.rise) assert(go('aid').ok); assert.match(uprise(st, geo, h).reason, /อาวุธ/); while (h.free.arms < N.arms) assert(go('arms').ok);
+  let wins = 0; for (let i = 0; i < 20; i++) { const s0 = h.free.support; assert(go('raid').ok); if (h.free.support > s0) wins++; h.free.arms = Math.max(h.free.arms, N.arms); } assert(wins > 3 && wins < 18, `ปะทะชนะ ${wins}/20`);
+  const f0 = h.fame, r = uprise(st, geo, h); assert(r.ok, r.reason); assert(!h.free && h.freed === 1 && h.fame === f0 + FREE.fame && st.provinces[cap].controller === 'ayutthaya' && !atWar(st, 'france', 'ayutthaya')); assert.deepEqual(invariants(st, geo), []);
+  for (let d = 0; d < 60; d++) { step(st, geo); chronicle(st, geo); } assert.deepEqual(invariants(st, geo), []); assert.equal(freeMonth(st, geo, h), undefined);
+  console.log(`  กู้กรุงจากฝรั่งเศส: ปะทะชนะ ${wins}/20 · ${r.text.slice(0, 80)}`);
+}
+{ // ถูกผนวกไปแล้ว: คืนเมืองให้กรุงศรีที่ยังเหลือ · กรุงศรีไม่เหลือแล้ว = ตั้งขึ้นใหม่ · มีเมืองของตัวเองอยู่ไม่เข้าโหมด · กรุงศรีตีคืนเอง = ออกจากโหมด
+  for (const gone of [false, true]) { const st = mk(), cap = geo.index.ayutthaya, h = Object.assign(newHero('กล้า', cap, 7), { fame: 100 });
+    if (gone) { for (const p of st.provinces) if (p.owner === 'ayutthaya') p.owner = p.controller = 'dutch'; removeRealm(st, 'ayutthaya'); } else st.provinces[cap].owner = st.provinces[cap].controller = 'dutch';
+    h.town = { live: true }; assert.equal(freeMonth(st, geo, h), undefined); h.town = null; assert(freeMonth(st, geo, h) && h.free.by === 'dutch'); h.acts = 1; assert(act(h, 'rival', null, st.day, st).ok);
+    h.free.support = 100; h.free.arms = 1e5; const r = uprise(st, geo, h); assert(r.ok, r.reason); assert(st.provinces[cap].owner === 'ayutthaya' && st.countries.ayutthaya && !h.free); assert.deepEqual(invariants(st, geo), []);
+    for (let d = 0; d < 60; d++) { step(st, geo); chronicle(st, geo); } assert.deepEqual(invariants(st, geo), []); }
+  const st = mk(), cap = geo.index.ayutthaya, h = newHero('กล้า', cap, 8); st.provinces[cap].controller = 'britain'; freeMonth(st, geo, h); assert(h.free); st.provinces[cap].controller = 'ayutthaya'; assert.match(freeMonth(st, geo, h), /พ้นมือ/); assert(!h.free);
+}
+console.log('resistance ok');
+
 // ---------- ย้ายค่าย (sim.js camp / moveCamp) ----------
 import { campOf, campsDue, moveCamp } from './sim.js';
 {
