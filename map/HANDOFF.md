@@ -180,3 +180,10 @@ Branch: `ccr-d6153f1d-if0nqc` · ทดสอบ: `cd map && npm test` (ต้�
 - No random plague roll. Each settlement rolls `riskOf()` monthly: RULES.sickBase × size × market × coast × monsoon × siege(3) × broke(2) × big army(2) × closed gates(.5) × hospital.
 - `hospital` (โอสถศาลา) cuts risk and deaths by 30%. `quarantine {prov, open?}` closes a town: no spread in or out, tax ×0.7. Tech 5 halves spread from that realm; tech 7 (vaccine) halves deaths.
 - Intentional disease is player-only: `lore` (150, 180 days) → `strain {prov}` from our own town that is sick or recently recovered (30, 20% leak) → `plague {prov}` on a bordering or besieged enemy (50, works 70%, caught 40%).
+
+## แผ่นดินกรุงศรี 2200 (รีเมค, ต้นแบบชิ้นแรก) — branch `kingdom-2200-proto` (ยังไม่ push)
+- แนว CK3: ผู้เล่นเป็นคนคนเดียว (สามัญชนจากอนาคต) ไม่ใช่อาณาจักร เอกสารออกแบบ: https://claude.ai/artifact/CNeWTsooVU1WiNM3GUrep9
+- `hero.js` (pure, มี RNG ของตัวเอง): `sim.hero {name, prov, money, fame, rel, acts, event, done, log}` · `act()` เดือนละ `ACTS` อย่าง · `monthEnd()` หักค่ากินอยู่ + สุ่มเหตุการณ์ 40% · `choose()` · ข้อมูลอยู่ใน `PEOPLE` / `ACTIONS` / `EVENTS`
+- โหมดนี้ `sim.player = null` โลกเดินเองทั้งหมด ตัวละครไม่แตะ state ของ sim (`hero.test.js` ยืนยันว่าโลกเหมือนกันทุกบิต) จุดที่ app.js เช็ก `!sim.player` ถูกแก้เป็น `!sim.player && !sim.hero`
+- UI: ปุ่ม `#nrHero` ในหน้าสร้างตัวละคร → แผง `#hero` (แทนแชท) + ป๊อปอัป `#heroEv` · เหตุการณ์หยุดเวลา · `⏭ จบเดือน` = `heroSkip()` เดิน 30 วันทันที
+- ยังไม่ทำ: ยศ/ไพร่พล (ต่อเข้าระบบรบ), แชทกับตัวละคร, ข้ามยุค, ทายาท, ประวัติศาสตร์บิดเบี้ยว, เดินทางออกจากอยุธยา

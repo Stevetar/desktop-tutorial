@@ -109,6 +109,11 @@
   #newRealm textarea { background: #0c0e12; color: var(--fg); border: 1px solid #2c313a; border-radius: 10px; font: 16px Sarabun, sans-serif; padding: 8px 10px; }
   #newRealm select { background: #0c0e12; color: var(--fg); border: 1px solid #2c313a; border-radius: 8px; font: 15px Sarabun, sans-serif; padding: 6px; min-height: 40px; }
   #newRealm input[type=color] { width: 48px; height: 34px; border: 0; background: none; } #newRealm .gold { flex: 1; min-height: 44px; }
+  #hero { position: fixed; left: var(--gut); right: var(--gut); bottom: calc(var(--gut) + var(--sb)); z-index: 5; padding: 8px; display: grid; gap: 6px; max-width: 480px; }
+  #hero .wrap { flex-wrap: wrap; } #hero button { min-height: 40px; } #hero b { font-size: 16px; } #hero small { color: var(--dim); }
+  #hero .hrel { min-height: 32px; font-size: 13px; } #hero .hrel.far { opacity: .5; } #nrHero { flex: 1; min-height: 44px; }
+  #heroEv { top: 50%; transform: translate(-50%, -50%); background: #11141a; display: grid; gap: 8px; z-index: 9; } #heroEv[hidden] { display: none; }
+  #heroEv b { font: 700 17px Trirong, serif; color: var(--gold); } #heroEv p { margin: 0; } #heroEv button { min-height: 44px; text-align: left; }
   #powerSheet { bottom: calc(var(--gut) + var(--sb) + var(--kb)); display: flex; flex-direction: column; gap: 6px; max-height: 72vh; }
   #powerSheet .pnote { color: var(--dim); font-size: 11px; }
   #powerList { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; overscroll-behavior: contain; }
@@ -218,7 +223,11 @@
   <textarea id="nrStory" rows="7" maxlength="6000" placeholder="เช่น ข้าคือพระยาเดชะ เจ้าเมืองตากผู้ไม่ยอมขึ้นกับใคร มีทหารปืนคาบศิลา 3,000 นายที่ฝึกแบบฝรั่ง เรือสำเภา 20 ลำ เมืองมีป้อมแข็งแรง... หรือ: ข้าคือสมเด็จพระนารายณ์"></textarea>
   <div class="row"><button class="gold" id="nrGo">✨ สร้างตัวละครจากเรื่องนี้</button></div>
   <small id="nrInfo"></small>
+  <div class="row"><button id="nrHero">🧑 เล่นเป็นสามัญชนจากอนาคต (ต้นแบบแผ่นดินกรุงศรี 2200)</button></div>
+  <small>โหมดต้นแบบ: ไม่มีอาณาจักร เริ่มที่กรุงศรีอยุธยา พ.ศ. 2200 · พิมพ์ชื่อตัวละครในช่องด้านบนได้ (บรรทัดแรก)</small>
 </div>
+<section id="hero" class="panel" aria-label="ตัวละคร" hidden></section>
+<div id="heroEv" class="sheet panel" role="dialog" aria-label="เหตุการณ์" hidden></div>
 <script type="module" src="app.js"></script>
 </body>
 </html>
