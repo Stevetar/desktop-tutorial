@@ -2,7 +2,7 @@ import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER
 import { eraWorld, ERAS, LAYOUT } from './era.js';
 import { chronicle } from './history.js';
 import { newHero, act as heroAct, monthEnd, choose, ACTIONS, EVENTS as HEV, PEOPLE, ACTS, LIVING, TOWN, FOREIGN, TAX, LEVY, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth } from './hero.js';
-import { landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, migrate } from './sim.js';
+import { command, campOf, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, migrate } from './sim.js';
 let PLAYER = P0; // the sim mode plays whichever realm the save chose
 
 // ---------- utils ----------
@@ -160,6 +160,7 @@ function buildSimPolitical() {
 const simName = i => geo.seats[i]?.name || sim.settlements.find(t => t.prov === i)?.name || 'จังหวัด ' + i, cname = id => sim.countries[id]?.name || sim.gone?.[id] || id || 'ดินแดนว่าง';
 const atProv = i => { const t = sim.settlements.find(x => x.prov === i); return t ? 's' + t.id : undefined; };
 const LOGTXT = {
+  camp: e => [`${cname(e.by)} ย้ายค่ายมาตั้งที่ใหม่`, 'build', atProv(e.prov)],
   war: e => [`${cname(e.by)} ประกาศสงครามกับ ${cname(e.target)}`, 'war'], peace: e => [`${cname(e.by)} สงบศึกกับ ${cname(e.target)}${e.annex ? ' และผนวกดินแดนที่ยึดไว้' : ''}`, 'diplo'],
   occupied: e => [`${cname(e.by)} ${simName(e.prov) === cname(e.from) ? 'ยึดเมืองหลวงของ' : 'ยึด' + simName(e.prov) + 'จาก'}${cname(e.from)}`, 'war', atProv(e.prov)], shattered: e => [`ทัพของ${cname(e.by)}แตกถอยที่${simName(e.prov)}`, 'war', atProv(e.prov)],
   destroyed: e => [`ทัพของ${cname(e.by)}ถูกทำลายที่${simName(e.prov)}${e.general ? ` ${e.general}เสียชีวิตในที่รบ` : ''}`, 'death', atProv(e.prov)], founded: e => [`${cname(e.by)} ตั้งหมู่บ้านใหม่`, 'build', 's' + e.settlement],
@@ -191,6 +192,7 @@ function simView() {
   const foes = co ? sim.wars.filter(w => w.includes(sim.player)).map(w => cname(w[0] === sim.player ? w[1] : w[0])) : [];
   const LBL = { recruit: q => `เกณฑ์ ${unitOf(sim, q.unit)?.name || q.unit} ${q.men} นาย`, found: q => 'ตั้ง' + q.name, build: q => 'สร้าง' + (SB[q.building]?.name || q.building), ships: q => `ต่อเรือ ${q.n} ลำ`, project: q => 'โครงการ' + q.name, lore: () => 'ศึกษาตำราโรค' };
   const tasks = sim.queue.filter(q => q.by === sim.player && q.start != null).map((q, k) => ({ id: 'q' + k, label: (LBL[q.kind]?.(q) || q.kind), kind: 'build', start: q.start, days: q.due - q.start, at: q.settlement ? 's' + q.settlement : q.prov != null ? atProv(q.prov) : undefined }));
+  if (co?.move) tasks.push({ id: 'camp', label: '⛺ ย้ายค่าย', kind: 'build', start: sim.day, days: co.move.due - sim.day });
   const events = sim.log.filter(mine).map(e => { const f = LOGTXT[e.t]?.(e); return f && { ep: dTH(e.day), text: f[0], kind: f[1], ...(f[2] ? { at: f[2] } : {}) }; }).filter(Boolean);
   return { meta: { episode: 0, pending: '', treaties: [] }, res: co ? { treasury: Math.floor(co.treasury), manpower: co.manpower, ships: co.ships, techLand: co.tech.land, ...(foes.length ? { wars: foes.join(', ') } : {}) } : {},
     sites, fleets: simFleets(), factions, events, explored: sim.player || sim.hero ? explore() : [[100, 15, 400]], clock: { day: sim.day }, tasks, mods: [], arrows: [], armies: [] };
@@ -324,6 +326,19 @@ function startHero() {
   toast([`${sim.hero.name}: คนจากอนาคต ตื่นขึ้นมาที่กรุงศรีอยุธยา ${dTH(sim.day)}`, `ทุกเดือนเลือกทำได้ ${ACTS} อย่างจากแผงด้านล่าง แล้วกด ▶ หรือ ⏭ ให้เวลาเดิน`]);
 }
 $('nrHero').onclick = startHero;
+// nomad camps that arrive today: the map is rebuilt around the camp's new site (sim.js moveCamp)
+function campDay() {
+  for (const id of campsDue(sim)) { geo = moveCamp(sim, geo, x => makeGeo(x, sim.era), worldOf(sim.era).factions, id); polProv = seenR = null; polSig = '';
+    if (sim.hero?.town?.live && id === TOWN.id) sim.hero.prov = sim.countries[id].capital;
+    if (id === sim.player) { const c = geo.seats[sim.countries[id].capital]; toast(['⛺ ค่ายมาถึงที่ตั้งใหม่แล้ว']); focus(c.lon, c.lat, 300); } }
+}
+let campPick = false;
+$('bCamp').onclick = () => { campPick = true; setRunning(false); toast(['⛺ แตะแผนที่ตรงที่จะย้ายค่ายไป (แตะปุ่มเมนูอีกครั้งเพื่อยกเลิก)']); };
+function campTap(x, y) {
+  campPick = false; const lon = cam.lon + (x - W / 2) / cam.s, lat = cam.lat - (y - H / 2) / cam.s;
+  if (fogged(lon, lat)) return toast(['✗ ตรงนั้นยังอยู่ในหมอก']);
+  const r = command(sim, geo, { type: 'camp', by: sim.player, lon, lat }); toast([r.ok ? `⛺ รื้อค่ายออกเดินทาง ถึงใน ${r.days} วัน` : '✗ ' + r.reason, ...(r.note ? [r.note] : [])]); if (r.ok) { saveSim(); commitSim(false); }
+}
 // after every sim day: a town under construction is finished on its day; a new month restores the actions, runs the town's month and may raise an event, which stops the clock (true = stop stepping)
 function heroDay() {
   const h = sim.hero; if (!h) return false;
@@ -403,7 +418,7 @@ function renderHero() {
 }
 function heroSkip() { // run the world to the first day of next month (or to the event that interrupts it)
   if (sim.hero.event) return; setRunning(false); let stop = false;
-  do { step(sim, geo); chronicle(sim, geo); stop = heroDay(); } while (sim.day % SR.monthDays && !stop); // ponytail: 30 sim days in one frame (~50 ms); spread over frames if the world gets heavier
+  do { step(sim, geo); chronicle(sim, geo); campDay(); stop = heroDay(); } while (sim.day % SR.monthDays && !stop); // ponytail: 30 sim days in one frame (~50 ms); spread over frames if the world gets heavier
   simDay = sim.day; saveSim(); commitSim(true);
 }
 function drawHero() { // the player's own marker at the town they live in
@@ -419,6 +434,7 @@ function simBrief() {
 ${eraOf().hist} เว้นแต่การกระทำของผู้เล่นเปลี่ยนเงื่อนไข อย่าเฉลยล่วงหน้า แต่เล่าข่าวลือ/ลางร้ายได้
 การทูต: ฝ่ายอื่นอาจปฏิเสธ (ระบบบอกเหตุผล) ถ้าประกาศสงครามแล้วระบบตอบ ⚖ เทียบกำลัง ให้บอกผู้เล่นตรงๆ ว่าเสียเปรียบแค่ไหน แล้วถามว่าจะยืนยันไหม ห้ามใส่ confirm เองถ้าผู้เล่นยังไม่ยืนยัน
 ถ้าผู้เล่นขอสิ่งที่ยุคนี้ทำไม่ได้ (เช่นรถถัง) ให้เสนอเป็นโครงการ project ที่ไต่เทคทีละขั้น อย่าเล่าว่าได้มาทันที
+สหายที่มีชื่อในเรื่องตัวละคร (AI คู่ใจ ที่ปรึกษา คนสนิท) เป็นตัวละคร ไม่ใช่ระบบ: ให้แต่ละตนมีนิสัย น้ำเสียง และความเห็นของตัวเอง พูดแทรกเป็นบทพูดสั้น ๆ (ชื่อ: "…") เถียงกันเอง เตือน หรือไม่เห็นด้วยกับผู้เล่นได้ และจำเรื่องที่เคยคุยไว้ในบล็อก memory แต่ผลในเกมยังเกิดได้ทางคำสั่ง orders เท่านั้น
 เรื่องในเนื้อเรื่องที่แผนที่ไม่มีตัวเลข (ของที่ติดตัวมา หุ่น แบต งานในค่าย ความรู้สึกชาวบ้าน) คุณเป็นผู้ตัดสินผลเอง ให้สมเหตุสมผลกับเวลาที่ผ่านไปตามวันที่ในเกม เล่าผลให้จบ (เช่น "ประกอบเสร็จแล้ว" หรือ "เหลืออีกราวสองเดือน") แล้วจดลง memory ห้ามตอบวนว่ารอรายงานหรือระบบไม่ส่งตัวเลข และห้ามใส่ choices ที่ขอรายงานเรื่องที่ตอบไปแล้ว · งานใหญ่ที่ควรมีวันเสร็จจริง ใช้ project ได้
 ตอบภาษาไทย 60-150 คำ แบบรายงานของขุนนาง: รับคำสั่งอะไร ใช้เวลา/เงินเท่าไร ความเสี่ยง แล้วต่อท้ายด้วย
 1. \`\`\`orders [ ... ] \`\`\` (ไม่มีคำสั่งใส่ [])
@@ -685,7 +701,7 @@ function tickSim(dt) {
   if (SIM) {
     if (!sim.player && !sim.hero || sim.hero?.event) return setRunning(false);
     simDay += dt * speed / DAY_SEC; anT += dt * 1000 * speed;
-    let moved = false, big = null; for (let k = 0; k < 10 && sim.day < Math.floor(simDay); k++) { step(sim, geo); big = chronicle(sim, geo).find(e => e.id) || big; moved = true; if (heroDay()) break; }
+    let moved = false, big = null; for (let k = 0; k < 10 && sim.day < Math.floor(simDay); k++) { step(sim, geo); big = chronicle(sim, geo).find(e => e.id) || big; moved = true; campDay(); if (heroDay()) break; }
     if (sim.hero) big = sim.hero.event;
     if (big || sim.log.at(-1)?.day === sim.day && sim.log.at(-1).t === 'offer' && sim.log.at(-1).target === sim.player) setRunning(false); // history and peace offers stop the clock so the player can answer
     simDay = Math.min(simDay, sim.day + 1);
@@ -753,7 +769,7 @@ function renderPower() {
 }
 const openPower = () => { $('powerSheet').hidden = !$('powerSheet').hidden; $('logSheet').hidden = $('patch').hidden = true; renderPower(); };
 $('bPower').onclick = openPower; $('pwChip').onclick = openPower; $('bPowerClose').onclick = () => { $('powerSheet').hidden = true; };
-$('bMenu').onclick = e => { e.stopPropagation(); $('menu').hidden = !$('menu').hidden; };
+$('bMenu').onclick = e => { e.stopPropagation(); $('menu').hidden = !$('menu').hidden; campPick = false; $('bCamp').hidden = !(SIM && sim.player && campOf(sim, geo, sim.player)); };
 $('menu').addEventListener('click', () => { $('menu').hidden = true; });
 cv.addEventListener('pointerdown', () => { $('menu').hidden = true; });
 $('bLog').onclick = () => { $('logSheet').hidden = !$('logSheet').hidden; $('patch').hidden = true; };
@@ -849,6 +865,7 @@ function armyInfo(a) {
 function tap(x, y) {
   if (SIM && !sim.player && !sim.hero) return setupTap(x, y);
   if (SIM && heroPick) return heroTap(x, y);
+  if (SIM && campPick) return campTap(x, y);
   for (const [kind, list, b] of [...counterHits].reverse()) if (x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]) {
     if (kind === 'army') return armyInfo(list[0]);
     const info = $('info'), MODE = { patrol: 'ลาดตระเวน', transit: 'เดินเรือประจำ', idle: 'จอด', battle: '⚔ กำลังรบ', goto: 'กำลังเดินทาง' };

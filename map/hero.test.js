@@ -103,3 +103,20 @@ import { campaign, secede, serviceMonth, RANKS, SERVE, title } from './hero.js';
   console.log(`  แยกตัวที่${h.town.name}: ${h.log.filter(l => /กบฏ|ยึด|สามัญชน|แยก/.test(l.text)).map(l => `วัน ${l.day} ${l.text}`).join(' / ').slice(0, 300)}`);
 }
 console.log('service ok');
+
+// ---------- ย้ายค่าย (sim.js camp / moveCamp) ----------
+import { campOf, campsDue, moveCamp } from './sim.js';
+{
+  const [st, g, h] = found('free', 101.6, 15.6), cmd = c => command(st, g, { type: 'camp', by: 'hero', ...c }); h.rel.voc = 50;
+  assert.match(command(st, g, { type: 'camp', by: 'ayutthaya', lon: 101, lat: 16 }).reason, /ถาวร/); assert.match(cmd({ lon: 101, lat: 16 }).reason, /ถาวร/, 'ยังไม่มี extraSites');
+  st.extraSites = [townSite(h)]; assert(campOf(st, g, 'hero'));
+  assert.match(cmd({ lon: 100.5, lat: 8 }).reason, /บนบก/); assert.match(cmd({ lon: 100.6, lat: 14.4 }).reason, /ใกล้เมืองอื่น/); assert.match(cmd({ lon: 114, lat: 1 }).reason, /ไม่มีทาง/);
+  const town = st.settlements.find(t => t.prov === h.prov && t.seat), men = st.armies.filter(a => a.owner === 'hero').length, r = cmd({ lon: 99.6, lat: 16.9 }); assert(r.ok && r.days > 20 && r.note, JSON.stringify(r)); assert.match(cmd({ lon: 99, lat: 17 }).reason, /กำลังย้าย/);
+  let ng = g; while (!campsDue(st).length) { step(st, ng); chronicle(st, ng); } assert.equal(st.day, st.countries.hero.move.due);
+  ng = moveCamp(st, g, x => buildGeo([...w.sites, ...x], R), w.factions, 'hero'); const cap = st.countries.hero.capital;
+  assert.deepEqual(invariants(st, ng), []); assert(!st.countries.hero.move && ng.provAt(99.6, 16.9) === cap && st.provinces[cap].owner === 'hero' && town.prov === cap && town.lon === 99.6);
+  assert.equal(st.armies.filter(a => a.owner === 'hero' && a.prov === cap).length, men, 'ทัพไปกับค่าย'); assert(!st.provinces.some((p, i) => i !== cap && p.owner === 'hero'), 'ที่เก่าไม่ใช่ของเราแล้ว');
+  for (let d = 0; d < 360; d++) { step(st, ng); chronicle(st, ng); } assert.deepEqual(invariants(st, ng), []);
+  town.pop = 6000; assert.match(command(st, ng, { type: 'camp', by: 'hero', lon: 101, lat: 16 }).reason, /ใหญ่เกิน/);
+  console.log(`camp ok: ย้าย ${r.days} วัน · ${r.note}`);
+}

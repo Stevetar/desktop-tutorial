@@ -118,7 +118,7 @@ const seaFed = (st, geo, a) => { const co = st.countries[a.owner]; return geo.se
 export const RULES = { truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays: 5, taxPerPop: .0003, court: .03, manpowerPerPop: .0005, manpowerCapPerPop: .05, popGrowth: .001, upkeepPer1000: .3, recruitDays: 30,
   // projects: cost = projectCost × (tech−1), days = projectDays × (tech−1); a project may reach at most one tech level above the realm's
   projectCost: 100, projectDays: 60, aiSpeed: .5, aiTax: 1.5, aiGold: 3, logMax: 500,
-  rural: 2000, settlers: 200, foundCost: 20, foundDays: 60, spacingKm: 15, villageCap: 3000, maxLevel: 3, townGrowth: .02, settleChance: .06,
+  campPop: 5000, campSpeed: 10, campInsult: 20, rural: 2000, settlers: 200, foundCost: 20, foundDays: 60, spacingKm: 15, villageCap: 3000, maxLevel: 3, townGrowth: .02, settleChance: .06,
   // combat (EU-style): daily casualties = strength × killRate × luck (die 0-9 → ×0.7…1.3) ÷ fort; morale falls with losses, 0 = army breaks and retreats
   killRate: .03, minMen: 50, moraleHit: 3, moraleDaily: .02, moraleRegen: .05, fortDefense: .25, occupyDays: 5, siegeDaysPerFort: 30,
   // sea: a ship carries shipMen; sailing is shipSpeed km/day between ports up to seaKm apart
@@ -399,6 +399,18 @@ export function command(st, geo, c) {
       co.manpower -= RULES.settlers; co.treasury -= RULES.foundCost;
       st.queue.push({ kind: 'found', by: c.by, prov: pv, lon: c.lon, lat: c.lat, name: c.name || 'บ้าน' + NAMES[Math.floor(rnd(st) * NAMES.length)], start: st.day, due: st.day + RULES.foundDays });
       return { ok: true, days: RULES.foundDays, cost: RULES.foundCost };
+    }
+    case 'camp': { // { by, lon, lat } a nomad realm strikes camp: its capital (a site the player founded, st.extraSites) moves there; moveCamp() does the move on the due day
+      const co = st.countries[c.by], site = co && campOf(st, geo, c.by), lon = +c.lon, lat = +c.lat; if (!co) return no('ไม่พบฝ่าย');
+      if (!site) return no('เมืองหลวงนี้เป็นเมืองถาวร ย้ายไม่ได้ (ย้ายได้เฉพาะค่ายที่ผู้เล่นตั้งเอง)'); if (co.move) return no('กำลังย้ายค่ายอยู่แล้ว');
+      const town = st.settlements.find(t => t.prov === co.capital && t.seat), to = Number.isFinite(lon) && Number.isFinite(lat) ? geo.provAt(lon, lat) : -1;
+      if (to < 0) return no('ที่หมายต้องเป็นพิกัดบนบก'); if (town?.pop > RULES.campPop) return no(`คนเกิน ${RULES.campPop} แล้ว ค่ายใหญ่เกินจะย้าย`);
+      if (st.provinces[co.capital].siege) return no('ค่ายถูกล้อมอยู่ ย้ายไม่ได้');
+      if (geo.seats.some((x, i) => i !== co.capital && Math.hypot(x.lon - lon, x.lat - lat) < .25)) return no('ใกล้เมืองอื่นเกินไป');
+      if (to !== co.capital && !route(geo, co.capital, to, co.ships > 0)) return no('ไม่มีทางไปถึง (ข้ามทะเลต้องมีเรือ)');
+      const host = st.provinces[to].owner; if (host && host !== c.by && !st.countries[host]?.access?.includes(c.by)) like(st, c.by, host, -RULES.campInsult);
+      const days = Math.max(5, Math.ceil(dist(geo.seats[co.capital], { lon, lat }) / RULES.campSpeed)); co.move = { lon: +lon.toFixed(3), lat: +lat.toFixed(3), due: st.day + days };
+      return { ok: true, days, ...(host && host !== c.by ? { note: `ที่นั่นเป็นแดนของ${st.countries[host].name} เขาไม่พอใจที่มีคนมาตั้งค่าย` } : {}) };
     }
     case 'ships': { // { by, prov, n } transports, built in a port we control
       const co = st.countries[c.by], n = Math.round(c.n);
@@ -688,6 +700,18 @@ export function removeRealm(st, id) {
 
 // ---------- new save: the player founds a realm of their own on unclaimed land ----------
 // force: carve the province out of whoever holds it (only at world creation, never in play)
+// nomads: the realm whose capital is a player-founded site may move it. campOf = that site (or undefined)
+export const campOf = (st, geo, id) => (st.extraSites || []).find(x => geo.index[x.id] === st.countries[id]?.capital);
+// realms whose camp arrives today
+export const campsDue = st => Object.keys(st.countries).filter(id => st.countries[id].move?.due <= st.day);
+// the camp arrives: its site moves, the map is rebuilt around it (mkGeo(extraSites) → geo) and the world is carried over; returns the new geo
+// ponytail: migrate() is a world-wide reset of marching armies, sieges and outbreaks, once per move; give camps a mobile province if nomads become common
+export function moveCamp(st, og, mkGeo, factions, id) {
+  const co = st.countries[id], site = campOf(st, og, id), m = co.move; delete co.move; if (!site || !m) return og;
+  site.lon = m.lon; site.lat = m.lat; const geo = mkGeo(st.extraSites); migrate(st, og, geo, factions);
+  const town = st.settlements.find(t => t.prov === co.capital && t.seat); if (town) { town.lon = m.lon; town.lat = m.lat; }
+  record(st, [{ t: 'camp', by: id, prov: co.capital }]); return geo;
+}
 export function addRealm(st, geo, { id, name, color = '#8e2b2b', prov, men = 2000, force = false }) {
   if (!/^[a-z][a-z0-9_]{1,23}$/.test(id || '') || st.countries[id]) return { ok: false, reason: 'id ฝ่ายไม่ถูกต้องหรือซ้ำ' };
   const p = st.provinces[prov]; if (!p) return { ok: false, reason: 'ไม่พบจังหวัด' }; if (p.owner && !force) return { ok: false, reason: 'จังหวัดนี้มีเจ้าของแล้ว' }; delete p.siege;
@@ -711,6 +735,7 @@ export function orderGuide(st, geo) {
   const name = i => geo.seats[i].name || st.settlements.find(t => t.prov === i)?.name || 'ชนบทใกล้' + geo.seats[named.reduce((b, j) => dist(geo.seats[j], geo.seats[i]) < dist(geo.seats[b], geo.seats[i]) ? j : b, named[0])].name; // ponytail: O(n) per filler named
   return [`คำสั่งที่ใช้ได้ (ตอบเป็นบล็อก \`\`\`orders [ ... ] \`\`\` ฝ่าย ${me} เท่านั้น จังหวัดใส่เป็น id ได้):`,
     '{"type":"move","army":ID,"to":"จังหวัด"} · {"type":"retreat","army":ID} · {"type":"recruit","prov":"จังหวัด","unit":"' + [...Object.keys(UNIT_TYPES), ...Object.keys(st.units || {}).filter(u => !st.units[u].by || st.units[u].by === me)].filter(u => unitOf(st, u).tech <= co.tech.land).join('|') + '","men":N} (ยูนิตอื่นต้องรอเทคสูงขึ้นหรือวิจัยด้วย project)',
+    ...(campOf(st, geo, me) ? [`{"type":"camp","lon":X,"lat":Y} ย้ายค่ายหลวงทั้งค่ายไปตั้งที่ใหม่ (คนไม่เกิน ${RULES.campPop} · วันละ ${RULES.campSpeed} กม. · ทัพในค่ายไปด้วย · ตั้งในแดนคนอื่นได้แต่เขาจะไม่พอใจ)${co.move ? ` · กำลังย้าย ถึงวัน ${co.move.due}` : ''} · "ย้ายค่าย/รื้อค่าย/อพยพไป…" = camp`] : []),
     '{"type":"found","lon":X,"lat":Y,"name":"ชื่อ"} · {"type":"build","settlement":ID,"building":"farm|market|barracks|fort|hospital"} (เมืองละ 1 อย่างต่อครั้ง) · {"type":"ships","prov":"จังหวัด","n":N}',
     '{"type":"declare","target":"ฝ่าย"} (ถ้าเสียเปรียบระบบจะขอ "confirm":true) · {"type":"peace","target":"ฝ่าย","annex":true|false} หรือเรียกเป็นรายเมือง {"type":"peace","target":"ฝ่าย","provs":["จังหวัด",...]} (ได้ไม่เกินจำนวนเมืองที่ยึดได้สุทธิ · สันติภาพทุกแบบ = สงบศึก 5 ปี) · {"type":"project","id":"a-z","name":"ชื่อ","tech":N,"needs":["musket","barracks"]} (needs = ยูนิต/อาคารที่ต้องมีอยู่แล้วก่อนเริ่ม ไม่ใช่สิ่งที่จะได้ ปกติไม่ต้องใส่)',
     'การทูต (อีกฝ่ายอาจปฏิเสธ ระบบจะบอกเหตุผล): {"type":"alliance","target":"ฝ่าย"} · {"type":"vassal","target":"ฝ่าย"} (ให้เขาเป็นประเทศราชเรา) · {"type":"submit","target":"ฝ่าย"} (เรายอมเป็นประเทศราช) · {"type":"break","target":"ฝ่าย"} (ยกเลิกพันธมิตร/สิทธิ์ผ่านแดน) · {"type":"access","target":"ฝ่าย"} (ขอทางผ่านแดนเขา) · {"type":"access","target":"ฝ่าย","give":true} (ให้เขาผ่านแดนเรา) · {"type":"gift","target":"ฝ่าย","gold":N} · ' + `ก่อโรคโดยตั้งใจ 3 ขั้น: 1) ศึกษาตำราโรค {"type":"lore"} (${RULES.loreCost} เงิน ${RULES.loreDays} วัน) 2) เพาะเชื้อจากเมืองเราที่กำลังมีโรคหรือเพิ่งหาย {"type":"strain","prov":"จังหวัด"} (${RULES.strainCost} เงิน · รั่วระบาดในเมืองเรา ${RULES.strainLeak * 100}%) 3) ปล่อยเชื้อ {"type":"plague","prov":"จังหวัด"} (ใช้เชื้อ 1 ชุด · ได้เฉพาะเมืองศัตรูติดแดนเราหรือที่เราล้อมอยู่ · ${RULES.plotCost} เงิน · สำเร็จ ${RULES.plotWorks * 100}% · ถูกจับได้ ${RULES.plotCaught * 100}% แล้วทุกประเทศเกลียดเราและเหยื่อประกาศสงคราม · โรคอาจลามกลับมาแดนเรา · ระบบแจ้งผลให้ผู้เล่นเองหลังคำสั่งทำงาน ห้ามเล่าว่าสำเร็จหรือล้มเหลวล่วงหน้า)` + ' · {"type":"general","army":ID,"name":"ชื่อแม่ทัพ"}',
