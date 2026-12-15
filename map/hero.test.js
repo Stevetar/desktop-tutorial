@@ -12,7 +12,7 @@ assert.equal(act(newHero('x', 0), 'befriend', 'narai').ok, false, 'สามั�
 assert.equal(act(Object.assign(newHero('x', 0), { money: 5 }), 'trade').ok, false, 'ค้าขายต้องมีทุน');
 h = newHero('x', 0); h.event = 'witch'; assert.equal(act(h, 'work').ok, false); assert.equal(choose(h, 0).ok, false, 'พระยังไม่สนิท'); assert(choose(h, 2).ok && !h.event);
 // ทุกเหตุการณ์ ทุกตัวเลือก เล่นได้และค่าอยู่ในช่วง
-for (const id in EVENTS) if (!EVENTS[id].auto) EVENTS[id].choices.forEach((c, k) => { for (let s = 0; s < 5; s++) { const x = Object.assign(newHero('x', 0, s), { money: 50, fame: 50, event: id }); x.rel.monk = 30; const r = choose(x, k); assert(r.ok && r.text, id); assert(x.money >= 0 && x.fame >= 0 && x.fame <= 100); } });
+for (const id in EVENTS) if (!EVENTS[id].auto) EVENTS[id].choices.forEach((c, k) => { for (let s = 0; s < 5; s++) { const x = Object.assign(newHero('x', 0, s), { money: 50, fame: 50, event: id }); x.rel.monk = 30; const r = choose(x, k); assert(r.ok && r.text, id); assert(x.money >= 0 && x.fame >= 0); } });
 // เล่น 20 ปีแบบสุ่ม: เดินได้ ไม่ค้าง ซ้ำได้ด้วย seed เดิม
 const play = seed => { const x = newHero('x', 0, seed); let evs = 0; for (let m = 0; m < 240; m++) { for (const a of ['trade', 'teach', 'work']) act(x, a); act(x, 'befriend', Object.keys(PEOPLE)[m % 6]); if (monthEnd(x, m * 30)) { evs++; let k = 0; while (!choose(x, k).ok) k++; } assert(x.acts === ACTS && x.money >= 0 && Number.isFinite(x.money + x.fame)); } return [x, evs]; };
 const [a, evs] = play(7); assert.deepEqual(a, play(7)[0]); assert(evs > 40 && a.fame > 25, `เหตุการณ์ ${evs} ชื่อเสียง ${a.fame}`);
@@ -26,7 +26,8 @@ console.log(`hero ok: 20 ปี ${evs} เหตุการณ์ เงิน 
 
 // ---------- เมืองของตัวเอง ----------
 import { townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, TOWN } from './hero.js';
-import { atWar, opinion } from './sim.js';
+import { atWar, opinion, command } from './sim.js';
+const command0 = (st, by, target) => command(st, geo, { type: 'declare', by, target }).ok;
 const R = landRaster(LAND), ready = (x, o = {}) => Object.assign(x, { money: 1500, folk: 250, rice: 6, fame: 40 }, o);
 // ตั้งเมืองที่ (lon, lat) แล้วเดินโลกจนเมืองเสร็จ คืน [st, geo, hero]
 function found(mode, lon, lat, o) {
@@ -73,3 +74,32 @@ const run = (st, g, h, months, pick = 1) => { for (let d = 0; d < months * 30; d
   for (let m = 0; m < 6; m++) { s3.provinces[s3.countries.ayutthaya.capital].controller = 'ava'; townMonth(s3, g3, h3); } assert(!h3.town.asked && !h3.town.known);
 }
 console.log('town ok');
+
+// ---------- ยศและรับราชการ ----------
+import { campaign, secede, serviceMonth, RANKS, SERVE, title } from './hero.js';
+{ // ไต่ยศ: ต้องมีมูลนาย ชื่อเสียง และตำแหน่งว่าง
+  const h = newHero('กล้า', 0, 3), go = (id, arg, st) => { h.acts = 1; return act(h, id, arg, 0, st); };
+  assert.match(go('promote').reason, /มูลนาย/); assert.match(go('patron', 'lek').reason, /สนิท/); assert.match(go('patron', 'chan').reason, /รับลูกน้องไม่ได้/); assert.match(go('duty').reason, /ยศ/);
+  h.rel.lek = 40; assert(go('patron', 'lek').ok && h.patron === 'lek'); assert.match(go('promote').reason, /ชื่อเสียง 50/);
+  h.fame = 5000; h.rel.narai = 0; let tries = 0; while (h.rank < 4) { assert(go('promote').ok); assert(++tries < 60); } assert.equal(title(h), 'หลวง กล้า');
+  assert.match(go('promote').reason, /พระนารายณ์/, 'ตั้งแต่พระขึ้นไปกษัตริย์ต้องเห็นชอบ'); h.rel.narai = 30; while (h.rank < 7) go('promote'); assert.match(go('promote').reason, /สูงสุด/);
+  assert(go('duty').ok); while (h.men < RANKS[7].men) assert(go('muster').ok); assert.match(go('muster').reason, /เต็ม/);
+  assert.equal(townBlock(mk(), geo, Object.assign(h, { money: 1000, folk: 200, rice: 6, rel: { ...h.rel, narai: 0 } }), 'vassal'), undefined, 'ยศหลวงขึ้นไปไม่ต้องติดสินบน');
+}
+{ // ออกศึกด้วยระบบรบเดิม แล้วไพร่กลับมาพร้อมชื่อเสียง
+  const st = mk(), h = st.hero = Object.assign(newHero('กล้า', geo.index.ayutthaya, 4), { rank: 4, patron: 'lek', men: 1000, fame: 600 });
+  assert.match(campaign(st, geo, h).reason, /ไม่ได้มีศึก/); assert(command0(st, 'ayutthaya', 'lanna'));
+  const r = campaign(st, geo, h); assert(r.ok, r.reason); assert(h.men === 0 && st.armies.some(a => a.id === h.camp.army && a.general.name === 'หลวง กล้า')); assert.deepEqual(invariants(st, geo), []);
+  let news; for (let d = 0; d < 1080 && h.camp; d++) { step(st, geo); chronicle(st, geo); if (st.day % 30 === 0) news = serviceMonth(st, geo, h) || news; }
+  assert(!h.camp && news, 'ศึกต้องจบภายใน 3 ปี'); assert.deepEqual(invariants(st, geo), []); console.log(`  ออกศึก: ${news} · วัน ${st.day}`);
+}
+{ // เจ้าเมืองแล้วแยกตัว (ทาง 1): เสียยศ กรุงศรีมาปราบใน 2-6 เดือน
+  const st = mk(), h = st.hero = Object.assign(newHero('กล้า', geo.index.ayutthaya, 4), { rank: 3, patron: 'lek', men: 300, fame: 400 }), go = (id, arg) => { h.acts = 1; return act(h, id, arg, st.day, st); };
+  assert.match(secede(st, geo, h).reason, /เจ้าเมือง/); assert(go('post').ok); const prov = h.post.prov; assert(st.provinces[prov].owner === 'ayutthaya' && prov !== st.countries.ayutthaya.capital);
+  assert.match(secede(st, geo, h).reason, /ภักดี/); while (h.post.loyal < SERVE.loyal) assert(go('tend').ok); const m0 = h.money; serviceMonth(st, geo, h); assert.equal(h.money, m0 + SERVE.pay + RANKS[3].sakdina / 100, "ส่วยเจ้าเมือง + เบี้ยหวัดต้นปี");
+  const r = secede(st, geo, h); assert(r.ok, r.reason); assert(st.player === 'hero' && st.provinces[prov].owner === 'hero' && h.rank === 0 && !h.patron && h.rel.lek === -30 && h.town.rebel); assert.deepEqual(invariants(st, geo), []);
+  for (let d = 0; d < 210; d++) { step(st, geo); chronicle(st, geo); if (st.day % 30 === 0) { monthEnd(h, st.day); h.event = null; townMonth(st, geo, h); } }
+  assert(atWar(st, 'hero', 'ayutthaya') || h.town.lost, 'กรุงศรีต้องมาปราบ'); assert.deepEqual(invariants(st, geo), []);
+  console.log(`  แยกตัวที่${h.town.name}: ${h.log.filter(l => /กบฏ|ยึด|สามัญชน|แยก/.test(l.text)).map(l => `วัน ${l.day} ${l.text}`).join(' / ').slice(0, 300)}`);
+}
+console.log('service ok');

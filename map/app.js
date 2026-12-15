@@ -1,7 +1,7 @@
 import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER as P0, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, marchPos, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
 import { eraWorld, ERAS, LAYOUT } from './era.js';
 import { chronicle } from './history.js';
-import { newHero, act as heroAct, monthEnd, choose, ACTIONS, EVENTS as HEV, PEOPLE, ACTS, LIVING, TOWN, FOREIGN, TAX, LEVY, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak } from './hero.js';
+import { newHero, act as heroAct, monthEnd, choose, ACTIONS, EVENTS as HEV, PEOPLE, ACTS, LIVING, TOWN, FOREIGN, TAX, LEVY, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth } from './hero.js';
 import { landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, migrate } from './sim.js';
 let PLAYER = P0; // the sim mode plays whichever realm the save chose
 
@@ -234,7 +234,7 @@ function realmLines(id) {
 }
 const commitSim = animate => commit(state, simView(), animate);
 // header: the realm we play, in its colour
-const showRealm = () => { const c = sim.countries[sim.player]; renderHero(); $('realm').textContent = sim.hero ? sim.hero.name : c ? c.name.replace(/\s*\(.*\)/, '') : 'โลกใหม่'; document.querySelector('#bar .flag').style.background = c?.color || ''; };
+const showRealm = () => { const c = sim.countries[sim.player]; renderHero(); $('realm').textContent = sim.hero ? title(sim.hero) : c ? c.name.replace(/\s*\(.*\)/, '') : 'โลกใหม่'; document.querySelector('#bar .flag').style.background = c?.color || ''; };
 function saveSim(remote = true) {
   simSaved = sim.day; const json = JSON.stringify(sim); try { localStorage.setItem(SKEY, json); } catch {}
   if (remote && db) db.doc('sim/main').set({ json, day: sim.day, t: Date.now() }).then(() => setSync('ok'), e => setSync(e?.code === 'invalid_argument' ? 'ro' : 'err'));
@@ -329,7 +329,7 @@ function heroDay() {
   const h = sim.hero; if (!h) return false;
   if (h.town?.due <= sim.day) heroSettle();
   if (sim.day % SR.monthDays) return false;
-  monthEnd(h, sim.day); const news = townMonth(sim, geo, h); if (news) toast([news]); PLAYER = sim.player || P0;
+  monthEnd(h, sim.day); const news = [serviceMonth(sim, geo, h), townMonth(sim, geo, h)].filter(Boolean); if (news.length) toast(news); PLAYER = sim.player || P0;
   if (h.event) { setRunning(false); return true; }
   return false;
 }
@@ -340,7 +340,7 @@ function heroSettle() {
   const bad = invariants(sim, geo); if (bad.length) console.warn('settle', bad);
   setRunning(false); toast([r.ok ? '🏘 ' + r.text : '✗ ' + r.reason, 'แชทกับโฮสต์และคำสั่งทัพของระบบเดิมใช้ได้แล้วในฐานะเจ้าเมือง']); focus(h.town.lon, h.town.lat, 300);
 }
-let heroPick = null, heroAsk = false, heroMin = false, heroArm = 0;
+let heroPick = null, heroAsk = false, heroMin = false, heroArm = 0, heroSvc = null;
 function heroSay(r, id) {
   if (!r.ok) toast(['✗ ' + r.reason]); else if (r.days) toast([`สั่งแล้ว เสร็จใน ${r.days} วัน${r.cost ? ` (คลัง -${r.cost})` : ''}`]);
   // scouting opens the fog one ring further out from everything seen so far, by land and by sea lane
@@ -362,8 +362,18 @@ function renderHero() {
   const next = btn('⏭ จบเดือน', e => { e.stopPropagation(); heroSkip(); }, 'gold');
   const stats = el('div', null, 'row'); stats.append(el('b', `💰 ${h.money}`), el('b', `⭐ ${h.fame}`), el('b', `👪 ${h.folk || 0}`), el('b', `🌾 ${h.rice || 0}`), el('small', `${heroMin ? '▸' : '▾'} ทำได้อีก ${h.acts}/${ACTS}`), el('span', null, 'sp'), next);
   stats.title = `เงิน (บาท) · ชื่อเสียง · ครัวเรือนที่พร้อมตามไป · ข้าว (เดือน) · ค่ากินอยู่เดือนละ ${LIVING}`; stats.onclick = () => { heroMin = !heroMin; renderHero(); };
-  const acts = row(...Object.entries(ACTIONS).filter(([id]) => id !== 'befriend' && id !== 'envoy').map(([id, a]) => { const b = btn(a.name, doAct(id), null, h.acts < 1 ? 'เดือนนี้ทำครบแล้ว' : a.can?.(h, null, sim) || ''); b.title ||= a.hint; return b; }));
+  const SVC = ['patron', 'promote', 'duty', 'muster', 'post', 'tend'], acts = row(...Object.entries(ACTIONS).filter(([id]) => id !== 'befriend' && id !== 'envoy' && !SVC.includes(id)).map(([id, a]) => { const b = btn(a.name, doAct(id), null, h.acts < 1 ? 'เดือนนี้ทำครบแล้ว' : a.can?.(h, null, sim) || ''); b.title ||= a.hint; return b; }));
   const rels = row(el('small', '🤝 ผูกมิตร:'), ...Object.entries(PEOPLE).map(([id, p]) => { const b = btn(`${p.name} ${h.rel[id] > 0 ? '+' : ''}${h.rel[id]}`, doAct('befriend', id), 'hrel' + (h.fame < p.need ? ' far' : '')); b.title = `${p.role} · ของกำนัล 3 บาท${h.fame < p.need ? `, ต้องมีชื่อเสียง ${p.need}` : ''}`; return b; }));
+  // court service: patron, rank, men, campaign, governorship (buttons stay tappable and answer with the reason, since phones show no tooltip)
+  let svc = null;
+  if (!T?.live) { const R = RANKS[h.rank || 0], soft = (id, arg, label) => btn(label || ACTIONS[id].name, doAct(id, arg), h.acts < 1 || ACTIONS[id].can?.(h, arg, sim) ? 'far' : null);
+    const arm = (label, fn) => btn(heroArm ? 'แตะอีกครั้งเพื่อยืนยัน' : label, () => { if (!heroArm) { heroArm = setTimeout(() => { heroArm = 0; renderHero(); }, 3000); return renderHero(); } clearTimeout(heroArm); heroArm = 0; fn(); });
+    svc = el('details'); svc.open = !heroMin && (heroSvc ?? (!!h.rank || !!h.patron)); svc.ontoggle = () => { if (!heroMin) heroSvc = svc.open; };
+    svc.append(el('summary', `🎖 ราชการ · ยศ${R.name} (ศักดินา ${fmt(R.sakdina)}) · ไพร่ ${fmt(h.men || 0)}/${fmt(R.men)}${h.patron ? ` · มูลนาย ${PEOPLE[h.patron].name}` : ''}${h.post ? ` · เจ้าเมือง${h.post.name} (ภักดี ${h.post.loyal})` : ''}${h.camp ? ' · ⚔ ออกศึกอยู่' : ''}`),
+      row(...(h.patron ? [] : PATRONS.map(id => soft('patron', id, `🙇 ฝากตัวกับ${PEOPLE[id].name}`))), soft('promote', null, RANKS[(h.rank || 0) + 1] ? `⬆ ขอเลื่อนเป็น${RANKS[(h.rank || 0) + 1].name} (ชื่อเสียง ${RANKS[(h.rank || 0) + 1].fame})` : null), h.rank ? soft('duty') : null, h.rank ? soft('muster') : null,
+        h.rank ? btn('⚔ ออกศึก', () => heroSay(campaign(sim, geo, h)), h.camp || (h.men || 0) < SERVE.minMen ? 'far' : null) : null,
+        h.rank >= SERVE.govern && !h.post ? soft('post') : null, h.post ? soft('tend') : null, h.post ? arm('🚩 แยกตัวตั้งตนเป็นอิสระ', () => { const r = secede(sim, geo, h); if (r.ok) { PLAYER = sim.player; polSig = ''; toast([r.text]); } heroSay(r); }) : null));
+  }
   let town;
   if (heroPick) town = row(el('small', 'แตะแผนที่ตรงที่จะตั้งเมือง (ต้องพ้นหมอก)'), btn('ยกเลิก', () => { heroPick = null; renderHero(); }));
   else if (!T) town = row(btn('🏘 ตั้งเมืองของตัวเอง', () => { heroAsk = true; renderHero(); }), el('small', `ต้องมี 💰 ${TOWN.money} · 👪 ${TOWN.folk} · 🌾 ${TOWN.rice}`));
@@ -379,7 +389,7 @@ function renderHero() {
         ...foes.map(f => btn(`🕊 ขอสงบศึกกับ${cname(f).replace(/\s*\(.*\)/, '')}`, () => heroSay(rule(sim, geo, h, 'peace', f))))),
       row(el('small', `✉ การยอมรับ (ส่งทูต ${TOWN.envoy} บาท):`), ...[TOWN.lord, ...FOREIGN].filter(id => sim.countries[id]).map(id => btn(`${cname(id).replace(/\s*\(.*\)/, '')} ${recog(sim, id)}`, doAct('envoy', id), 'hrel', h.acts < 1 ? 'เดือนนี้ทำครบแล้ว' : ACTIONS.envoy.can(h, id, sim) || ''))));
   }
-  box.replaceChildren(stats, ...(heroMin ? [] : [acts, rels]), town, ...(heroMin ? [] : h.log.slice(-2).reverse().map(l => el('small', `${dTH(l.day)}: ${l.text}`))));
+  box.replaceChildren(stats, ...(heroMin ? [] : [acts, rels]), svc || '', town, ...(heroMin ? [] : h.log.slice(-2).reverse().map(l => el('small', `${dTH(l.day)}: ${l.text}`))));
   if (h.event) { // the event popup: time stays stopped until a choice is made
     const E = HEV[h.event];
     ev.replaceChildren(el('b', E.title), el('p', E.text), ...E.choices.map((c, k) => { const no = c.need?.(h); return btn(c.label + (no ? ` (${no})` : ''), () => { const r = choose(h, k, sim.day, sim, geo); if (r.ok) toast([r.text]); heroSay(r); }, null, no || ''); }));
