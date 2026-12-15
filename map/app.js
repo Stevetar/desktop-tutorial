@@ -1356,11 +1356,12 @@ if (SIM) {
   if (!sim.player && !sim.hero) simSetup();
   for (const id of ['bPower', 'bPatch', 'bReplay']) $(id).hidden = true;
   $('chatIn').placeholder = 'สั่งการในฐานะผู้ปกครอง…';
-  $('bMode').textContent = '📖 กลับไปเรื่องเดิม (ระบบ worldpatch)';
+  $('bMode').hidden = true; // the remake has no way back to the old worldpatch story
   let armW = 0;
-  $('bNewWorld').onclick = () => {
-    const b = $('bNewWorld'); if (!armW) { b.textContent = 'แตะอีกครั้งเพื่อเริ่มโลกใหม่'; armW = setTimeout(() => { armW = 0; b.textContent = '🔄 เริ่มโลกใหม่'; }, 3000); return; }
-    clearTimeout(armW); armW = 0; b.textContent = '🔄 เริ่มโลกใหม่'; setRunning(false);
+  $('bNewWorld').onclick = e => {
+    // the first tap must not close the menu (its click handler hides it), or the confirming second tap can never land
+    const b = $('bNewWorld'); if (!armW) { e.stopPropagation(); b.textContent = 'แตะอีกครั้งเพื่อเริ่มโลกใหม่'; armW = setTimeout(() => { armW = 0; b.textContent = '🔄 เริ่มโลกใหม่'; }, 3000); return; }
+    clearTimeout(armW); armW = 0; b.textContent = '🔄 เริ่มโลกใหม่'; setRunning(false); heroPick = null; heroAsk = false;
     geo = makeGeo([], NEW_ERA); polProv = seenR = null; polSig = ''; sim = newWorld(NEW_ERA); PLAYER = P0; saveSim(); chatMsgs = []; renderChat(); db?.collection(CHAT).get().then(q => q.docs.forEach(d => db.collection(CHAT).doc(d.id).delete())).catch(() => {}); resetTo(simView(), false); $('menu').hidden = true; simSetup(); worldView();
   };
 } else $('bNewWorld').hidden = true;
