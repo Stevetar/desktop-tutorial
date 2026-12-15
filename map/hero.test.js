@@ -25,7 +25,7 @@ assert.deepEqual(invariants(s2, geo), []); const hero = s2.hero; delete s2.hero;
 console.log(`hero ok: 20 ปี ${evs} เหตุการณ์ เงิน ${a.money} ชื่อเสียง ${a.fame} · โลก 2 ปี player=null ผ่าน (ตัวละคร เงิน ${hero.money})`);
 
 // ---------- เมืองของตัวเอง ----------
-import { townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, TOWN } from './hero.js';
+import { townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, TOWN, CARE } from './hero.js';
 import { atWar, opinion, command } from './sim.js';
 const command0 = (st, by, target) => command(st, geo, { type: 'declare', by, target }).ok;
 const R = landRaster(LAND), ready = (x, o = {}) => Object.assign(x, { money: 1500, folk: 250, rice: 6, fame: 40 }, o);
@@ -77,6 +77,19 @@ const run = (st, g, h, months, pick = 1) => { for (let d = 0; d < months * 30; d
   assert.match(townBlock(st, geo, ready(newHero('x', 0)), 'vassal'), /ไม่มีอำนาจ/);
   const [s3, g3, h3] = found('free', 101.6, 15.6); s3.provinces[s3.countries.ayutthaya.capital].controller = 'ava'; s3.wars.push(['ava', 'ayutthaya', s3.day]);
   for (let m = 0; m < 6; m++) { s3.provinces[s3.countries.ayutthaya.capital].controller = 'ava'; townMonth(s3, g3, h3); } assert(!h3.town.asked && !h3.town.known);
+}
+{ // ค่าเมืองละเอียด: ภาษีหนัก+เกณฑ์ 8 เดือน ความสงบตก ไพร่หนี กำลังพลรั่ว · ข้าวหมด = อดอยาก · สงบต่ำกว่า 30 โจรปล้นคลัง · คำสั่งดูแลเมือง
+  const year = (tax, levy) => { const [st, g, h] = found('vassal', 101.6, 15.6), co = st.countries.hero; rule(st, g, h, 'tax', tax); rule(st, g, h, 'levy', levy); co.manpower = 1000; for (let m = 0; m < 12; m++) townMonth(st, g, h); return [h.town, co, st, g, h]; };
+  const [hard, hc] = year('high', 8), [soft, sc, st, g, h] = year('low', 4), T = h.town;
+  assert(hard.calm < CARE.bandit && soft.calm > CARE.calm0 && hard.flee > soft.flee && hc.manpower < sc.manpower && hard.bandits && !soft.bandits, `สงบ ${hard.calm}/${soft.calm} หนี ${hard.flee}/${soft.flee}`);
+  console.log(`  ค่าเมือง 12 เดือน: หนัก สงบ ${hard.calm} หนี ${hard.flee}% กำลังพล ${hc.manpower} · เบา สงบ ${soft.calm} หนี ${soft.flee}% กำลังพล ${sc.manpower}`);
+  const cap = st.settlements.find(t => t.prov === h.prov), day = st.day; T.rice = .5; T.calm = 60; let pop = cap.pop; townMonth(st, g, h); assert(T.starve && T.rice === 0 && T.calm < 60 && cap.pop < pop, 'ข้าวหมดต้องอดอยาก');
+  st.day = 3600; townMonth(st, g, h); st.day = day; assert(T.rice > 5 && !T.starve && /เก็บเกี่ยว/.test(h.log.map(l => l.text).join()), 'ต้นปีต้องได้ข้าว');
+  T.calm = 20; sc.treasury = 100; townMonth(st, g, h); assert(T.bandits && sc.treasury < 100, 'โจรต้องปล้นคลัง');
+  h.money = 0; assert.match(rule(st, g, h, 'census').reason, /เงิน/); h.money = 1000; const mp = sc.manpower, calm = T.calm, fame = h.fame, rice = T.rice;
+  assert(rule(st, g, h, 'census').ok && sc.manpower > mp && T.calm === calm - 5 && h.money === 950); assert.match(rule(st, g, h, 'census').reason, /ปีละครั้ง/);
+  const men = st.armies.filter(a => a.owner === 'hero'), keep = men.map(a => a.prov); men.forEach(a => a.prov = -1); assert.match(rule(st, g, h, 'patrol').reason, /ทหาร/); men.forEach((a, i) => a.prov = keep[i]); assert(rule(st, g, h, 'patrol').ok && T.calm === calm + 5); assert.match(rule(st, g, h, 'patrol').reason, /เดือนนี้/);
+  assert(rule(st, g, h, 'temple').ok && h.money === 750 && h.fame === fame + 5 && T.calm === calm + 10); assert(rule(st, g, h, 'grain').ok && T.rice === rice + 2 && h.money === 650);
 }
 console.log('town ok');
 

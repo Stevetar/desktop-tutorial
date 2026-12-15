@@ -1,7 +1,8 @@
 import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER as P0, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, marchPos, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
 import { eraWorld, ERAS, LAYOUT } from './era.js';
 import { chronicle } from './history.js';
-import { newHero, act as heroAct, monthEnd, choose, ACTIONS, EVENTS as HEV, PEOPLE, ACTS, LIVING, TOWN, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth } from './hero.js';
+import { newHero, act as heroAct, monthEnd, choose, ACTIONS, EVENTS as HEV, PEOPLE, ACTS, LIVING, TOWN, CARE, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth } from './hero.js';
+const CARE_BTN = { census: `📜 สักเลก ${CARE.census.cost}฿`, patrol: '🗡 ปราบโจร', temple: `🛕 บูรณะวัด ${CARE.temple.cost}฿`, grain: `🌾 ซื้อข้าว ${CARE.grain.cost}฿` };
 import { command, campOf, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, migrate, TERRAIN } from './sim.js';
 import { h2, fbm, inBox, DES, STP, elevAt, isPlain, wetAt, terrainAt } from './terrain.js';
 const landTxt = k => TERRAIN[k] ? `${TERRAIN[k].icon} ${TERRAIN[k].name}: ${TERRAIN[k].note}` : '';
@@ -385,6 +386,8 @@ function renderHero() {
     const free = btn(heroArm ? 'แตะอีกครั้ง = ประกาศสงครามกู้เอกราช' : '🚩 ประกาศอิสระ', () => { if (!heroArm) { heroArm = setTimeout(() => { heroArm = 0; renderHero(); }, 3000); return renderHero(); } clearTimeout(heroArm); heroArm = 0; heroSay(rule(sim, geo, h, 'free')); });
     town = el('details'); town.open = !heroMin; town.append(el('summary', `🏘 ${T.name} · ${TERRAIN[geo.seats[co.capital].terrain]?.icon || ''}${TERRAIN[geo.seats[co.capital].terrain]?.name || ''} · ${co.overlord ? 'เมืองขึ้น' + cname(co.overlord).replace(/\s*\(.*\)/, '') : 'อิสระ'} · พลเมือง ${fmt(cap?.pop || 0)} · คลัง ${Math.floor(co.treasury)} · ไพร่ ${fmt(co.manpower)}${sim.provinces[co.capital].fort ? ` · ป้อม ${sim.provinces[co.capital].fort}` : ''}`),
       pick('ภาษี:', Object.entries(TAX).map(([k, v]) => [k, v[0], v[1]]), co.taxRate ?? 1, 'tax'), pick('เกณฑ์แรงงาน (เดือน/ปี):', Object.entries(LEVY).map(([k, v]) => [k, v[0], k]), co.levy ?? 6, 'levy'),
+      row(el('small', `😌 ความสงบ ${Math.round(T.calm ?? CARE.calm0)}${T.bandits ? ' (โจรชุม)' : ''} · 🏃 ไพร่หนี ${Math.round(T.flee ?? 0)}% · 🌾 ข้าวในยุ้ง ${T.rice ?? CARE.rice0} เดือน${T.starve ? ' (อดอยาก)' : ''}`)),
+      row(...['census', 'patrol', 'temple', 'grain'].map(k => btn(CARE_BTN[k], () => heroSay(rule(sim, geo, h, k))))),
       row(btn('⚔ เกณฑ์ไพร่ 200', () => heroSay(rule(sim, geo, h, 'recruit', 200))), btn('🧱 สร้างป้อม', () => heroSay(rule(sim, geo, h, 'fort'))), btn(`💰 โอน ${TOWN.chest} บาทเข้าคลัง (+${TOWN.chestGold})`, () => heroSay(rule(sim, geo, h, 'chest'))), co.overlord && free,
         ...foes.map(f => btn(`🕊 ขอสงบศึกกับ${cname(f).replace(/\s*\(.*\)/, '')}`, () => heroSay(rule(sim, geo, h, 'peace', f))))),
       row(el('small', `✉ การยอมรับ (ส่งทูต ${TOWN.envoy} บาท):`), ...[TOWN.lord, ...FOREIGN].filter(id => sim.countries[id]).map(id => btn(`${cname(id).replace(/\s*\(.*\)/, '')} ${recog(sim, id)}`, doAct('envoy', id), 'hrel', h.acts < 1 ? 'เดือนนี้ทำครบแล้ว' : ACTIONS.envoy.can(h, id, sim) || ''))));

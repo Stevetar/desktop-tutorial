@@ -2,7 +2,7 @@
 // pure: ไม่มี DOM ไม่แตะ state ของ sim เลย ตัวละครเก็บใน sim.hero (JSON ล้วน) และมี RNG ของตัวเอง
 // โลก (รบ ล้อมเมือง ทัพเรือ) จึงเดินเหมือนเดิมทุกประการไม่ว่าผู้เล่นจะทำอะไร
 // ตัวละครแตะโลกทางเดียว: ตั้งเมืองของตัวเอง (ครึ่งล่างของไฟล์) ซึ่งทำให้เกิดฝ่ายใหม่ id 'hero' ที่ใช้ระบบรบ ล้อมเมือง และคำสั่งเดิมทั้งหมด
-import { migrate, addRealm, command, route, edge, like, opinion, atWar, armyMen, allies, RULES, landOf } from './sim.js';
+import { migrate, addRealm, command, route, edge, like, opinion, atWar, armyMen, allies, RULES, landOf, monsoon } from './sim.js';
 
 export const MONTH = 30, ACTS = 2, LIVING = 4, TRADE_CAP = 300, RICE = 40;
 // need = ชื่อเสียงขั้นต่ำที่จะเข้าหาได้
@@ -183,6 +183,12 @@ export function rule(st, geo, h, what, v) {
     case 'recruit': return command(st, geo, { type: 'recruit', by: TOWN.id, prov: co.capital, unit: 'levy', men: v || 200 });
     case 'fort': return town ? command(st, geo, { type: 'build', by: TOWN.id, settlement: town.id, building: 'fort' }) : no('ไม่พบเมือง');
     case 'peace': return atWar(st, TOWN.id, v) ? command(st, geo, { type: 'peace', by: TOWN.id, target: v }) : no('ไม่ได้รบกับฝ่ายนั้น');
+    case 'census': case 'patrol': case 'temple': case 'grain': { const C = CARE[what], T = h.town, did = T.did ??= {};
+      if (C.wait && st.day - (did[what] ?? -1e9) < C.wait) return no(C.wait > 30 ? 'ทำได้ปีละครั้ง' : 'เดือนนี้ทำไปแล้ว'); if (C.cost && h.money < C.cost) return no(`ต้องมีเงิน ${C.cost} บาท`);
+      if (what === 'patrol' && !st.armies.some(a => a.owner === TOWN.id && a.prov === co.capital && armyMen(a) >= C.men)) return no(`ต้องมีทหาร ${C.men} นายอยู่ในเมือง`);
+      did[what] = st.day; h.money -= C.cost || 0; T.calm = clamp((T.calm ?? CARE.calm0) + (C.calm || 0), 0, 100);
+      if (what === 'census') co.manpower += Math.round((town?.pop || 0) * C.men); if (what === 'grain') T.rice = Math.min(CARE.riceMax, (T.rice ?? CARE.rice0) + C.rice);
+      return { ok: true, text: note(h, st.day, `${C.name}${what === 'temple' ? ` (${apply(h, { fame: C.fame, rel: { monk: C.monk } })})` : ''}`) }; }
     case 'free': return co.overlord ? command(st, geo, { type: 'declare', by: TOWN.id, target: co.overlord, confirm: true }) : no('เป็นอิสระอยู่แล้ว');
   }
   return no('ไม่มีคำสั่งนี้');
@@ -202,6 +208,7 @@ export function townMonth(st, geo, h) {
   if (T.mode === 'vassal' && !co.overlord) { T.mode = 'free'; T.known = T.asked = true; delete co.tribute; }
   const tax = Object.values(TAX).find(t => t[0] === co.taxRate) || TAX.mid, levy = LEVY[co.levy] || LEVY[6], f = 1 + tax[2] + levy[1];
   if (f !== 1) for (const t of st.settlements) if (st.provinces[t.prov].controller === TOWN.id) t.pop = Math.max(50, Math.round(t.pop * f));
+  townCare(st, geo, h, co);
   co.treasury += TOWN.postGold * FOREIGN.filter(id => st.countries[id] && recog(st, id) >= TOWN.post).length;
   const war = atWar(st, TOWN.id, TOWN.lord);
   if (T.punish && st.day >= T.punish) { delete T.punish; if (!war && st.countries[TOWN.lord] && !weak(st)) { command(st, geo, { type: 'declare', by: TOWN.lord, target: TOWN.id }); return note(h, st.day, `กรุงศรีประกาศว่า${h.name}เป็นกบฏ และยกทัพมาปราบ${T.name}`); } }
@@ -279,6 +286,32 @@ export function serviceMonth(st, geo, h) {
   const back = lost ? 0 : Math.min(RANKS[h.rank || 0].men, a ? armyMen(a) : Math.round(C.men * .8)); if (a) st.armies.splice(st.armies.indexOf(a), 1); // ไม่เจอทัพและไม่มีข่าวแตกทัพ = ถูกรวมเข้าทัพหลวงหลังเสร็จศึก
   h.camp = null; h.men = back; const where = geo.seats[C.goal].name || 'เมืองข้าศึก';
   return note(h, st.day, lost ? `ทัพของคุณแตกยับที่${where} (${apply(h, { fame: -SERVE.lose })})` : won ? `ตี${where}ได้ ไพร่กลับมา ${back} คน (${apply(h, { fame: SERVE.win + Math.round(C.men / 20) })})` : `ศึกที่${where}ยุติ ไพร่กลับมา ${back} คน (${apply(h, { fame: 5 })})`);
+}
+
+// ---------- ค่าเมืองละเอียด (เอกสารออกแบบ: ค่าเมือง): ความสงบ 0-100 · อัตราไพร่หนี 0-60% · ข้าวในยุ้ง (นับเป็นเดือนที่เลี้ยงเมืองได้) ----------
+// ภาษีหนักและเกณฑ์แรงงานมากได้เงินและคนเร็ว แต่ความสงบตก ไพร่หนี ข้าวได้น้อย · ตัวเลขเป็นค่าตั้งต้น
+// ponytail: มีเฉพาะเมืองของผู้เล่น (เก็บใน h.town) เมืองอื่นในโลกไม่มีค่าเหล่านี้ · ไพร่หนี = กำลังพลสำรองรั่วเดือนละ (อัตรา ÷ 12) · ยังไม่มีขุดคลอง ตลาด กรมการ ส่วยแทนแรง
+export const CARE = { calm0: 60, rice0: 6, riceMax: 24, crop: 13.5, rain: [.6, 1.2], cropLevy: { 4: 1.1, 6: 1, 8: .85 }, hungry: -5, leave: .98, fleeNear: 10, fleeFar: 25, fleeCap: 60, fleeBad: 30,
+  levyFlee: { 4: -.5, 6: 0, 8: .5 }, levyCalm: { 4: 2, 6: 0, 8: -1 }, taxCalm: { low: 1, mid: 0, high: -2 }, unrest: 40, unrestFlee: 1, rainWar: 2, warCalm: -1, warRice: .5,
+  bandit: 30, banditLoss: .1, revolt: 15, revoltOdds: .2, revoltPop: .9, revoltFame: -10, revoltCalm: 40,
+  census: { name: 'สำรวจสักเลกไพร่ ได้ไพร่เข้าบัญชีเพิ่ม แต่ชาวบ้านไม่พอใจ', cost: 50, men: .02, calm: -5, wait: 360 }, patrol: { name: 'ส่งทหารออกปราบโจร บ้านเมืองสงบขึ้น', men: 100, calm: 10, wait: 30 },
+  temple: { name: 'บูรณะวัดประจำเมือง', cost: 200, calm: 5, monk: 10, fame: 5, wait: 360 }, grain: { name: 'ซื้อข้าวเข้ายุ้งฉาง', cost: 100, rice: 2 } };
+function townCare(st, geo, h, co) {
+  const T = h.town, C = CARE, cap = st.settlements.find(t => t.prov === co.capital && t.seat), war = st.wars.some(w => w.includes(TOWN.id)), tax = Object.keys(TAX).find(k => TAX[k][0] === co.taxRate) || 'mid', levy = LEVY[co.levy] ? co.levy : 6;
+  T.calm ??= C.calm0; T.rice ??= C.rice0; T.flee ??= T.near ? C.fleeNear : C.fleeFar;
+  // เก็บเกี่ยวต้นปี: ฝนสุ่มรายปี เกณฑ์แรงงานมากคนทำนาน้อย ที่ราบลุ่มได้มากกว่าหุบเขา
+  if (st.day % 360 === 0) {
+    const rain = C.rain[0] + rnd(h) * (C.rain[1] - C.rain[0]), crop = +(C.crop * rain * C.cropLevy[levy] * (1 + ((landOf(geo, co.capital).grow ?? 1) - 1) * .3)).toFixed(1);
+    T.rice = Math.min(C.riceMax, +(T.rice + crop).toFixed(1)); note(h, st.day, `เก็บเกี่ยว${rain < .8 ? ' ปีนี้ฝนแล้ง' : rain > 1.05 ? ' ปีนี้ฝนดี' : ''} ได้ข้าวพอกิน ${crop} เดือน (ในยุ้ง ${T.rice})`); }
+  T.rice = Math.max(0, +(T.rice - 1 - (war ? C.warRice : 0)).toFixed(1)); const hungry = T.rice <= 0;
+  if (hungry && !T.starve) note(h, st.day, `ข้าวในยุ้งของ${T.name}หมด ผู้คนอดอยากและเริ่มทิ้งเมือง`); T.starve = hungry;
+  T.calm = clamp(T.calm + C.taxCalm[tax] + C.levyCalm[levy] + (war ? C.warCalm : 0) + (hungry ? C.hungry : 0), 0, 100);
+  T.flee = clamp(T.flee + C.levyFlee[levy] + (T.calm < C.unrest ? C.unrestFlee : 0) + (war && monsoon(st, geo.seats[co.capital]) ? C.rainWar : 0), 0, C.fleeCap);
+  co.manpower = Math.round(co.manpower * (1 - T.flee / 1200));
+  if (cap && (hungry || T.flee >= C.fleeBad)) cap.pop = Math.max(50, Math.round(cap.pop * C.leave));
+  if (T.calm < C.revolt && rnd(h) < C.revoltOdds) { if (cap) cap.pop = Math.max(50, Math.round(cap.pop * C.revoltPop)); T.calm = C.revoltCalm; note(h, st.day, `ชาวเมือง${T.name}ลุกฮือ เผายุ้งฉางและหนีเข้าป่า (${apply(h, { fame: C.revoltFame })})`); }
+  else if (T.calm < C.bandit) { const loss = +(co.treasury * C.banditLoss).toFixed(1); co.treasury -= loss; if (!T.bandits) note(h, st.day, `โจรชุมรอบ${T.name} ปล้นส่วยอากรไปเดือนละราวหนึ่งในสิบ จนกว่าบ้านเมืองจะสงบ`); T.bandits = true; }
+  else T.bandits = false;
 }
 
 // ---------- คุยกับตัวละคร (เอกสารออกแบบ: การทูตผ่านแชท) ----------
