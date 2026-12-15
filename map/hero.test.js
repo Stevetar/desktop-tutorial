@@ -25,7 +25,7 @@ assert.deepEqual(invariants(s2, geo), []); const hero = s2.hero; delete s2.hero;
 console.log(`hero ok: 20 ปี ${evs} เหตุการณ์ เงิน ${a.money} ชื่อเสียง ${a.fame} · โลก 2 ปี player=null ผ่าน (ตัวละคร เงิน ${hero.money})`);
 
 // ---------- เมืองของตัวเอง ----------
-import { townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, TOWN, CARE, KIN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, TURNS } from './hero.js';
+import { townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, TOWN, CARE, KIN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, TURNS, legit, voice, COURT, MOTIONS } from './hero.js';
 import { atWar, opinion, command, armyMen } from './sim.js';
 const command0 = (st, by, target) => command(st, geo, { type: 'declare', by, target }).ok;
 const R = landRaster(LAND), ready = (x, o = {}) => Object.assign(x, { money: 1500, folk: 250, rice: 6, fame: 40 }, o);
@@ -149,6 +149,30 @@ console.log('town ok');
     while (s4.day < day(1689, 1, 1)) { step(s4, geo); chronicle(s4, geo); } assert(/นารายณ์/.test(s5.countries.ayutthaya.ruler) && /เพทราชา/.test(s4.countries.ayutthaya.ruler)); assert.deepEqual(invariants(s5, geo), []);
     console.log(`  โลกจริงสิ้นปี 2231: แทรกแซง = ${s5.countries.ayutthaya.ruler} · ไม่แทรกแซง = ${s4.countries.ayutthaya.ruler}`); }
   console.log(`warp ok: รักษาพระนารายณ์สำเร็จ ค่าบิดเบี้ยว 20 → ${h.warp} · ความแม่น ${sureness(h)}%`);
+}
+
+// ---------- สภาขุนนางและความชอบธรรม ----------
+{
+  const mkH = o => Object.assign(newHero('กล้า', 0, 3), { money: 5000, fame: 1000 }, o), base = mkH().rel;
+  // ความชอบธรรม: พระสงฆ์หนุน +20 บุญเกิน 50 +10 แต่งเข้าราชวงศ์ +20 เลือดกษัตริย์ +40 พึ่งต่างชาติ −20 กบฏ −10
+  assert.equal(legit(mkH()), 0); assert.equal(legit(mkH({ rel: { ...base, monk: 50 }, merit: 55 })), 30); assert.equal(legit(mkH({ rel: { ...base, voc: 40 }, rebel: true })), -30); assert.equal(legit(mkH({ blood: true, wife: 'royal' })), 60);
+  let h = mkH({ rank: 6, rel: { ...base, narai: 60 } }); h.acts = 1; assert(act(h, 'marry').ok && h.wife === 'royal' && legit(h) === 20); h = mkH(); h.acts = 1; act(h, 'marry'); assert.equal(h.wife, true);
+  // ลูกของเจ้านายฝ่ายในสืบเลือดกษัตริย์
+  const keep = { ...KIN }; KIN.baby = 1; KIN.infant = 0; KIN.sick = 0; KIN.oldRate = 0; h = mkH({ wife: 'royal' }); h.event = null; monthEnd(h, 360); assert(h.kids[0].royal); KIN.sick = 1; h.event = null; monthEnd(h, 720); assert(h.blood && legit(h) === 40 && h.gen === 1); Object.assign(KIN, keep);
+  // สภา: ยศพระขึ้นไปได้ญัตติกลางปี เสียง = ศักดินา ÷ 1000 + ชื่อเสียง ÷ 500
+  assert.equal(voice(mkH({ rank: 5 })), 5); assert.equal(voice(mkH({ rank: 7, fame: 5000 })), 20);
+  const st = mk(); chronicle(st, geo); h = st.hero = mkH({ rank: 4 }); st.day = 180; fateMonth(st, h); assert.equal(h.event, null, 'ยศหลวงยังไม่มีที่นั่ง'); h.rank = 5; fateMonth(st, h); assert.match(h.event, /^council_/);
+  // เสียงเราชี้ขาด: ญัตติ north (ทุกคนเห็นด้วย) ค้านด้วยเสียง 26 ญัตติก็ตก แต่ทรงค้านมติได้ครึ่งหนึ่ง ความไม่พอใจ +5 ทุกครั้ง
+  let over = 0, kept = 0; for (let i = 1; i <= 60; i++) { const x = mkH({ rank: 7, fame: 8000, rng: i }); x.event = 'council_north'; const r = choose(x, 1, 0, st, geo); assert(r.ok && /ไม่เห็นชอบ/.test(r.text), r.text); assert(x.rel.phet === -5 && x.rel.lek === -5 && x.rel.narai === -3); if (x.court) { assert.equal(x.court, 5); assert.match(r.text, /ทรงค้าน/); over++; } else { assert.equal(x.fame, 8002); kept++; } }
+  assert(over > 15 && kept > 15, `ค้าน ${over} ตาม ${kept}`);
+  h = mkH({ rank: 5, fame: 0 }); h.event = 'council_north'; let r = choose(h, 0, 0, st, geo); assert(/เห็นชอบ/.test(r.text) && !h.court && h.rel.phet === 5 && h.rel.narai === 3, r.text); h.event = 'council_french'; r = choose(h, 2, 0, st, geo); assert(h.rel.phet === 5, 'งดออกเสียงไม่กระทบใคร');
+  // ช่วยพระนารายณ์ไว้แล้ว แต่ขุนนางไม่พอใจถึง 30: พระเพทราชายึดอำนาจได้ในไม่กี่ปี · ไม่ถึง 30 ไม่เกิด
+  const coup = court => { const s2 = mk(); chronicle(s2, geo); const x = s2.hero = mkH({ bent: ['revolution'], court }); for (let y = 1; y <= 40 && !x.coup; y++) { s2.day = y * 360; fateMonth(s2, x); } return [x.coup, s2.countries.ayutthaya.ruler]; };
+  assert.deepEqual(coup(30), [true, 'สมเด็จพระเพทราชา']); assert(!coup(25)[0] && /นารายณ์/.test(coup(25)[1]));
+  // ความชอบธรรมลดเกณฑ์การยอมรับเมืองอิสระ
+  { const [s3, g3, h3] = found('free', 99.6, 17.6); h3.town.known = true; h3.town.demand = 1e9; h3.money = 5000; for (let k = 0; k < 13; k++) { h3.acts = 1; act(h3, 'envoy', 'ayutthaya', s3.day, s3); } const rc = recog(s3, 'ayutthaya'); assert(rc >= 50 && rc < 80, String(rc));
+    townMonth(s3, g3, h3); assert(!/ยอมรับ/.test(h3.log.at(-1).text)); h3.blood = true; assert.equal(legit(h3), 40); townMonth(s3, g3, h3); assert(h3.town.asked && /ยอมรับ/.test(h3.log.at(-1).text), h3.log.at(-1).text); }
+  console.log(`court ok: ญัตติที่เราชี้ขาด 60 ครั้ง ทรงค้านมติ ${over} ครั้ง`);
 }
 
 // ---------- ยศและรับราชการ ----------
