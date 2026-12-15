@@ -25,7 +25,7 @@ assert.deepEqual(invariants(s2, geo), []); const hero = s2.hero; delete s2.hero;
 console.log(`hero ok: 20 ปี ${evs} เหตุการณ์ เงิน ${a.money} ชื่อเสียง ${a.fame} · โลก 2 ปี player=null ผ่าน (ตัวละคร เงิน ${hero.money})`);
 
 // ---------- เมืองของตัวเอง ----------
-import { townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, TOWN, CARE } from './hero.js';
+import { townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, TOWN, CARE, KIN, ageOf, setHeir, heirOf } from './hero.js';
 import { atWar, opinion, command, armyMen } from './sim.js';
 const command0 = (st, by, target) => command(st, geo, { type: 'declare', by, target }).ok;
 const R = landRaster(LAND), ready = (x, o = {}) => Object.assign(x, { money: 1500, folk: 250, rice: 6, fame: 40 }, o);
@@ -91,7 +91,34 @@ const run = (st, g, h, months, pick = 1) => { for (let d = 0; d < months * 30; d
   const men = st.armies.filter(a => a.owner === 'hero'), keep = men.map(a => a.prov); men.forEach(a => a.prov = -1); assert.match(rule(st, g, h, 'patrol').reason, /ทหาร/); men.forEach((a, i) => a.prov = keep[i]); assert(rule(st, g, h, 'patrol').ok && T.calm === calm + 5); assert.match(rule(st, g, h, 'patrol').reason, /เดือนนี้/);
   assert(rule(st, g, h, 'temple').ok && h.money === 750 && h.fame === fame + 5 && T.calm === calm + 10); assert(rule(st, g, h, 'grain').ok && T.rice === rice + 2 && h.money === 650);
 }
+{ // ตั้งเมืองใหม่หลังเสียเมือง: จุดใหม่ได้ id ไม่ซ้ำ ประเทศ hero ถูกตั้งใหม่ได้
+  const [st, g, h] = found('free', 101.6, 15.6); run(st, g, h, 42); assert(h.town.lost, 'ต้องเสียเมืองก่อน'); const old = townSite(h);
+  ready(h); assert.equal(townBlock(st, g, h, 'free', 99.6, 17.6), undefined); assert(planTown(st, g, h, 'free', 99.6, 17.6).ok && h.town.site === 'hero2' && !h.town.lost);
+  while (st.day < h.town.due) { step(st, g); chronicle(st, g); } const ng = buildGeo([...w.sites, old, townSite(h)], R), r = settle(st, g, ng, w.factions, h); assert(r.ok, r.reason);
+  assert(st.player === 'hero' && st.provinces[ng.index.hero2].owner === 'hero' && st.provinces[ng.index.hero].owner !== 'hero' && h.town.live); assert.deepEqual(invariants(st, ng), []); run(st, ng, h, 3);
+  console.log(`  ตั้งเมืองใหม่หลังเสียเมือง: ${h.town.name} จังหวัด ${h.prov}`);
+}
 console.log('town ok');
+
+// ---------- ครอบครัว ความตาย ทายาท ----------
+{
+  const keep = { ...KIN }, mkH = o => Object.assign(newHero('กล้า', 0, 7), { money: 1000, fame: 200 }, o), go = (h, id, day = 0) => { h.acts = 1; return act(h, id, undefined, day); };
+  const year = (h, y) => { h.event = null; return monthEnd(h, y * 360); };
+  let h = mkH(); assert.equal(ageOf(h, 0), 25); assert.equal(ageOf(h, 3600), 35); assert.match(go(mkH({ fame: 5 }), 'marry').reason, /ชื่อเสียง/); assert(go(h, 'marry').ok && h.wife && h.money === 900); assert.match(go(h, 'marry').reason, /แต่งงานแล้ว/);
+  // ไม่มีใครตาย 200 ปี: ลูกเกิดราว 14% ต่อปี (20% × รอด 70%)
+  KIN.sick = 0; KIN.oldRate = 0; for (let y = 1; y <= 200; y++) year(h, y); assert(h.kids.length > 15 && h.kids.length < 45 && h.log.some(l => /ไม่รอด/.test(l.text)), `ลูก ${h.kids.length}`); const born = h.kids.length;
+  // ตายแน่: ทายาทที่เลือกไว้รับช่วง เงิน 80% ชื่อเสียง 50% + 100 เพราะพ่อเป็นขุนนาง มิตรเหลือครึ่ง ศัตรูอยู่ครบ ยศหาย
+  h = mkH({ rank: 3, patron: 'lek', rel: { chan: 40, phet: -30 } }); assert(go(h, 'pupil', 720).ok && h.kids[0].pupil && ageOf(h, 720, h.kids[0]) === 15); assert.match(go(h, 'pupil').reason, /อยู่แล้ว/); h.kids.push({ name: 'น้อย', born: 700 });
+  assert(setHeir(h, 1).ok && heirOf(h).name === 'น้อย' && !setHeir(h, 5).ok); KIN.sick = 1; const m = h.money, f = h.fame; assert.equal(year(h, 3), null);
+  assert(h.name === 'น้อย' && !h.dead && h.gen === 1 && h.rank === 0 && !h.patron && h.kids.length === 0 && h.rel.chan === 20 && h.rel.phet === -30 && h.fame === Math.round(f * .5) + 100 && ageOf(h, 1080) === 15, JSON.stringify([h.name, h.fame, h.rel]));
+  assert(h.money <= Math.round(m * .8) && /รับช่วง/.test(h.log.at(-1).text)); assert(go(h, 'work', 1080).ok, 'ทายาทเล่นต่อได้');
+  // ไม่มีทายาท = จบเกม
+  assert.equal(year(h, 4), null); assert(h.dead && /สิ้นสุด/.test(h.log.at(-1).text)); assert.match(go(h, 'work').reason, /สิ้นสุด/); assert.equal(year(h, 5), null);
+  Object.assign(KIN, keep);
+  // โอกาสรอดถึงอายุ 60 ของรุ่นแรก (ค่าตั้งต้น) ต้องไม่ต่ำหรือสูงเกิน
+  let alive = 0; for (let i = 0; i < 300; i++) { const x = newHero('x', 0, i + 1); x.money = 1e6; for (let y = 1; y <= 35 && !x.dead; y++) year(x, y); alive += !x.dead; } assert(alive > 60 && alive < 200, `รอด ${alive}/300`);
+  console.log(`kin ok: 200 ปีมีลูก ${born} คน · รุ่นแรกรอดถึงอายุ 60 ${alive}/300`);
+}
 
 // ---------- ยศและรับราชการ ----------
 import { campaign, secede, serviceMonth, RANKS, SERVE, title } from './hero.js';

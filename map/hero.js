@@ -56,11 +56,11 @@ Object.assign(ACTIONS, {
   rice: { name: '🌾 ตุนข้าว', hint: `${RICE} บาทต่อข้าวพอกินหนึ่งเดือนสำหรับคนที่จะพาไป`, can: h => h.money < RICE && `ต้องมีเงิน ${RICE}`, run: () => ['ซื้อข้าวเปลือกเก็บเข้ายุ้ง', { money: -RICE, rice: 1 }] },
 });
 export function act(h, id, arg, day = 0, st = null) {
-  const A = ACTIONS[id]; if (!A) return { ok: false, reason: 'ไม่มีการกระทำนี้' };
+  const A = ACTIONS[id]; if (!A) return { ok: false, reason: 'ไม่มีการกระทำนี้' }; if (h.dead) return { ok: false, reason: 'ตระกูลสิ้นสุดแล้ว' };
   if (h.event) return { ok: false, reason: 'ต้องตัดสินใจเรื่องตรงหน้าก่อน' };
   if (h.acts < 1) return { ok: false, reason: 'เดือนนี้ทำครบแล้ว รอเดือนหน้า' };
   const no = A.can?.(h, arg, st); if (no) return { ok: false, reason: no };
-  const [text, e] = A.run(h, arg, st); h.acts--;
+  const [text, e] = A.run(h, arg, st, day); h.acts--;
   return { ok: true, text: note(h, day, `${text} (${apply(h, e)})`) };
 }
 
@@ -108,8 +108,8 @@ export const EVENTS = {
 const open = (h, id) => { const E = EVENTS[id]; return !E.auto && !(E.once && h.done.includes(id)) && (!E.when || E.when(h)); };
 // เรียกเมื่อขึ้นเดือนใหม่: หักค่ากินอยู่ คืนจำนวนการกระทำ และอาจมีเหตุการณ์ (คืน id, เก็บใน h.event จนกว่าจะเลือก)
 export function monthEnd(h, day = 0) {
-  if (h.event) return h.event;
-  debts(h, day);
+  if (h.dead) return null; if (h.event) return h.event;
+  debts(h, day); if (day > 0 && day % 360 === 0 && kin(h, day)) return null;
   if (h.money >= LIVING) h.money -= LIVING; else { h.money = 0; apply(h, { fame: -2 }); note(h, day, 'เงินไม่พอกิน ต้องขอข้าววัด (ชื่อเสียง -2)'); }
   h.acts = ACTS;
   if (rnd(h) < .4) { const ids = Object.keys(EVENTS).filter(id => open(h, id) && id !== h.last); if (ids.length) h.event = h.last = ids[int(h, 0, ids.length - 1)]; }
@@ -136,7 +136,7 @@ const travelDays = (st, geo, from, to) => { const r = route(geo, from, to); if (
 export const needBribe = (h, mode) => mode === 'vassal' && (h.rank || 0) < 4 && h.rel.narai < TOWN.favor ? TOWN.bribe : 0;
 // เหตุผลที่ยังตั้งเมืองไม่ได้ (หรือ undefined) · mode: 'vassal' | 'free' · ไม่ใส่ lon/lat = เช็กแค่ความพร้อม
 export function townBlock(st, geo, h, mode, lon, lat) {
-  if (h.town) return 'มีเมืองอยู่แล้ว';
+  if (h.town && !h.town.lost) return 'มีเมืองอยู่แล้ว';
   const bribe = needBribe(h, mode);
   if (mode === 'vassal' && weak(st)) return 'กรุงศรีไม่มีอำนาจจะรับเมืองขึ้นแล้ว';
   if (h.money < TOWN.money + bribe) return `ต้องมีเงิน ${TOWN.money + bribe} บาท${bribe ? ` (รวมสินบนขออนุญาต ${bribe} เพราะยศยังไม่ถึงหลวงและยังไม่เป็นที่โปรดปราน)` : ''}`;
@@ -152,14 +152,17 @@ export function planTown(st, geo, h, mode, lon, lat, name) {
   const no = townBlock(st, geo, h, mode, lon, lat); if (no) return { ok: false, reason: no };
   const bribe = needBribe(h, mode), host = st.provinces[geo.provAt(lon, lat)].owner;
   h.money -= TOWN.money + bribe; h.folk -= TOWN.folk; h.rice -= TOWN.rice;
-  h.town = { name: String(name || 'เมือง' + h.name).slice(0, 20), lon: +lon.toFixed(3), lat: +lat.toFixed(3), mode, host, due: st.day + TOWN.days };
+  // ตั้งใหม่หลังเสียเมือง: จุดบนแผนที่ต้องมี id ไม่ซ้ำกับเมืองเก่า (hero, hero2, hero3 ...) ส่วนประเทศของผู้เล่นยังเป็น TOWN.id เสมอ
+  h.towns = (h.towns || 0) + 1;
+  h.town = { name: String(name || 'เมือง' + h.name).slice(0, 20), lon: +lon.toFixed(3), lat: +lat.toFixed(3), mode, host, due: st.day + TOWN.days, site: TOWN.id + (h.towns > 1 ? h.towns : '') };
   return { ok: true, text: note(h, st.day, `พาคน ${TOWN.folk} ครัวเรือนออกไปหักร้างถางพง ตั้ง${h.town.name} (${mode === 'vassal' ? 'เมืองขึ้นกรุงศรี' : 'เมืองอิสระ'}) เสร็จในราว ${TOWN.days / 30} เดือน`) };
 }
-export const townSite = h => ({ id: TOWN.id, name: h.town.name, lon: h.town.lon, lat: h.town.lat, owner: 'neutral', pop: TOWN.folk * 5, walls: 0, reach: 1 });
+export const townSite = h => ({ id: h.town.site || TOWN.id, name: h.town.name, lon: h.town.lon, lat: h.town.lat, owner: 'neutral', pop: TOWN.folk * 5, walls: 0, reach: 1 });
 // เมืองตั้งเสร็จ: geo = แผนที่ที่สร้างใหม่โดยเพิ่ม townSite(h) (เมืองได้จังหวัดของตัวเอง) og = แผนที่เดิม
 // ponytail: ใช้ migrate ของ sim จึงมีผลข้างเคียงครั้งเดียวทั้งโลก คือทัพที่กำลังเดินหยุดเดิน การล้อมและโรคระบาดที่ค้างอยู่ถูกล้าง
 export function settle(st, og, geo, factions, h) {
-  const T = h.town, id = TOWN.id; migrate(st, og, geo, factions); const prov = geo.index[id];
+  const T = h.town, id = TOWN.id; migrate(st, og, geo, factions); const prov = geo.index[T.site || id];
+  if (st.countries[id] && !st.provinces.some(p => p.owner === id)) delete st.countries[id];
   const r = addRealm(st, geo, { id, name: T.name, color: '#d9b24a', prov, men: 100 }); if (!r.ok) return r;
   const co = st.countries[id]; Object.assign(co, { treasury: 20, manpower: 200, ruler: h.name, story: `${h.name} สามัญชนผู้มีความรู้จากอนาคต พาคน ${TOWN.folk} ครัวเรือนมาตั้ง${T.name}`, taxRate: 1, levy: 6 });
   st.player = id; h.prov = prov; T.live = true; delete T.due;
@@ -200,7 +203,7 @@ EVENTS.tribute = { auto: true, title: 'ข้าหลวงจากกรุ�
     { label: 'ปฏิเสธ เมืองนี้ไม่ขึ้นกับใคร', e: ['ข้าหลวงกลับไปกราบทูล กรุงศรีประกาศว่าคุณเป็นกบฏ', { fame: 5 }], run: (st, geo) => command(st, geo, { type: 'declare', by: TOWN.lord, target: TOWN.id }) }] };
 // ทุกต้นเดือนหลัง monthEnd: ผลของภาษีและการเกณฑ์ต่อพลเมือง สถานีการค้า และท่าทีของกรุงศรีต่อเมืองอิสระ คืนข้อความข่าว (ถ้ามี)
 export function townMonth(st, geo, h) {
-  const T = h.town, co = st.countries[TOWN.id]; if (!T?.live) return;
+  const T = h.town, co = st.countries[TOWN.id]; if (!T?.live) return; if (co) co.ruler = h.name;
   if (!co || !st.provinces.some(p => p.owner === TOWN.id)) { T.live = false; T.lost = true; if (st.player === TOWN.id) st.player = null; return note(h, st.day, `${T.name}ไม่ใช่ของคุณอีกแล้ว คุณกลับเป็นสามัญชน`); }
   // เมืองหลวงถูกยึดครบ TOWN.fall เดือน: ผู้ยึดผนวกเมือง (สันติภาพแบบผนวกของ sim) แล้วรอบถัดไปจะเข้าเงื่อนไขเสียเมืองข้างบน
   const occ = st.provinces[co.capital].controller; T.held = occ && occ !== TOWN.id ? (T.held || 0) + 1 : 0;
@@ -313,6 +316,32 @@ function townCare(st, geo, h, co) {
   if (T.calm < C.revolt && rnd(h) < C.revoltOdds) { if (cap) cap.pop = Math.max(50, Math.round(cap.pop * C.revoltPop)); T.calm = C.revoltCalm; note(h, st.day, `ชาวเมือง${T.name}ลุกฮือ เผายุ้งฉางและหนีเข้าป่า (${apply(h, { fame: C.revoltFame })})`); }
   else if (T.calm < C.bandit) { const loss = +(co.treasury * C.banditLoss).toFixed(1); co.treasury -= loss; if (!T.bandits) note(h, st.day, `โจรชุมรอบ${T.name} ปล้นส่วยอากรไปเดือนละราวหนึ่งในสิบ จนกว่าบ้านเมืองจะสงบ`); T.bandits = true; }
   else T.bandits = false;
+}
+
+// ---------- ครอบครัว ความตาย ทายาท (เอกสารออกแบบ: เหตุการณ์ ความตาย ทายาท และการจบเกม) ตัวเลขเป็นค่าตั้งต้น ----------
+// ต้นปี (monthEnd): แต่งงานแล้วมีลูก 20% ต่อปี ลูกไม่รอดวัยเด็ก 30% · โอกาสตายต่อปี = 2% + 0.2% ต่อปีที่อายุเกิน 40 − 1% สำหรับรุ่นแรกที่รู้เรื่องสุขอนามัย
+// ตายแล้วทายาทรับช่วง: เงิน 80% ชื่อเสียง 50% ความเห็นของคนอื่นเหลือครึ่ง (ศัตรูอยู่ครบ) ยศไม่ส่งต่อ ลูกขุนนางได้ชื่อเสียง +100 เมืองและหนี้ส่งต่อ · ไม่มีทายาท = จบเกม (h.dead)
+// ponytail: ลูกไม่รอดตัดสินตอนเกิด · ทายาทอายุไม่ถึง 15 นับเป็น 15 · พี่น้องของทายาทหายไป ไม่แบ่งมรดก · ตายจากโรคและวัยเท่านั้น ยังไม่มีตายในสนามรบ ถูกประหาร บันทึกความรู้อนาคต ชื่อเสียงตระกูล
+export const KIN = { age0: 25, marry: 100, marryFame: 20, baby: .2, infant: .3, pupil: 50, pupilFame: 50, pupilAge: 15, adult: 15, sick: .02, old: 40, oldRate: .002, clean: .01, money: .8, fame: .5, rel: .5, noble: 3, nobleFame: 100 };
+const KIDS = ['ทองดี', 'บุญมา', 'สิน', 'อิน', 'จัน', 'มั่น', 'คง', 'เพชร', 'แสง', 'ชุ่ม', 'นาค', 'เรือง', 'แก้ว', 'ทองอยู่', 'บุญเกิด', 'ศรี'];
+export const ageOf = (h, day, who = h) => Math.floor((day - (who.born ?? -KIN.age0 * 360)) / 360);
+const kid = (h, born, o) => { const k = { name: KIDS[int(h, 0, KIDS.length - 1)], born, ...o }; (h.kids ??= []).push(k); return k; };
+export const heirOf = h => h.kids?.find(k => k.heir) || h.kids?.[0];
+export function setHeir(h, i) { const k = h.kids?.[i]; if (!k) return { ok: false, reason: 'ไม่พบคนนี้' }; for (const x of h.kids) delete x.heir; k.heir = true; return { ok: true }; }
+Object.assign(ACTIONS, {
+  marry: { name: '💍 แต่งงาน', hint: `สินสอด ${KIN.marry} บาท ต้องมีชื่อเสียง ${KIN.marryFame} แต่งแล้วมีโอกาสมีลูกทุกปี`, can: h => h.wife ? 'แต่งงานแล้ว' : h.fame < KIN.marryFame ? `ต้องมีชื่อเสียง ${KIN.marryFame}` : h.money < KIN.marry && `ต้องมีเงิน ${KIN.marry}`,
+    run: h => { h.wife = true; return ['แต่งงานตามประเพณี ญาติสองฝ่ายมากันเต็มเรือน', { money: -KIN.marry, fame: 2 }]; } },
+  pupil: { name: '🎓 รับศิษย์เอก', hint: `${KIN.pupil} บาท ต้องมีชื่อเสียง ${KIN.pupilFame} ศิษย์สืบทอดตระกูลได้เหมือนลูก`, can: h => h.kids?.some(k => k.pupil) ? 'มีศิษย์เอกอยู่แล้ว' : h.fame < KIN.pupilFame ? `ต้องมีชื่อเสียง ${KIN.pupilFame}` : h.money < KIN.pupil && `ต้องมีเงิน ${KIN.pupil}`,
+    run: (h, _, st, day) => { const k = kid(h, day - KIN.pupilAge * 360, { pupil: true }); return [`รับ${k.name}เป็นศิษย์เอก สอนทุกอย่างที่รู้`, { money: -KIN.pupil }]; } },
+});
+// ต้นปี: คืน true ถ้าตัวละครตาย (ไม่ว่าจะมีทายาทหรือไม่)
+function kin(h, day) {
+  if (h.wife && rnd(h) < KIN.baby) { if (rnd(h) < KIN.infant) note(h, day, 'ลูกที่เพิ่งเกิดไม่รอดพ้นขวบปีแรก'); else note(h, day, `ได้ลูกคนใหม่ ตั้งชื่อว่า${kid(h, day).name}`); }
+  const age = ageOf(h, day); if (rnd(h) >= KIN.sick + Math.max(0, age - KIN.old) * KIN.oldRate - (h.gen ? 0 : KIN.clean)) return false;
+  const heir = heirOf(h), old = h.name; if (!heir) { h.dead = true; h.event = null; h.acts = 0; note(h, day, `${old}ล้มป่วยและสิ้นใจเมื่ออายุ ${age} ปี โดยไม่มีทายาท ตระกูลสิ้นสุดลงเพียงเท่านี้`); return true; }
+  const noble = (h.rank || 0) >= KIN.noble; for (const k of Object.keys(h.rel)) if (h.rel[k] > 0) h.rel[k] = Math.round(h.rel[k] * KIN.rel); for (const k of Object.keys(h.trust || {})) if (h.trust[k] > 0) h.trust[k] = Math.round(h.trust[k] * KIN.rel);
+  Object.assign(h, { name: heir.name, born: Math.min(heir.born, day - KIN.adult * 360), money: Math.round(h.money * KIN.money), fame: Math.round(h.fame * KIN.fame) + (noble ? KIN.nobleFame : 0), rank: 0, patron: null, men: 0, post: null, wife: false, kids: [], gen: (h.gen || 0) + 1, event: null, acts: ACTS });
+  note(h, day, `${old}ล้มป่วยและสิ้นใจเมื่ออายุ ${age} ปี ${h.name}${heir.pupil ? 'ศิษย์เอก' : 'ผู้เป็นลูก'}รับช่วงต่อ (เงินเหลือ ${h.money} ชื่อเสียง ${h.fame}${noble ? ' รวมบารมีลูกขุนนาง' : ''})`); return true;
 }
 
 // ---------- คุยกับตัวละคร (เอกสารออกแบบ: การทูตผ่านแชท) ----------
