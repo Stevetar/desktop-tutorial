@@ -322,6 +322,8 @@ function talkActs(id) {
   r.append(...(war ? [b('🕊 ขอสงบศึก', { type: 'peace' })] : [b('🚪 ขอผ่านแดน', { type: 'access' }), b('🤝 ขอเป็นพันธมิตร', { type: 'alliance' })]), b('💰 ส่งของขวัญ 50฿', { type: 'gift', gold: 50 })); return r;
 }
 // buttons on our own town's card: recruit, build, ships, a new village, strike camp
+// the port a tap means: the nearest coastal seat within 60 px or 150 km of the finger (a port's dot often sits on the waterline, so the tapped cell may be sea or the next province)
+function portNear(lon, lat, not) { let best = -1, bd = Math.max(60 / cam.s, 1.4); geo.seats.forEach((p, i) => { const d = Math.hypot((p.lon - lon) * Math.cos(lat * Math.PI / 180), p.lat - lat); if (p.coast && i !== not && d < bd) { bd = d; best = i; } }); return best; }
 function townActs(o) {
   const t = sim.settlements.find(x => 's' + x.id === o.id), co = sim.countries[sim.player]; if (!t || !co) return [];
   const b = (text, fn) => { const e = el('button', text, 'hrel'); e.onclick = fn; return e; }, row = (...k) => { const r = el('div', null, 'acts'); r.append(...k.filter(Boolean)); return r; };
@@ -329,7 +331,7 @@ function townActs(o) {
   return [row(...units.map(([k, u]) => b(`🪖 ${u.name} 500 (${Math.ceil(u.cost / 2)}฿)`, () => order({ type: 'recruit', prov: t.prov, unit: k, men: 500 }))), geo.seats[t.prov].coast && b(`⛵ ต่อเรือ 1 ลำ`, () => order({ type: 'ships', prov: t.prov, n: 1 }))),
     row(...Object.entries(SB).map(([k, B]) => b(`🏗 ${B.name}${t.b[k] ? ' ' + (t.b[k] + 1) : ''} (${B.cost * ((t.b[k] || 0) + 1)}฿)`, () => order({ type: 'build', settlement: t.id, building: k })))),
     // trade routes from this port: open one by tapping the other port, close one from its own button
-    geo.seats[t.prov].coast && row(b('⚓ เปิดเส้นทางค้า', () => pickMap('⚓ แตะเมืองท่าปลายทางของเรือค้า', (lon, lat) => { const to = geo.provAt(lon, lat); if (to < 0) return toast(['✗ แตะที่ตัวเมืองท่า ไม่ใช่ทะเล']); order({ type: 'trade', prov: t.prov, to }); })),
+    geo.seats[t.prov].coast && row(b('⚓ เปิดเส้นทางค้า', () => pickMap('⚓ แตะเมืองท่าปลายทางของเรือค้า', (lon, lat) => { const to = portNear(lon, lat, t.prov); if (to < 0) return toast(['✗ แถวนั้นไม่มีเมืองท่า ลองแตะใกล้จุดเมืองริมทะเล']); order({ type: 'trade', prov: t.prov, to }); })),
       ...(co.routes || []).filter(r => r.from === t.prov).map(r => b(`✕ เลิกค้า ${geo.seats[r.to].name} (${r.n} ลำ +${tradeGain(geo, r).toFixed(1)}฿ ☠${Math.round(pirateOdds(co, r) * 100)}%)`, () => order({ type: 'trade', prov: t.prov, to: r.to, n: 0 })))),
     row(b('🏘 ตั้งหมู่บ้านใหม่', () => pickMap('🏘 แตะแผนที่ตรงที่จะตั้งหมู่บ้าน (ติดกับแดนเรา)', (lon, lat) => order({ type: 'found', lon, lat }))),
       t.prov === co.capital && campOf(sim, geo, sim.player) && b('⛺ ย้ายค่าย', () => $('bCamp').onclick()))].filter(Boolean);
