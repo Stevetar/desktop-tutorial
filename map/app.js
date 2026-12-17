@@ -625,7 +625,8 @@ const homeView = () => flyTo(W < H ? 103.5 : 107, 11, W < H ? H / 24.5 * .85 : M
 
 // ---------- site / fleet animation bookkeeping ----------
 const K = .0042, MAXH = 150;
-const houseCount = s => s.pop <= 0 ? 0 : clamp(Math.round(s.pop / 80), 6, MAXH);
+// houses on a log scale of the population, so a village (500), a town (5,000), a city (50,000) and a metropolis (a million) each look their size; the sim's economy (farms, markets, terrain, goods) drives the population, the picture follows it
+const houseCount = s => s.pop <= 0 ? 0 : clamp(Math.round(6 + 144 * Math.log(s.pop / 300) / Math.log(1e6 / 300)), 6, MAXH);
 const cityR = n => K * Math.sqrt(Math.max(n, 1)) + .006;
 function newSiteAnim(s) {
   const r = rng(hashStr(s.id));
@@ -1101,6 +1102,8 @@ function drawCity(s, a, alpha) {
   const [lon, lat] = sitePos(a), x0 = X(lon), y0 = Y(lat), sc = cam.s, R = cityR(a.n) * sc;
   if (!onScreen(x0, y0, R + 80) || fogged(lon, lat)) return;
   if (a.spot !== a.lon + ',' + a.lat) settleTown(a, s);
+  // what the eye sees of the fort level: a village (under 2,000) shows no wall unless its fort is level 2+, a town under 10,000 at most a palisade unless level 2+. ponytail: looks only, the sim still counts the fort
+  const wl = a.walls >= 2 || s.pop >= 10000 || s.realm ? a.walls : s.pop < 2000 ? 0 : Math.min(1, a.walls);
   ctx.globalAlpha = alpha;
   const burning = s.status === 'burning', ruinK = s.status === 'ruined' ? clamp((now - a.ruinT0) / 3000) : 0, hs = Math.max(2, .0024 * sc);
   if (s.status === 'siege') for (let k = 0; k < 28; k++) { // siege camp ring
@@ -1119,11 +1122,11 @@ function drawCity(s, a, alpha) {
   const ig = a.houses[a.ign];
   // sprite scene: only for a town at peace or under siege; fire, ruins and rebuilding keep the flat marks that animate them
   const SP = sc >= SPR_MIN && (s.status === 'ok' || s.status === 'siege') && s.kind !== 'ruin', kit = SP && kitOf(yearNow(), lon, lat, s.owner), u = hs * .12, Rw = SP ? Math.max(R, a.far[Math.max(0, a.n - 1)] * sc) : R, own = SP ? [...new Set([...landmarks(s.name), ...(REALM[s.realm] ? [REALM[s.realm]] : []), ...(a.n > 40 ? [kit.landmark] : [])])] : [];
-  const ring = front => { const nm = kit.walls[Math.min(3, a.walls)]; if (!nm) return; const n = clamp(Math.round(Rw * 5.7 / (u * 8)), 12, 220), key = n + ',' + Math.round(Rw / sc * 1e4);
+  const ring = front => { const nm = kit.walls[Math.min(3, wl)]; if (!nm) return; const n = clamp(Math.round(Rw * 5.7 / (u * 8)), 12, 220), key = n + ',' + Math.round(Rw / sc * 1e4);
     // the wall goes around the outermost house and stops at the water; a tower stands on each bank as the water gate. Cached per post count and town size
     if (a.wet?.key !== key) { a.wet = Array.from({ length: n }, (_, j) => !dryAt(lon + Math.cos(j / n * 6.283) * (Rw + 4) / sc, lat - Math.sin(j / n * 6.283) * (Rw + 4) * .82 / sc)); a.wet.key = key;
       for (const rd of a.roads) if (rd.gate) { const q = rd.pts.find(q => q[3] > Rw / sc); if (q && q[2]) a.wet[((Math.round(Math.atan2(-(q[1] - lat) / .82, q[0] - lon) / 6.283 * n) % n) + n) % n] = true; } } // a road leaving town opens a gate: the gap gets a tower on each side like a water gate
-    for (let j = 0; j < n; j++) { if (a.wet[j]) continue; const t = j / n * 6.283, sn = Math.sin(t), gate = a.wet[(j + 1) % n] || a.wet[(j + n - 1) % n]; if (sn >= 0 === front) spr(gate || a.walls > 1 && j % Math.round(n / 8) === 0 ? kit.b.fort : nm, x0 + Math.cos(t) * (Rw + 4), y0 + sn * (Rw + 4) * .82 + u * 4, u); } };
+    for (let j = 0; j < n; j++) { if (a.wet[j]) continue; const t = j / n * 6.283, sn = Math.sin(t), gate = a.wet[(j + 1) % n] || a.wet[(j + n - 1) % n]; if (sn >= 0 === front) spr(wl > 1 && (gate || j % Math.round(n / 8) === 0) ? kit.b.fort : nm, x0 + Math.cos(t) * (Rw + 4), y0 + sn * (Rw + 4) * .82 + u * 4, u); } };
   if (SP) { // roads inside the wall (edge first, then the surface, so crossings join), wooden bridges over short water on the main roads, then the paved square
     const rw = Rw / sc + .002, path = (bridge) => { ctx.beginPath(); for (const rd of a.roads) { let pen = false, gap = 0, last = null; for (const q of rd.pts) { const ok = q[3] <= rw;
       if (ok && q[2]) { if (bridge) { if (last && gap && gap <= 5 && rd.main) { ctx.moveTo(X(last[0]), Y(last[1])); ctx.lineTo(X(q[0]), Y(q[1])); } } else if (pen && !gap) ctx.lineTo(X(q[0]), Y(q[1])); else ctx.moveTo(X(q[0]), Y(q[1])); pen = true; gap = 0; last = q; }
@@ -1148,7 +1151,7 @@ function drawCity(s, a, alpha) {
     if (bd > 0) { roof = (now / 90 + i) % 2 < 1 || RM.matches ? '#e8742a' : '#ffb347'; if (Math.random() < .02) emit(lon + h.dx, lat + h.dy, Math.random() < .4 ? 'ember' : 'black'); }
     if (ruinK > 0) { const from = a.fromBurn ? [232, 116, 42] : rgb(roof), t = ruinK; roof = `rgb(${lerp(from[0], 109, t)},${lerp(from[1], 106, t)},${lerp(from[2], 102, t)})`; }
     ctx.globalAlpha = alpha * al;
-    if (SP) { const big = i < own.length, nm = big ? own[i] : afloat ? kit.raft || kit.house : h.sh > (h.mid ? .45 : .88) ? kit.house2 : kit.house, uu = u * (big ? 1.5 : (h.mid ? .95 : .8) + (h.sz - .8) * .25) * (k < 1 ? ease(k) * 1.15 : 1);
+    if (SP) { const big = i < own.length, nm = big ? own[i] : afloat ? kit.raft || kit.house : h.sh > (h.mid ? .45 : .88) - .08 * (s.blv?.market || 0) ? kit.house2 : kit.house, uu = u * (big ? 1.5 : (h.mid ? .95 : .8) + (h.sz - .8) * .25) * (k < 1 ? ease(k) * 1.15 : 1);
       if (!afloat && !big) { ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(x + uu * 5, y + uu * 2.2, uu * 10, uu * 2.6, .25, 0, 7); ctx.fill(); }
       if (!lite && !big && !afloat && (h.mid ? i % 7 === 1 : i % 2)) spr(kit.tree, x + uu * (i % 3 ? 10 : -10), y - uu * 2, uu * .85);
       if (big) { late.push([nm, X(a.core[0]) + (i - (own.length - 1) / 2) * a.pw * sc * 1.7 / Math.max(1, own.length), Y(a.core[1]) + a.ph * sc * (i % 2 ? .55 : .25), uu]); } else spr(nm, x, y + uu * 2, uu); continue; }
@@ -1183,7 +1186,7 @@ function drawCity(s, a, alpha) {
     }
     ctx.setLineDash([]);
   };
-  if (SP) ring(true); else drawWall(a.walls, 1); if (a.target > a.walls) drawWall(a.target, prog);
+  if (SP) ring(true); else drawWall(wl, 1); if (a.target > a.walls) drawWall(a.target, prog);
   // industry / kind props
   for (let k = 0; k < s.industry; k++) {
     const h = a.houses[1 + k * 2], x = x0 + h.dx * sc + hs, y = y0 - h.dy * sc;
