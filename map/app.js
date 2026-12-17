@@ -1688,7 +1688,7 @@ const syncTimer = setTimeout(() => { if ($('sync').dataset.k === 'wait') setSync
   if (SIM) { clearTimeout(syncTimer); setSync('ok'); db.doc('sim/main').get().then(doc => {
     const r = doc.data(); if (!r?.json || ((sim.player || sim.hero) && !(r.day > sim.day))) return;
     let n; try { n = JSON.parse(r.json); } catch { return; } const g = n && fitGeo(n); if (!g || invariants(n, g).length) return;
-    sim = n; geo = g; polProv = seenR = null; polSig = ''; PLAYER = sim.player || P0; $('toasts').replaceChildren(); resetTo(simView(), false); if (!sim.player && !sim.hero) simSetup(); else toast([`โหลดเซฟจากคลาวด์: ${dTH(sim.day)}`]);
+    sim = n; geo = g; polProv = seenR = null; polSig = ''; PLAYER = sim.player || P0; $('toasts').replaceChildren(); resetTo(simView(), false); if (!sim.player && !sim.hero) simSetup(); else { $('newRealm').hidden = true; picking = null; toast([`โหลดเซฟจากคลาวด์: ${dTH(sim.day)}`]); } // the setup sheet was opened while the local save was still empty
   }, () => {}); }
   db.collection('patches').onSnapshot(snap => { if (!snap.metadata.fromCache) clearTimeout(syncTimer); onRemote(snap); },
     e => { clearTimeout(syncTimer); setSync(e?.code === 'revoked' || e?.code === 'not_granted' ? 'local' : 'err'); });
