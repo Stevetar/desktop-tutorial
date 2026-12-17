@@ -994,35 +994,33 @@ function groundAt(gx, gy) { const q = cellAt(gx, gy); return q && [q[0].px, q[1]
 // what the pixel ground shows at a point (the warped bank, not the coarse cell): true only on dry land, rivers count as water
 const dryAt = (lon, lat) => { const q = cellAt(Math.floor(lon / PG), Math.floor(-lat / PG)); return !!q && q[0].land[q[1]] === 1; };
 const dryNear = (lon, lat, a0 = 0) => { if (dryAt(lon, lat)) return [lon, lat]; for (let k = 1; k <= 7; k++) for (let j = 0; j < 8; j++) { const an = a0 + j * .785, x = lon + Math.cos(an) * k * .004, y = lat + Math.sin(an) * k * .0032; if (dryAt(x, y)) return [x, y]; } return null; };
-// ---------- planned towns: lots on a street grid around a central square, like a city builder ----------
-// LOT: lot spacing in degrees; a street runs along every `cols`-th column and every `rows`-th row. Starting values
-const LOT = { sx: K * 1.3, sy: K * 1.15, cols: 4, rows: 3, built: 4 };
-// once per town position: lay the lots out from the centre (nearest first), dry land only; every other lot right on the bank becomes a raft house.
-// A few early lots are kept for what the player builds (a.blots). a.far[i] = how far out the first i+1 houses reach, so the wall can go around them
+// ---------- organic towns: the town grows along winding roads from a central square, the way an old town did ----------
+// step: spacing of road points and of houses along a road; side: how far a house stands from the road; gap: least room between two houses; rings: ring roads at these shares of the largest town's radius;
+// sq: half-width and half-height of the square per building that stands on it. Starting values, in degrees
+const BURG = { step: .0052, side: .0042, gap: .0047, clear: .003, rings: [.4, .78], sq: [.0062, .0056], built: 4 };
+// once per town position. Roads: three winding main roads leave the square, a ring road crosses them, and more roads branch outward from each ring, so a village is a few lanes and a city a web.
+// Houses line both sides of every road (a second row behind where there is room), never on water except some raft houses on the bank, sorted from the site outward so the town grows from its heart.
+// a.blots: lots kept for what the player builds; a.far[i]: how far out the first i+1 houses reach (the wall goes around them)
 function settleTown(a, s) {
-  a.spot = a.lon + ',' + a.lat; a.order = a.wet = a.roads = null;
+  a.spot = a.lon + ',' + a.lat; a.order = a.wet = null; const rnd = rng(hashStr(s.id) + 7), nb = Math.max(1, landmarks(s.name).length + (REALM[s.realm] ? 1 : 0) + .5), pw = a.pw = BURG.sq[0] * nb, ph = a.ph = BURG.sq[1];
   // the centre: the nearest spot to the site where the whole square stands on dry land (else just the nearest dry spot)
-  const big = a.big = landmarks(s.name).length + (REALM[s.realm] ? 1 : 0) > 1 ? 4 : 2, pw = (big + .5) * LOT.sx, ph = 1.45 * LOT.sy, fits = (x, y) => [[0, 0], [-pw, -ph], [pw, -ph], [-pw, ph], [pw, ph], [0, ph], [0, -ph]].every(([p, q]) => dryAt(x + p, y + q));
+  const fits = (x, y) => [[0, 0], [-pw, 0], [pw, 0], [0, ph], [0, -ph], [-pw * .7, -ph * .7], [pw * .7, -ph * .7], [-pw * .7, ph * .7], [pw * .7, ph * .7]].every(([p, q]) => dryAt(x + p, y + q));
   a.core = null; for (let k = 0; k <= 12 && !a.core; k++) for (let j = 0; j < (k ? 8 : 1); j++) { const x = a.lon + Math.cos(j * .785) * k * .004, y = a.lat + Math.sin(j * .785) * k * .0032; if (fits(x, y)) { a.core = [x, y]; break; } }
   a.core ??= dryNear(a.lon, a.lat) || [a.lon, a.lat];
-  const lim = Math.ceil((cityR(MAXH) * 1.4 + .05) / LOT.sx), lots = [], dry = (c, r) => dryAt(a.core[0] + c * LOT.sx, a.core[1] + r * LOT.sy);
-  for (let r = -lim; r <= lim; r++) for (let c = -lim; c <= lim; c++) { if (c % LOT.cols === 0 || r % LOT.rows === 0 || Math.abs(c) <= big && Math.abs(r) <= 1) continue;
-    const d = dry(c, r), bank = !d && (c + r) % 2 === 0 && (dry(c - 1, r) || dry(c + 1, r) || dry(c, r - 1) || dry(c, r + 1)); if (d || bank) lots.push([Math.hypot(a.core[0] + c * LOT.sx - a.lon, (a.core[1] + r * LOT.sy - a.lat) / .8), c, r, !d]); } // nearest to the site first, so the town grows around it on every bank
-  lots.sort((p, q) => p[0] - q[0]); a.blots = [];
-  for (let k = 5; a.blots.length < LOT.built && k < lots.length; k += 7) if (!lots[k][3]) a.blots.push(lots.splice(k, 1)[0]);
-  a.blots = a.blots.map(l => [a.core[0] + l[1] * LOT.sx, a.core[1] + l[2] * LOT.sy]); let far = 0;
-  a.far = a.houses.map((h, i) => { const l = lots[i]; if (l) { h.dx = a.core[0] + l[1] * LOT.sx - a.lon; h.dy = a.core[1] + l[2] * LOT.sy - a.lat; h.raft = l[3]; } else h.raft = !dryAt(a.lon + h.dx, a.lat + h.dy); // out of lots (a tiny island): the old scattered spot
-    return far = Math.max(far, Math.hypot(h.dx, h.dy / .8) + LOT.sx); });
-}
-// the streets inside the wall as dry runs [x0, y0, x1, y1, main, bridge] in degrees; a short wet gap on a main street is bridged. Cached per town size
-function townRoads(a, rw) {
-  if (a.roads?.rw === rw) return a.roads.runs; const runs = [], lim = Math.ceil((rw + .05) / LOT.sx) + 1, inside = (x, y) => (x - a.lon) ** 2 + ((y - a.lat) / .8) ** 2 < rw * rw;
-  const line = (x0, y0, dx, dy, n, main) => { let start = null, last = null, gap = 0; for (let k = 0; k <= n; k++) { const x = x0 + dx * k, y = y0 + dy * k, ok = k < n && inside(x, y);
-    if (ok && dryAt(x, y)) { if (last && gap) { if (gap <= 8 && main) runs.push([...last, x, y, main, true]); start = [x, y]; } else start ??= [x, y]; gap = 0; last = [x, y]; }
-    else { if (start && last && !gap) runs.push([...start, ...last, main, false]); if (ok && last) gap++; else start = last = null, gap = 0; } } };
-  for (let c = -lim; c <= lim; c++) if (c % LOT.cols === 0) line(a.core[0] + c * LOT.sx, a.core[1] - lim * LOT.sy, 0, LOT.sy / 2, lim * 4, c === 0);
-  for (let r = -lim; r <= lim; r++) if (r % LOT.rows === 0) line(a.core[0] - lim * LOT.sx, a.core[1] + r * LOT.sy, LOT.sx / 2, 0, lim * 4, r === 0);
-  a.roads = { rw, runs }; return runs;
+  const [cx, cy] = a.core, R1 = cityR(MAXH), far0 = R1 * 1.35, roads = a.roads = [], at = (ang, r, o) => { const x = o[0] + Math.cos(ang) * r, y = o[1] + Math.sin(ang) * r * .8; return [x, y, dryAt(x, y), Math.hypot(x - a.lon, (y - a.lat) / .8)]; };
+  const site = [a.lon, a.lat], spoke = (a0, r0, main, o, gate) => { const p1 = rnd() * 6.283, amp = .1 + rnd() * .16, wl = .016 + rnd() * .012, pts = []; for (let r = r0; r <= far0; r += BURG.step) pts.push(at(a0 + amp * Math.sin((r - r0) / wl + p1) * Math.min(1, (r - r0) / .015), r, o)); roads.push({ pts, main, gate }); };
+  const base = rnd() * 6.283, sq = Math.min(pw, ph / .8) * .7; for (let j = 0; j < 3; j++) spoke(base + j * 2.094 + (rnd() - .5) * .6, sq, j < 2, a.core, true);
+  // the rings and the roads that branch from them are centred on the site itself, so a town split by a river grows on every bank
+  BURG.rings.forEach((f, k) => { const rr = R1 * f, p1 = rnd() * 6.283, p2 = rnd() * 6.283, pts = [], n = Math.round(6.283 * rr / BURG.step); for (let q = 0; q <= n; q++) { const t = q / n * 6.283; pts.push(at(t, rr * (1 + .1 * Math.sin(2 * t + p1) + .06 * Math.sin(5 * t + p2)), site)); } roads.push({ pts });
+    for (let j = 0, m = k ? 7 : 4; j < m; j++) spoke(base + 1 + (j + rnd() * .5) * 6.283 / m, rr * (1 + .1 * Math.sin(2 * (base + 1 + j * 6.283 / m) + p1)), false, site, !k); });
+  const all = roads.flatMap(r => r.pts), lots = [], m = (x0, y0, x1, y1) => Math.hypot(x1 - x0, (y1 - y0) * 1.15);
+  for (const row of [1, 2]) for (const rd of roads) for (let i = 1; i < rd.pts.length - 1; i++) { const p = rd.pts[i], tx = rd.pts[i + 1][0] - rd.pts[i - 1][0], ty = rd.pts[i + 1][1] - rd.pts[i - 1][1], tl = Math.hypot(tx, ty) || 1;
+    for (const sd of [-1, 1]) { const d = BURG.side * (row * 1.15 - .15) + (rnd() - .5) * .0012, x = p[0] - ty / tl * d * sd + (rnd() - .5) * .0014, y = p[1] + tx / tl * d * sd * .9 + (rnd() - .5) * .001; let wet = !dryAt(x, y);
+      if (wet && (row > 1 || !p[2] || rnd() > .4)) continue; if (((x - cx) / (pw * 1.12)) ** 2 + ((y - cy) / (ph * 1.25)) ** 2 < 1) continue;
+      if (all.some(q => m(x, y, q[0], q[1]) < BURG.clear) || lots.some(l => m(x, y, l[1], l[2]) < BURG.gap)) continue; lots.push([Math.hypot(x - a.lon, (y - a.lat) / .8) + (row - 1) * .006 + rnd() * .004, x, y, wet]); } }
+  lots.sort((p, q) => p[0] - q[0]); a.blots = []; for (let k = 4; a.blots.length < BURG.built && k < lots.length; k += 6) if (!lots[k][3]) a.blots.push(lots.splice(k, 1)[0].slice(1, 3));
+  let far = 0; a.far = a.houses.map((h, i) => { const l = lots[i]; if (l) { h.dx = l[1] - a.lon; h.dy = l[2] - a.lat; h.raft = l[3]; } else h.raft = !dryAt(a.lon + h.dx, a.lat + h.dy); // out of lots (a tiny island): the old scattered spot
+    h.mid = Math.hypot(h.dx, h.dy / .8) < R1 * .45; return far = Math.max(far, Math.hypot(h.dx, h.dy / .8) + BURG.side); });
 }
 function cellAt(gx, gy) { // raster cell [R, index] for a ground pixel, warped
   const lon = (gx + .5) * PG, lat = -(gy + .5) * PG, R = lon > B.lon0 && lon < B.lon1 && lat > B.lat0 && lat < B.lat1 ? IR : WR, w = R.res * .45;
@@ -1123,15 +1121,17 @@ function drawCity(s, a, alpha) {
   const SP = sc >= SPR_MIN && (s.status === 'ok' || s.status === 'siege') && s.kind !== 'ruin', kit = SP && kitOf(yearNow(), lon, lat, s.owner), u = hs * .12, Rw = SP ? Math.max(R, a.far[Math.max(0, a.n - 1)] * sc) : R, own = SP ? [...new Set([...landmarks(s.name), ...(REALM[s.realm] ? [REALM[s.realm]] : []), ...(a.n > 40 ? [kit.landmark] : [])])] : [];
   const ring = front => { const nm = kit.walls[Math.min(3, a.walls)]; if (!nm) return; const n = clamp(Math.round(Rw * 5.7 / (u * 8)), 12, 220), key = n + ',' + Math.round(Rw / sc * 1e4);
     // the wall goes around the outermost house and stops at the water; a tower stands on each bank as the water gate. Cached per post count and town size
-    if (a.wet?.key !== key) { a.wet = Array.from({ length: n }, (_, j) => !dryAt(lon + Math.cos(j / n * 6.283) * (Rw + 4) / sc, lat - Math.sin(j / n * 6.283) * (Rw + 4) * .82 / sc)); a.wet.key = key; }
+    if (a.wet?.key !== key) { a.wet = Array.from({ length: n }, (_, j) => !dryAt(lon + Math.cos(j / n * 6.283) * (Rw + 4) / sc, lat - Math.sin(j / n * 6.283) * (Rw + 4) * .82 / sc)); a.wet.key = key;
+      for (const rd of a.roads) if (rd.gate) { const q = rd.pts.find(q => q[3] > Rw / sc); if (q && q[2]) a.wet[((Math.round(Math.atan2(-(q[1] - lat) / .82, q[0] - lon) / 6.283 * n) % n) + n) % n] = true; } } // a road leaving town opens a gate: the gap gets a tower on each side like a water gate
     for (let j = 0; j < n; j++) { if (a.wet[j]) continue; const t = j / n * 6.283, sn = Math.sin(t), gate = a.wet[(j + 1) % n] || a.wet[(j + n - 1) % n]; if (sn >= 0 === front) spr(gate || a.walls > 1 && j % Math.round(n / 8) === 0 ? kit.b.fort : nm, x0 + Math.cos(t) * (Rw + 4), y0 + sn * (Rw + 4) * .82 + u * 4, u); } };
-  if (SP) { // streets (edge first, then the surface, so crossings join), bridges, then the paved square in the middle
-    const runs = townRoads(a, Math.round(Rw / sc * 1e4) / 1e4), seg = (q, w, col) => { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(Math.round(X(q[0])), Math.round(Y(q[1]))); ctx.lineTo(Math.round(X(q[2])), Math.round(Y(q[3]))); ctx.stroke(); };
-    ctx.lineCap = 'square'; for (const q of runs) if (!q[5]) seg(q, Math.round(u * (q[4] ? 9 : 6)), '#8a6c44'); for (const q of runs) if (!q[5]) seg(q, Math.round(u * (q[4] ? 7 : 4)), q[4] ? '#d9c9a0' : '#c9ab78');
-    ctx.lineCap = 'butt'; for (const q of runs) if (q[5]) { seg(q, Math.round(u * 9), '#4a3220'); seg(q, Math.round(u * 6), '#a87a48'); ctx.setLineDash([u * 2, u * 2]); seg(q, Math.round(u * 6), '#84603a'); ctx.setLineDash([]); }
-    const pw = (a.big + .5) * LOT.sx * sc, ph = 1.45 * LOT.sy * sc, px = Math.round(X(a.core[0]) - pw), py = Math.round(Y(a.core[1]) - ph);
-    ctx.fillStyle = '#8a7a5a'; ctx.fillRect(px - 2, py - 2, pw * 2 + 4, ph * 2 + 4); ctx.fillStyle = '#d8ccae'; ctx.fillRect(px, py, pw * 2, ph * 2);
-    ctx.fillStyle = '#c4b694'; for (let x = px + u * 6; x < px + pw * 2 - u * 2; x += u * 12) for (let y = py + u * 6; y < py + ph * 2 - u * 2; y += u * 12) ctx.fillRect(Math.round(x), Math.round(y), Math.max(1, Math.round(u * 2)), Math.max(1, Math.round(u * 2)));
+  if (SP) { // roads inside the wall (edge first, then the surface, so crossings join), wooden bridges over short water on the main roads, then the paved square
+    const rw = Rw / sc + .002, path = (bridge) => { ctx.beginPath(); for (const rd of a.roads) { let pen = false, gap = 0, last = null; for (const q of rd.pts) { const ok = q[3] <= rw;
+      if (ok && q[2]) { if (bridge) { if (last && gap && gap <= 5 && rd.main) { ctx.moveTo(X(last[0]), Y(last[1])); ctx.lineTo(X(q[0]), Y(q[1])); } } else if (pen && !gap) ctx.lineTo(X(q[0]), Y(q[1])); else ctx.moveTo(X(q[0]), Y(q[1])); pen = true; gap = 0; last = q; }
+      else if (ok && last) gap++; else { pen = false; last = null; gap = 0; } } } ctx.stroke(); };
+    ctx.lineCap = ctx.lineJoin = 'round'; for (const [col, w] of [['#8a6c44', u * 6.5], ['#cdb284', u * 4.5]]) { ctx.strokeStyle = col; ctx.lineWidth = w; path(false); }
+    ctx.lineCap = 'butt'; for (const [col, w, dash] of [['#4a3220', u * 7, []], ['#a87a48', u * 5, []], ['#84603a', u * 5, [u * 2, u * 2]]]) { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.setLineDash(dash); path(true); } ctx.setLineDash([]); ctx.lineJoin = 'miter';
+    const cxp = X(a.core[0]), cyp = Y(a.core[1]), sqr = k => { ctx.beginPath(); for (let j = 0; j <= 18; j++) { const t = j / 18 * 6.283, f = k * (1 + .07 * Math.sin(3 * t + a.pw * 9e3) + .05 * Math.sin(5 * t)); ctx.lineTo(cxp + Math.cos(t) * a.pw * sc * f, cyp + Math.sin(t) * a.ph * sc * f); } ctx.fill(); };
+    ctx.fillStyle = '#8a7a5a'; sqr(1.06); ctx.fillStyle = '#d8ccae'; sqr(1); ctx.fillStyle = '#c4b694'; for (let j = 0; j < 14; j++) ctx.fillRect(Math.round(cxp + Math.cos(j * 2.4) * a.pw * sc * .12 * Math.sqrt(j * 3)), Math.round(cyp + Math.sin(j * 2.4) * a.ph * sc * .12 * Math.sqrt(j * 3)), Math.max(1, Math.round(u * 2)), Math.max(1, Math.round(u * 2)));
     ring(false); }
   const late = []; // the town's own buildings go on top of the houses so they are never hidden
   a.order ??= a.houses.map((_, i) => i).sort((p, q) => a.houses[q].dy - a.houses[p].dy); // back to front, once: house spots never move
@@ -1148,10 +1148,10 @@ function drawCity(s, a, alpha) {
     if (bd > 0) { roof = (now / 90 + i) % 2 < 1 || RM.matches ? '#e8742a' : '#ffb347'; if (Math.random() < .02) emit(lon + h.dx, lat + h.dy, Math.random() < .4 ? 'ember' : 'black'); }
     if (ruinK > 0) { const from = a.fromBurn ? [232, 116, 42] : rgb(roof), t = ruinK; roof = `rgb(${lerp(from[0], 109, t)},${lerp(from[1], 106, t)},${lerp(from[2], 102, t)})`; }
     ctx.globalAlpha = alpha * al;
-    if (SP) { const big = i < own.length, nm = big ? own[i] : afloat ? kit.raft || kit.house : h.sh > .72 ? kit.house2 : kit.house, uu = u * (big ? 1.4 : .9 + (h.sz - .8) * .2) * (k < 1 ? ease(k) * 1.15 : 1);
+    if (SP) { const big = i < own.length, nm = big ? own[i] : afloat ? kit.raft || kit.house : h.sh > (h.mid ? .45 : .88) ? kit.house2 : kit.house, uu = u * (big ? 1.5 : (h.mid ? .95 : .8) + (h.sz - .8) * .25) * (k < 1 ? ease(k) * 1.15 : 1);
       if (!afloat && !big) { ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(x + uu * 5, y + uu * 2.2, uu * 10, uu * 2.6, .25, 0, 7); ctx.fill(); }
-      if (!lite && !big && !afloat && i % 5 === 1) spr(kit.tree, x + uu * 9, y - uu * 3, uu * .8);
-      if (big) { late.push([nm, X(a.core[0]) + (i - (own.length - 1) / 2) * Math.min(46 * u, (a.big * 2 + 1) * LOT.sx * sc / own.length), Y(a.core[1]) + u * 8, uu]); } else spr(nm, x, y + uu * 2, uu); continue; }
+      if (!lite && !big && !afloat && (h.mid ? i % 7 === 1 : i % 2)) spr(kit.tree, x + uu * (i % 3 ? 10 : -10), y - uu * 2, uu * .85);
+      if (big) { late.push([nm, X(a.core[0]) + (i - (own.length - 1) / 2) * a.pw * sc * 1.7 / Math.max(1, own.length), Y(a.core[1]) + a.ph * sc * (i % 2 ? .55 : .25), uu]); } else spr(nm, x, y + uu * 2, uu); continue; }
     if (afloat) { ctx.fillStyle = '#6b4a2b'; ctx.fillRect(x - w * .8, y + w * .2, w * 1.6, w * .35); } // a house over water stands on a raft
     ctx.fillStyle = '#e9dcc0'; ctx.fillRect(x - w / 2, y - w * .3, w, w * .6);
     ctx.fillStyle = roof; ctx.fillRect(x - w * .6, y - w * .65, w * 1.2, w * .4);
@@ -1210,7 +1210,7 @@ function drawCity(s, a, alpha) {
   if (s.status === 'closed') { const x = x0, y = y0 + R + hs * 3; ctx.strokeStyle = '#333'; ctx.lineWidth = 2; ctx.setLineDash([4, 2]); ctx.beginPath(); ctx.moveTo(x - R * .6, y); ctx.lineTo(x + R * .6, y); ctx.stroke(); ctx.setLineDash([]); xMark(x, y, Math.max(5, hs * 1.5)); }
   // flag
   const fc = state.factions[s.owner]?.color || '#999', fh = Math.max(8, hs * 3);
-  const [fx, fy] = sc >= SPR_MIN && a.core ? [X(a.core[0]) - (a.big + .5) * LOT.sx * sc + 3, Y(a.core[1]) + 1.45 * LOT.sy * sc] : [x0, y0]; // in the sprite scene the flag flies at the corner of the square, not over the buildings
+  const [fx, fy] = sc >= SPR_MIN && a.core ? [X(a.core[0]) - a.pw * sc * .9, Y(a.core[1]) + a.ph * sc * .5] : [x0, y0]; // in the sprite scene the flag flies at the corner of the square, not over the buildings
   ctx.fillStyle = '#3a2a1a'; ctx.fillRect(fx - 1, fy - fh, 2, fh); ctx.fillStyle = fc; ctx.fillRect(fx + 1, fy - fh, fh * .7, fh * .45);
   ctx.globalAlpha = 1;
 }
