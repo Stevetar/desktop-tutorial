@@ -89,6 +89,25 @@ export function route(geo, from, to, bySea = false, pass = null) { // pass(i) fa
 }
 
 // a leg between neighbouring provinces: by land, else by sea
+// trade ships sail a real sea path: breadth-first over SEA.res° sea cells in a box around the two ports, then pulled straight wherever the line stays on water
+// ponytail: the box (pad° around both ports, at most max cells) cannot round a continent; a world-wide sea graph if far routes are wanted
+const SEA = { res: .25, pad: 12, max: 250000 };
+export function seaWay(geo, a, b) {
+  const A = geo.seats[a], B = geo.seats[b], R = SEA.res, x0 = Math.min(A.lon, B.lon) - SEA.pad, y0 = Math.min(A.lat, B.lat) - SEA.pad, W = Math.ceil((Math.abs(A.lon - B.lon) + 2 * SEA.pad) / R), H = Math.ceil((Math.abs(A.lat - B.lat) + 2 * SEA.pad) / R);
+  if (W * H > SEA.max) return null;
+  const wet = new Int8Array(W * H), sea = (x, y) => x >= 0 && y >= 0 && x < W && y < H && (wet[y * W + x] ||= geo.provAt(x0 + (x + .5) * R, y0 + (y + .5) * R) < 0 ? 1 : -1) > 0, at = i => [x0 + (i % W + .5) * R, y0 + ((i / W | 0) + .5) * R];
+  // the water nearest each port, within 4 cells
+  const near = s => { const cx = Math.floor((s.lon - x0) / R), cy = Math.floor((s.lat - y0) / R); let best = -1, bd = 1e9; for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) if (dx * dx + dy * dy < bd && sea(cx + dx, cy + dy)) { bd = dx * dx + dy * dy; best = (cy + dy) * W + cx + dx; } return best; };
+  const s = near(A), t = near(B); if (s < 0 || t < 0) return null;
+  const prev = new Int32Array(W * H).fill(-2), q = [s]; prev[s] = -1;
+  for (let h = 0; h < q.length && prev[t] === -2; h++) { const u = q[h], ux = u % W, uy = u / W | 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) { const v = (uy + dy) * W + ux + dx; if (sea(ux + dx, uy + dy) && prev[v] === -2) { prev[v] = u; q.push(v); } } }
+  if (prev[t] === -2) return null;
+  const cells = []; for (let v = t; v >= 0; v = prev[v]) cells.unshift(at(v));
+  const clear = (p, c) => { const n = Math.ceil(Math.hypot(c[0] - p[0], c[1] - p[1]) / R * 2); for (let k = 1; k < n; k++) if (!sea(Math.floor((p[0] + (c[0] - p[0]) * k / n - x0) / R), Math.floor((p[1] + (c[1] - p[1]) * k / n - y0) / R))) return false; return true; };
+  const out = [[A.lon, A.lat], cells[0]]; for (let i = 0; i < cells.length - 1;) { let j = cells.length - 1; while (j > i + 1 && !clear(cells[i], cells[j])) j--; out.push(cells[j]); i = j; }
+  out.push([B.lon, B.lat]); return out.map(p => [+p[0].toFixed(2), +p[1].toFixed(2)]);
+}
+export const tradeGain = (geo, r) => r.n * RULES.tradeShip * Math.min(RULES.tradeFarMax, 1 + r.km / RULES.tradeFar) * (geo.seats[r.from].res !== geo.seats[r.to].res ? RULES.tradeMix : 1);
 export const edge = (geo, a, b) => geo.adj[a].find(e => e[0] === b) || geo.sea[a].find(e => e[0] === b);
 
 // ---------- game state ----------
@@ -143,6 +162,8 @@ export const RULES = { truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays:
   // navy: a crossing past a bigger enemy fleet loses up to seaLoss of the army; warring fleets in reach fight monthly, the loser is blockaded (tax × blockadeTax)
   seaLoss: .3, fleetClash: .05, blockadeTax: .7,
   goodTrade: 4, goodFood: .25, ironDiscount: .3,
+  // trade routes: a ship on a route pays tradeShip a month, more the farther it sails (× 1 + km/tradeFar, at most tradeFarMax) and × tradeMix when the two ports sell different goods; tradeCap ships a route; the other port's realm earns tradeShare of it
+  tradeShip: .25, tradeCap: 10, tradeFar: 1500, tradeFarMax: 3, tradeMix: 1.5, tradeShare: .5,
   // supply: an army outside our and our friends' land costs double upkeep and loses attrition a month (twice that when no land of ours is next door, half when we hold a food good)
   // building without the material (BUILD_NEEDS) means importing it: cost × importCost. autoDays: how far the player's automation marches on its own
   attrition: .02, importCost: 1.5, autoDays: 30,
@@ -436,6 +457,20 @@ export function command(st, geo, c) {
       const cost = Math.ceil(n * RULES.shipCost * dear(co, 'ships')); if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost})`);
       co.treasury -= cost; st.queue.push({ kind: 'ships', by: c.by, n, start: st.day, due: st.day + RULES.shipDays }); return { ok: true, days: RULES.shipDays, cost };
     }
+    case 'trade': { // { by, prov, to, n } trade ships sail between our port and another port; n 0 closes the route
+      // ponytail: ships on a route still count as the realm's fleet (they carry armies and fight too); a separate merchant pool if that proves too generous
+      const co = st.countries[c.by], n = Math.round(c.n ?? RULES.tradeCap);
+      if (!co || !geo.seats[c.prov] || !geo.seats[c.to] || !(n >= 0)) return no('คำสั่งเส้นทางค้าไม่ครบ');
+      const rs = co.routes ??= [], old = rs.findIndex(r => r.from === c.prov && r.to === c.to);
+      if (!n) { if (old < 0) return no('ไม่มีเส้นทางค้านี้'); rs.splice(old, 1); return { ok: true }; }
+      if (st.provinces[c.prov].controller !== c.by || !geo.seats[c.prov].coast) return no('ต้นทางต้องเป็นเมืองท่าที่เราควบคุม');
+      if (c.to === c.prov || !geo.seats[c.to].coast) return no('ปลายทางต้องเป็นเมืองท่าอีกแห่ง');
+      const host = st.provinces[c.to].controller; if (host && atWar(st, c.by, host)) return no('ค้ากับคู่สงครามไม่ได้');
+      const way = seaWay(geo, c.prov, c.to); if (!way) return no('ไม่มีทางเรือไปถึงเมืองนั้น (ไกลเกินไปหรือไม่ติดทะเลเดียวกัน)');
+      const m = Math.min(n, RULES.tradeCap, co.ships - rs.reduce((k, r, i) => k + (i === old ? 0 : r.n), 0)); if (m < 1) return no('ไม่มีเรือว่าง (ต่อเรือเพิ่มก่อน)');
+      const r = { from: c.prov, to: c.to, n: m, way, km: Math.round(way.reduce((k, v, i) => k + (i ? dist({ lon: way[i - 1][0], lat: way[i - 1][1] }, { lon: v[0], lat: v[1] }) : 0), 0)) };
+      old < 0 ? rs.push(r) : rs[old] = r; return { ok: true, ships: m, gain: +tradeGain(geo, r).toFixed(1), note: `⚓ เรือค้า ${m} ลำ แล่นไป${geo.seats[c.to].name} ได้ราว ${tradeGain(geo, r).toFixed(1)}฿ ต่อเดือน` };
+    }
     case 'project': { // { by, id, name, tech, needs?: [unit or building ids] } research a new unit type
       const co = st.countries[c.by], tech = Math.round(c.tech), needs = c.needs || [];
       if (!co || !/^[a-z][a-z0-9_]{1,23}$/.test(c.id || '') || !c.name) return no('โครงการต้องมี id (a-z) และชื่อ');
@@ -518,6 +553,13 @@ export function step(st, geo) {
       if (p.closed) { pop[p.controller].tax -= p.pop * (1 - RULES.closedTax); return; } // closed gates: no trade, no market days
       if (GOODS[g][2] === 'trade') trade[p.controller] = (trade[p.controller] || 0) + RULES.goodTrade;
       else if (GOODS[g][2] === 'food') pop[p.controller].tax += st.settlements.filter(t => t.prov === i).reduce((n, t) => n + t.pop, p.pop) * RULES.goodFood; });
+    for (const [id, co] of Object.entries(st.countries)) if (co.routes?.length) { // trade routes: lost ships shrink the newest routes first and a route ends when its home port is lost (or the camp moves on); no pay under blockade, at war with the other port, or when either gate is closed
+      let over = co.routes.reduce((k, r) => k + r.n, 0) - co.ships;
+      for (let i = co.routes.length - 1; i >= 0 && over > 0; i--) { const cut = Math.min(over, co.routes[i].n); co.routes[i].n -= cut; over -= cut; }
+      co.routes = co.routes.filter(r => r.n > 0 && st.provinces[r.from].controller === id); if (co.blockade > st.day) continue;
+      for (const r of co.routes) { const host = st.provinces[r.to].controller; if (st.provinces[r.from].controller !== id || st.provinces[r.from].closed || st.provinces[r.to].closed || host && atWar(st, id, host)) continue;
+        const g = tradeGain(geo, r); trade[id] = (trade[id] || 0) + g; if (host && host !== id) trade[host] = (trade[host] || 0) + g * RULES.tradeShare; }
+    }
     for (const [id, co] of Object.entries(st.countries)) {
       const P = pop[id] || { pop: 0, tax: 0, mp: 0 }; co.treasury += (P.tax * RULES.taxPerPop * (co.taxRate ?? 1) * (aiPerk(co) ? RULES.aiTax : 1) + (trade[id] || 0) + (aiPerk(co) ? RULES.aiGold : 0)) * (co.blockade > st.day ? RULES.blockadeTax : 1) - (men[id] || 0) / 1000 * RULES.upkeepPer1000;
       co.manpower = Math.min(Math.max(Math.round(P.mp * RULES.manpowerCapPerPop), co.manpower), co.manpower + Math.round(P.mp * RULES.manpowerPerPop * (co.levy ?? 6) / 6)); // ponytail: above the cap it just stops growing, so a fresh realm keeps its starting draft
@@ -761,13 +803,13 @@ export function orderGuide(st, geo) {
   return [`คำสั่งที่ใช้ได้ (ตอบเป็นบล็อก \`\`\`orders [ ... ] \`\`\` ฝ่าย ${me} เท่านั้น จังหวัดใส่เป็น id ได้):`,
     '{"type":"move","army":ID,"to":"จังหวัด"} · {"type":"retreat","army":ID} · {"type":"recruit","prov":"จังหวัด","unit":"' + [...Object.keys(UNIT_TYPES), ...Object.keys(st.units || {}).filter(u => !st.units[u].by || st.units[u].by === me)].filter(u => unitOf(st, u).tech <= co.tech.land).join('|') + '","men":N} (ยูนิตอื่นต้องรอเทคสูงขึ้นหรือวิจัยด้วย project)',
     ...(campOf(st, geo, me) ? [`{"type":"camp","lon":X,"lat":Y} ย้ายค่ายหลวงทั้งค่ายไปตั้งที่ใหม่ (คนไม่เกิน ${RULES.campPop} · วันละ ${RULES.campSpeed} กม. · ทัพในค่ายไปด้วย · ตั้งในแดนคนอื่นได้แต่เขาจะไม่พอใจ)${co.move ? ` · กำลังย้าย ถึงวัน ${co.move.due}` : ''} · "ย้ายค่าย/รื้อค่าย/อพยพไป…" = camp`] : []),
-    '{"type":"found","lon":X,"lat":Y,"name":"ชื่อ"} · {"type":"build","settlement":ID,"building":"farm|market|barracks|fort|hospital"} (เมืองละ 1 อย่างต่อครั้ง) · {"type":"ships","prov":"จังหวัด","n":N}',
+    '{"type":"found","lon":X,"lat":Y,"name":"ชื่อ"} · {"type":"build","settlement":ID,"building":"farm|market|barracks|fort|hospital"} (เมืองละ 1 อย่างต่อครั้ง) · {"type":"ships","prov":"จังหวัด","n":N} · {"type":"trade","prov":"เมืองท่าของเรา","to":"เมืองท่าปลายทาง","n":จำนวนเรือ (0 = เลิก)}',
     '{"type":"declare","target":"ฝ่าย"} (ถ้าเสียเปรียบระบบจะขอ "confirm":true) · {"type":"peace","target":"ฝ่าย","annex":true|false} หรือเรียกเป็นรายเมือง {"type":"peace","target":"ฝ่าย","provs":["จังหวัด",...]} (ได้ไม่เกินจำนวนเมืองที่ยึดได้สุทธิ · สันติภาพทุกแบบ = สงบศึก 5 ปี) · {"type":"project","id":"a-z","name":"ชื่อ","tech":N,"needs":["musket","barracks"]} (needs = ยูนิต/อาคารที่ต้องมีอยู่แล้วก่อนเริ่ม ไม่ใช่สิ่งที่จะได้ ปกติไม่ต้องใส่)',
     'การทูต (อีกฝ่ายอาจปฏิเสธ ระบบจะบอกเหตุผล): {"type":"alliance","target":"ฝ่าย"} · {"type":"vassal","target":"ฝ่าย"} (ให้เขาเป็นประเทศราชเรา) · {"type":"submit","target":"ฝ่าย"} (เรายอมเป็นประเทศราช) · {"type":"break","target":"ฝ่าย"} (ยกเลิกพันธมิตร/สิทธิ์ผ่านแดน) · {"type":"access","target":"ฝ่าย"} (ขอทางผ่านแดนเขา) · {"type":"access","target":"ฝ่าย","give":true} (ให้เขาผ่านแดนเรา) · {"type":"gift","target":"ฝ่าย","gold":N} · ' + `ก่อโรคโดยตั้งใจ 3 ขั้น: 1) ศึกษาตำราโรค {"type":"lore"} (${RULES.loreCost} เงิน ${RULES.loreDays} วัน) 2) เพาะเชื้อจากเมืองเราที่กำลังมีโรคหรือเพิ่งหาย {"type":"strain","prov":"จังหวัด"} (${RULES.strainCost} เงิน · รั่วระบาดในเมืองเรา ${RULES.strainLeak * 100}%) 3) ปล่อยเชื้อ {"type":"plague","prov":"จังหวัด"} (ใช้เชื้อ 1 ชุด · ได้เฉพาะเมืองศัตรูติดแดนเราหรือที่เราล้อมอยู่ · ${RULES.plotCost} เงิน · สำเร็จ ${RULES.plotWorks * 100}% · ถูกจับได้ ${RULES.plotCaught * 100}% แล้วทุกประเทศเกลียดเราและเหยื่อประกาศสงคราม · โรคอาจลามกลับมาแดนเรา · ระบบแจ้งผลให้ผู้เล่นเองหลังคำสั่งทำงาน ห้ามเล่าว่าสำเร็จหรือล้มเหลวล่วงหน้า)` + ' · {"type":"general","army":ID,"name":"ชื่อแม่ทัพ"}',
-    'ผู้เล่นพูดภาษาธรรมดา ไม่ใช้ชื่อคำสั่ง ให้ตีความเจตนาแล้วแปลงเอง ตัวอย่าง: "ยกทัพ/เคลื่อนพล/ไปตั้งรับที่…" = move · "ถอย/หนี/ถอนทัพ" = retreat · "เกณฑ์ไพร่/ระดมพล/หาทหารเพิ่ม/ฝึกทหารปืน" = recruit · "สร้าง/ขยาย/ทำนา/เปิดตลาด/ตั้งค่าย/ก่อกำแพง" = build · "ตั้งหมู่บ้าน/บุกเบิก/ส่งคนไปอยู่" = found · "ต่อเรือ/สร้างกองเรือ" = ships · "ตีเมือง/บุก/ทำศึกกับ/ไม่ไว้หน้า…" = declare (+ move ทัพไปเมืองเขา) · "สงบศึก/เจรจา/ขอหย่าศึก/ยอมความ" = peace · "ขอเมือง…/เอาเมือง…มาเป็นของเรา" = peace provs · "ยึดทั้งหมด/ผนวก/กลืนแผ่นดิน" = peace annex · "ผูกมิตร/ทำไมตรี/ขอเป็นพันธมิตร" = alliance · "ให้ยอมสวามิภักดิ์/ให้ส่งบรรณาการมา" = vassal · "ยอมอ่อนน้อม/ขอเป็นเมืองขึ้น" = submit · "ตัดไมตรี/เลิกเป็นพันธมิตร/ปิดด่าน" = break · "ขอทางผ่าน/ขอยืมทาง" = access · "เปิดด่านให้…ผ่าน" = access give · "ส่งของขวัญ/ส่งบรรณาการ/ติดสินบน/ซื้อใจ" = gift · "แต่งตั้งแม่ทัพ/ให้…คุมทัพ" = general · "ค้นคว้า/ให้ช่างฝรั่งคิด/พัฒนาอาวุธ" = project · "แอบปล่อยโรค/วางยา/ส่งคนป่วยเข้าไป" = plague · "ให้หมอหลวงศึกษาโรค/หาวิธีทำให้เกิดโรค" = lore · "เก็บเชื้อ/เพาะเชื้อจากเมือง…" = strain · "ปิดเมือง/ปิดประตูเมือง/กักโรค" = quarantine · "เปิดเมือง" = quarantine open · "สร้างโรงหมอ/โอสถศาลา" = build hospital',
+    'ผู้เล่นพูดภาษาธรรมดา ไม่ใช้ชื่อคำสั่ง ให้ตีความเจตนาแล้วแปลงเอง ตัวอย่าง: "ยกทัพ/เคลื่อนพล/ไปตั้งรับที่…" = move · "ถอย/หนี/ถอนทัพ" = retreat · "เกณฑ์ไพร่/ระดมพล/หาทหารเพิ่ม/ฝึกทหารปืน" = recruit · "สร้าง/ขยาย/ทำนา/เปิดตลาด/ตั้งค่าย/ก่อกำแพง" = build · "ตั้งหมู่บ้าน/บุกเบิก/ส่งคนไปอยู่" = found · "ต่อเรือ/สร้างกองเรือ" = ships · "ส่งเรือไปค้า/เปิดเส้นทางค้า/แต่งสำเภาไป…" = trade · "ตีเมือง/บุก/ทำศึกกับ/ไม่ไว้หน้า…" = declare (+ move ทัพไปเมืองเขา) · "สงบศึก/เจรจา/ขอหย่าศึก/ยอมความ" = peace · "ขอเมือง…/เอาเมือง…มาเป็นของเรา" = peace provs · "ยึดทั้งหมด/ผนวก/กลืนแผ่นดิน" = peace annex · "ผูกมิตร/ทำไมตรี/ขอเป็นพันธมิตร" = alliance · "ให้ยอมสวามิภักดิ์/ให้ส่งบรรณาการมา" = vassal · "ยอมอ่อนน้อม/ขอเป็นเมืองขึ้น" = submit · "ตัดไมตรี/เลิกเป็นพันธมิตร/ปิดด่าน" = break · "ขอทางผ่าน/ขอยืมทาง" = access · "เปิดด่านให้…ผ่าน" = access give · "ส่งของขวัญ/ส่งบรรณาการ/ติดสินบน/ซื้อใจ" = gift · "แต่งตั้งแม่ทัพ/ให้…คุมทัพ" = general · "ค้นคว้า/ให้ช่างฝรั่งคิด/พัฒนาอาวุธ" = project · "แอบปล่อยโรค/วางยา/ส่งคนป่วยเข้าไป" = plague · "ให้หมอหลวงศึกษาโรค/หาวิธีทำให้เกิดโรค" = lore · "เก็บเชื้อ/เพาะเชื้อจากเมือง…" = strain · "ปิดเมือง/ปิดประตูเมือง/กักโรค" = quarantine · "เปิดเมือง" = quarantine open · "สร้างโรงหมอ/โอสถศาลา" = build hospital',
     'ตีความตัวเลขไทย (หมื่น = 10000 · สองพัน = 2000 · ครึ่งหนึ่ง/ทั้งหมด = คำนวณจากที่มี) · "ทัพหลวง/ทัพใหญ่" = กองทัพเราที่ใหญ่สุด · ประโยคเดียวสั่งได้หลายคำสั่ง ให้ใส่ครบทุกข้อ · ถ้ากำกวมจริงหรือไม่มีคำสั่งรองรับ ให้ถามกลับหรือบอกตรงๆ ว่าทำไม่ได้ อย่าแต่งว่าทำให้แล้ว',
     `วัน ${st.day} · กำลังทัพเรา ${Math.round(might(st, me))} · เงิน ${Math.floor(co.treasury)} · กำลังพล ${co.manpower} · เรือ ${co.ships} · เทค ${co.tech.land} · สงคราม: ${st.wars.filter(w => w.includes(me)).map(w => w[0] === me ? w[1] : w[0]).map(f => `${f} (เรือ ${st.countries[f].ships} · เรายึดเขา ${st.provinces.filter(p => p.owner === f && p.controller === me).length} เขายึดเรา ${st.provinces.filter(p => p.owner === me && p.controller === f).length} จังหวัด)`).join(', ') || '-'}${co.blockade > st.day ? ' · ⚓ ถูกปิดอ่าว ภาษีลด' : ''}`,
-    'ทัพเรือ: ข้ามทะเลขณะศัตรูมีเรือมากกว่าและมีท่าในระยะ จะถูกสกัดจมทหารได้ถึง 30% · กองเรือของคู่สงครามที่อยู่ในระยะรบกันทุกเดือน ฝ่ายแพ้ถูกปิดอ่าว (ต่อเรือเพิ่มด้วย ships)',
+    'ทัพเรือ: ข้ามทะเลขณะศัตรูมีเรือมากกว่าและมีท่าในระยะ จะถูกสกัดจมทหารได้ถึง 30% · กองเรือของคู่สงครามที่อยู่ในระยะรบกันทุกเดือน ฝ่ายแพ้ถูกปิดอ่าว (ต่อเรือเพิ่มด้วย ships) · เส้นทางค้า (trade): เรือแล่นระหว่างเมืองท่า ได้เงินทุกเดือน ยิ่งไกลและสินค้าต่างกันยิ่งได้มาก หยุดจ่ายเมื่อถูกปิดอ่าวหรือรบกับปลายทาง',
     `เสบียง: ทัพนอกแดนเรา/พันธมิตร ค่าบำรุง 2 เท่า · อยู่ได้โดยไม่เสียคน ไพร่ 1 เดือน ปืนคาบศิลา 2 ไรเฟิล 3 ทหารราบ/ยานเกราะ 4 (ทัพผสมนับหน่วยที่แย่สุด) เลยจากนั้นล้มตายเดือนละ ${RULES.attrition * 100}% (×2 ไม่มีแดนเราติดกัน · ×2 หน้าฝน พ.ค.–ต.ค. ในเอเชีย · ×2 ยานเกราะไม่มีน้ำมัน · ×½ มีแหล่งอาหาร) · ทัพริมทะเลไม่เสียคนถ้าเรือเราพอขนทั้งทัพและไม่ถูกปิดอ่าว · ${monsoon(st, geo.seats[co.capital]) ? '🌧 ตอนนี้หน้าฝน ไม่ควรยกทัพลึก' : 'ตอนนี้หน้าแล้ง'} · ทัพเรานอกแดน: ${st.armies.filter(a => a.owner === me && a.abroad).map(a => `${a.id} ${a.abroad}/${supplyOf(st, a)} เดือน`).join(', ') || '-'} · ระบบอัตโนมัติจะไม่ยกทัพไปไกลเกิน ${RULES.autoDays} วันเดิน ศึกไกลต้องสั่ง move เอง`,
     'วัสดุก่อสร้าง (ไม่มีในแดน = ต้องนำเข้า ราคา ×' + RULES.importCost + '): ' + Object.entries(BUILD_NEEDS).map(([k, g]) => `${BUILDINGS[k]?.name || 'เรือ'} ใช้${GOODS[g]?.[0] || (g === 'food' ? 'แหล่งอาหาร' : 'สินค้าการค้า')}${dear(co, k) > 1 ? ' ✗' : ' ✓'}`).join(' · '),
     ...(aiPerk(co) ? ['ทีม AI และหุ่นยนต์ของเรา (มีผลในระบบจริง): วิจัย project และก่อสร้างเร็วขึ้นเท่าตัว ค่าวิจัยครึ่งราคา ภาษี ×1.5 และแรงงานหุ่นได้เงินเพิ่มเดือนละ ' + RULES.aiGold] : []),
