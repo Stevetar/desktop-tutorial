@@ -1075,7 +1075,7 @@ function emit(lon, lat, type) {
 const SPR_MIN = 2000, yearNow = () => SIM ? eraOf().year + sim.day / 365.25 : 1771 + simDay / 365.25;
 let lite = false, frameEma = .016;
 // u = screen px per sprite pixel; (x, y) is the sprite's foot. Whole pixels keep the edges crisp
-function spr(name, x, y, u) { const c = sprite(name), w = Math.round(c.width * u), h = Math.round(c.height * u); ctx.imageSmoothingEnabled = false; ctx.drawImage(c, Math.round(x - w / 2), Math.round(y - h), w, h); }
+function spr(name, x, y, u) { const c = sprite(name), w = Math.round(c.width * u / c.k), h = Math.round(c.height * u / c.k); ctx.imageSmoothingEnabled = false; ctx.drawImage(c, Math.round(x - w / 2), Math.round(y - h), w, h); }
 function drawCity(s, a, alpha) {
   const [lon, lat] = sitePos(a), x0 = X(lon), y0 = Y(lat), sc = cam.s, R = cityR(a.n) * sc;
   if (!onScreen(x0, y0, R + 80) || fogged(lon, lat)) return;
@@ -1102,7 +1102,11 @@ function drawCity(s, a, alpha) {
     // the wall stops at the water; a tower stands on each bank as the water gate. Cached per post count (it changes with zoom)
     if (a.wet?.length !== n) a.wet = Array.from({ length: n }, (_, j) => !dryAt(lon + Math.cos(j / n * 6.283) * (R + 4) / sc, lat - Math.sin(j / n * 6.283) * (R + 4) * .82 / sc));
     for (let j = 0; j < n; j++) { if (a.wet[j]) continue; const t = j / n * 6.283, sn = Math.sin(t), gate = a.wet[(j + 1) % n] || a.wet[(j + n - 1) % n]; if (sn >= 0 === front) spr(gate || a.walls > 1 && j % Math.round(n / 8) === 0 ? kit.b.fort : nm, x0 + Math.cos(t) * (R + 4), y0 + sn * (R + 4) * .82 + u * 4, u); } };
-  if (SP) ring(false);
+  if (SP) { // footpaths from the centre to every fourth house, only where the way is dry
+    ctx.lineCap = 'round'; for (const [col, lw] of [['rgba(120,92,58,.55)', u * 4.4], ['rgba(196,168,120,.8)', u * 3]]) { ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath();
+      for (let i = 0; i < a.n; i += 4) { const h = a.houses[i], cx = a.core[0] - lon, cy = a.core[1] - lat; if (h.raft || !dryAt(lon + (h.dx + cx) / 2, lat + (h.dy + cy) / 2) || !dryAt(lon + h.dx * .75 + cx * .25, lat + h.dy * .75 + cy * .25) || !dryAt(lon + h.dx * .25 + cx * .75, lat + h.dy * .25 + cy * .75)) continue;
+        ctx.moveTo(X(a.core[0]), Y(a.core[1]) + u * 2); ctx.lineTo(x0 + h.dx * sc, y0 - h.dy * sc + u * 2); } ctx.stroke(); } ctx.lineCap = 'butt';
+    ring(false); }
   a.order ??= a.houses.map((_, i) => i).sort((p, q) => a.houses[q].dy - a.houses[p].dy); // back to front, once: house spots never move
   for (const i of a.order) {
     const h = a.houses[i]; if (i >= a.n && (h.died === null || now - h.died > 500)) continue;
@@ -1118,7 +1122,7 @@ function drawCity(s, a, alpha) {
     if (ruinK > 0) { const from = a.fromBurn ? [232, 116, 42] : rgb(roof), t = ruinK; roof = `rgb(${lerp(from[0], 109, t)},${lerp(from[1], 106, t)},${lerp(from[2], 102, t)})`; }
     ctx.globalAlpha = alpha * al;
     if (SP) { const big = i < own.length, nm = big ? own[i] : afloat ? kit.raft || kit.house : h.sh > .72 ? kit.house2 : kit.house, uu = u * (big ? 1.5 : h.sz) * (k < 1 ? ease(k) * 1.15 : 1);
-      if (!afloat && !big) { ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(x + uu * 2, y + uu, uu * 9, uu * 2.5, 0, 0, 7); ctx.fill(); }
+      if (!afloat && !big) { ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(x + uu * 5, y + uu * 2.2, uu * 10, uu * 2.6, .25, 0, 7); ctx.fill(); }
       if (!lite && !big && !afloat && i % 4 === 1) spr(kit.tree, x + uu * 11, y + uu * 2, uu);
       if (big) { const q = dryNear(a.core[0] + (i - (own.length - 1) / 2) * 34 * u / sc, a.core[1], 1.57) || a.core; spr(nm, X(q[0]), Y(q[1]) + u * 6, uu); } else spr(nm, x, y + uu * 2, uu); continue; }
     if (afloat) { ctx.fillStyle = '#6b4a2b'; ctx.fillRect(x - w * .8, y + w * .2, w * 1.6, w * .35); } // a house over water stands on a raft

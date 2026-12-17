@@ -77,5 +77,20 @@ export function sprite(name) {
   const [w, h, draw] = SPRITES[name], c = document.createElement('canvas'), g = c.getContext('2d'); c.width = w; c.height = h;
   const r = (col, x, y, rw = 1, rh = 1) => { g.fillStyle = col; g.fillRect(x, y, rw, rh); };
   const t = (col, hi, x, y, rw, rows) => { for (let i = 0; i < rows; i++) { r(col, x + i, y - i, rw - 2 * i, 1); r(hi, x + i, y - i, Math.max(1, (rw - 2 * i) / 3 | 0), 1); } };
-  draw(r, t); return made[name] = c;
+  draw(r, t); return made[name] = polish(c, w, h);
+}
+// The art pass, once per sprite: double the grid, then light every piece from the top-left (lit top edges, dark right and bottom edges, the right side a shade darker),
+// add a little grain and a dark outline. One pass for every sprite keeps the whole scene in one style. c.k = 2 tells the renderer the grid was doubled.
+export const LOOK = { lit: 1.2, dark: .74, side: .9, grain: .07, line: [38, 28, 22, 215] };
+function polish(src, w, h) {
+  const a = src.getContext('2d').getImageData(0, 0, w, h).data, W = w * 2 + 2, H = h * 2 + 2, c = document.createElement('canvas'); c.width = W; c.height = H; c.k = 2;
+  const g = c.getContext('2d'), img = g.createImageData(W, H), d = img.data, on = (x, y) => x >= 0 && y >= 0 && x < w && y < h && a[(y * w + x) * 4 + 3] > 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { if (!on(x, y)) continue; const i = (y * w + x) * 4, top = !on(x, y - 1), left = !on(x - 1, y), right = !on(x + 1, y), bot = !on(x, y + 1);
+    for (let sy = 0; sy < 2; sy++) for (let sx = 0; sx < 2; sx++) {
+      let m = x > w * .6 ? LOOK.side : 1; if (top && !sy || left && !sx) m *= LOOK.lit; if (right && sx || bot && sy) m *= LOOK.dark;
+      m *= 1 + (((x * 2 + sx) * 73 + (y * 2 + sy) * 151 + (x * 2 + sx) * (y * 2 + sy) * 7) % 11 / 10 - .5) * LOOK.grain;
+      const o = ((y * 2 + sy + 1) * W + x * 2 + sx + 1) * 4; for (let k = 0; k < 3; k++) d[o + k] = Math.min(255, a[i + k] * m); d[o + 3] = 255; } }
+  const full = (x, y) => x >= 0 && y >= 0 && x < W && y < H && d[(y * W + x) * 4 + 3] === 255;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (!full(x, y) && (full(x - 1, y) || full(x + 1, y) || full(x, y - 1) || full(x, y + 1))) d.set(LOOK.line, (y * W + x) * 4);
+  g.putImageData(img, 0, 0); return c;
 }
