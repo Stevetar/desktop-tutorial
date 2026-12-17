@@ -3,7 +3,7 @@ import { eraWorld, ERAS, LAYOUT } from './era.js';
 import { chronicle } from './history.js';
 import { newHero, act as heroAct, monthEnd, choose, ACTIONS, EVENTS as HEV, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise } from './hero.js';
 const CARE_BTN = { census: `📜 สักเลก ${CARE.census.cost}฿`, patrol: '🗡 ปราบโจร', temple: `🛕 บูรณะวัด ${CARE.temple.cost}฿`, grain: `🌾 ซื้อข้าว ${CARE.grain.cost}฿` };
-import { command, tradeGain, pirateOdds, campOf, UNIT_TYPES, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, migrate, TERRAIN } from './sim.js';
+import { command, PRICE, tradeGain, pirateOdds, campOf, UNIT_TYPES, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, migrate, TERRAIN } from './sim.js';
 import { sprite, kitOf, landmarks, ERA, REALM } from './sprites.js';
 import { h2, fbm, inBox, DES, STP, elevAt, isPlain, wetAt, terrainAt } from './terrain.js';
 const landTxt = k => TERRAIN[k] ? `${TERRAIN[k].icon} ${TERRAIN[k].name}: ${TERRAIN[k].note}` : '';
@@ -328,8 +328,8 @@ function townActs(o) {
   const t = sim.settlements.find(x => 's' + x.id === o.id), co = sim.countries[sim.player]; if (!t || !co) return [];
   const b = (text, fn) => { const e = el('button', text, 'hrel'); e.onclick = fn; return e; }, row = (...k) => { const r = el('div', null, 'acts'); r.append(...k.filter(Boolean)); return r; };
   const units = Object.entries(UNIT_TYPES).filter(([, u]) => u.tech <= co.tech.land).slice(-2);
-  return [row(...units.map(([k, u]) => b(`🪖 ${u.name} 500 (${Math.ceil(u.cost / 2)}฿)`, () => order({ type: 'recruit', prov: t.prov, unit: k, men: 500 }))), geo.seats[t.prov].coast && b(`⛵ ต่อเรือ 1 ลำ`, () => order({ type: 'ships', prov: t.prov, n: 1 }))),
-    row(...Object.entries(SB).map(([k, B]) => b(`🏗 ${B.name}${t.b[k] ? ' ' + (t.b[k] + 1) : ''} (${B.cost * ((t.b[k] || 0) + 1)}฿)`, () => order({ type: 'build', settlement: t.id, building: k })))),
+  return [row(...units.map(([k, u]) => b(`🪖 ${u.name} 500 (${PRICE.recruit(co, u, 500)}฿)`, () => order({ type: 'recruit', prov: t.prov, unit: k, men: 500 }))), geo.seats[t.prov].coast && b(`⛵ ต่อเรือ 1 ลำ (${PRICE.ships(co, 1)}฿)`, () => order({ type: 'ships', prov: t.prov, n: 1 }))),
+    row(...Object.entries(SB).map(([k, B]) => b(`🏗 ${B.name}${t.b[k] ? ' ' + (t.b[k] + 1) : ''} (${PRICE.build(co, t, k)}฿)`, () => order({ type: 'build', settlement: t.id, building: k })))),
     // trade routes from this port: open one by tapping the other port, close one from its own button
     geo.seats[t.prov].coast && row(b('⚓ เปิดเส้นทางค้า', () => pickMap('⚓ แตะเมืองท่าปลายทางของเรือค้า', (lon, lat) => { const to = portNear(lon, lat, t.prov); if (to < 0) return toast(['✗ แถวนั้นไม่มีเมืองท่า ลองแตะใกล้จุดเมืองริมทะเล']); order({ type: 'trade', prov: t.prov, to }); })),
       ...(co.routes || []).filter(r => r.from === t.prov).map(r => b(`✕ เลิกค้า ${geo.seats[r.to].name} (${r.n} ลำ +${tradeGain(geo, r).toFixed(1)}฿ ☠${Math.round(pirateOdds(co, r) * 100)}%)`, () => order({ type: 'trade', prov: t.prov, to: r.to, n: 0 })))),

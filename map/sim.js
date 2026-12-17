@@ -184,6 +184,9 @@ export const BUILD_NEEDS = { ships: 'teak', fort: 'iron', barracks: 'iron', farm
 // ponytail: read off the player's own story text, so old saves get it too; a perks list when a second perk appears
 export const aiPerk = co => /\bAI\b|หุ่นยนต์|โรบอท|ฮิวแมนนอยด์|robot|humanoid/i.test(co?.story || '');
 const dear = (co, what) => { const g = BUILD_NEEDS[what]; return !g || !co.goods || co.goods.some(x => x === g || GOODS[x][2] === g) ? 1 : RULES.importCost; }; // goods unknown before the first month: no surcharge
+// what an order costs this realm now; the commands and the buttons both read these, so a label never differs from the charge
+export const PRICE = { ships: (co, n) => Math.ceil(n * RULES.shipCost * dear(co, 'ships')), build: (co, s, k) => Math.ceil(BUILDINGS[k].cost * ((s.b[k] || 0) + 1) * dear(co, k)),
+  recruit: (co, u, men) => Math.ceil(men / 1000 * u.cost * (u.tech >= 3 && co.goods?.includes('iron') ? 1 - RULES.ironDiscount : 1)) };
 // buildings live in a settlement; level 1-3; effects are per level
 export const BUILDINGS = {
   farm: { name: 'ไร่นา', cost: 15, days: 60, cap: 5000, growth: 1 },
@@ -424,7 +427,7 @@ export function command(st, geo, c) {
       if (!(men >= 100)) return no('เกณฑ์ขั้นต่ำ 100 นาย');
       if (u.tech > co.tech.land) return no(`เทคอาวุธยังไม่ถึงระดับ ${u.tech}`);
       if (lacks(co, u.tech).length) return no(`หน่วยเทค ${u.tech} ต้องคุมแหล่ง${lacks(co, u.tech).join(' และ ')}ก่อน`);
-      const cost = Math.ceil(men / 1000 * u.cost * (u.tech >= 3 && co.goods?.includes('iron') ? 1 - RULES.ironDiscount : 1));
+      const cost = PRICE.recruit(co, u, men);
       if (co.manpower < men) return no(`กำลังพลสำรองไม่พอ (มี ${co.manpower})`);
       if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost} มี ${Math.floor(co.treasury)})`);
       co.manpower -= men; co.treasury -= cost;
@@ -458,7 +461,7 @@ export function command(st, geo, c) {
       const co = st.countries[c.by], n = Math.round(c.n);
       if (!co || !geo.seats[c.prov] || !(n >= 1)) return no('คำสั่งต่อเรือไม่ครบ');
       if (st.provinces[c.prov].controller !== c.by || !geo.seats[c.prov].coast) return no('ต่อเรือได้เฉพาะเมืองท่าที่เราควบคุม');
-      const cost = Math.ceil(n * RULES.shipCost * dear(co, 'ships')); if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost})`);
+      const cost = PRICE.ships(co, n); if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost})`);
       co.treasury -= cost; st.queue.push({ kind: 'ships', by: c.by, n, start: st.day, due: st.day + RULES.shipDays }); return { ok: true, days: RULES.shipDays, cost };
     }
     case 'trade': { // { by, prov, to, n } trade ships sail between our port and another port; n 0 closes the route
@@ -494,7 +497,7 @@ export function command(st, geo, c) {
       if (st.provinces[s.prov].controller !== c.by) return no('สร้างได้เฉพาะในเมืองที่เราควบคุม');
       if ((s.b[c.building] || 0) >= RULES.maxLevel) return no('สร้างถึงระดับสูงสุดแล้ว');
       if (st.queue.some(q => q.kind === 'build' && q.settlement === s.id)) return no('เมืองนี้กำลังก่อสร้างอยู่');
-      const cost = Math.ceil(B.cost * ((s.b[c.building] || 0) + 1) * dear(co, c.building)); if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost})`);
+      const cost = PRICE.build(co, s, c.building); if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost})`);
       const days = Math.round(B.days * (aiPerk(co) ? RULES.aiSpeed : 1)); co.treasury -= cost; st.queue.push({ kind: 'build', by: c.by, settlement: s.id, building: c.building, start: st.day, due: st.day + days });
       return { ok: true, days, cost };
     }
