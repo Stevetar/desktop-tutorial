@@ -1107,6 +1107,7 @@ function drawCity(s, a, alpha) {
       for (let i = 0; i < a.n; i += 4) { const h = a.houses[i], cx = a.core[0] - lon, cy = a.core[1] - lat; if (h.raft || !dryAt(lon + (h.dx + cx) / 2, lat + (h.dy + cy) / 2) || !dryAt(lon + h.dx * .75 + cx * .25, lat + h.dy * .75 + cy * .25) || !dryAt(lon + h.dx * .25 + cx * .75, lat + h.dy * .25 + cy * .75)) continue;
         ctx.moveTo(X(a.core[0]), Y(a.core[1]) + u * 2); ctx.lineTo(x0 + h.dx * sc, y0 - h.dy * sc + u * 2); } ctx.stroke(); } ctx.lineCap = 'butt';
     ring(false); }
+  const late = []; // the town's own buildings go on top of the houses so they are never hidden
   a.order ??= a.houses.map((_, i) => i).sort((p, q) => a.houses[q].dy - a.houses[p].dy); // back to front, once: house spots never move
   for (const i of a.order) {
     const h = a.houses[i]; if (i >= a.n && (h.died === null || now - h.died > 500)) continue;
@@ -1124,14 +1125,14 @@ function drawCity(s, a, alpha) {
     if (SP) { const big = i < own.length, nm = big ? own[i] : afloat ? kit.raft || kit.house : h.sh > .72 ? kit.house2 : kit.house, uu = u * (big ? 1.5 : h.sz) * (k < 1 ? ease(k) * 1.15 : 1);
       if (!afloat && !big) { ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(x + uu * 5, y + uu * 2.2, uu * 10, uu * 2.6, .25, 0, 7); ctx.fill(); }
       if (!lite && !big && !afloat && i % 4 === 1) spr(kit.tree, x + uu * 11, y + uu * 2, uu);
-      if (big) { const q = dryNear(a.core[0] + (i - (own.length - 1) / 2) * 34 * u / sc, a.core[1], 1.57) || a.core; spr(nm, X(q[0]), Y(q[1]) + u * 6, uu); } else spr(nm, x, y + uu * 2, uu); continue; }
+      if (big) { const q = dryNear(a.core[0] + (i - (own.length - 1) / 2) * 40 * u / sc, a.core[1], 1.57) || a.core; late.push([nm, X(q[0]), Y(q[1]) + u * 6, uu]); } else spr(nm, x, y + uu * 2, uu); continue; }
     if (afloat) { ctx.fillStyle = '#6b4a2b'; ctx.fillRect(x - w * .8, y + w * .2, w * 1.6, w * .35); } // a house over water stands on a raft
     ctx.fillStyle = '#e9dcc0'; ctx.fillRect(x - w / 2, y - w * .3, w, w * .6);
     ctx.fillStyle = roof; ctx.fillRect(x - w * .6, y - w * .65, w * 1.2, w * .4);
     ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(x - w / 2, y + w * .3, w, Math.max(1, w * .1));
     if (s.status === 'rebuilding' && i % 4 === 1) { ctx.strokeStyle = '#8a6a3a'; ctx.lineWidth = 1; ctx.strokeRect(x - w * .7, y - w * .9, w * 1.4, w * 1.2); ctx.beginPath(); ctx.moveTo(x - w * .7, y - w * .9); ctx.lineTo(x + w * .7, y + w * .3); ctx.stroke(); }
   }
-  ctx.globalAlpha = alpha;
+  ctx.globalAlpha = alpha; for (const q of late) spr(...q);
   if (SP && !lite) for (let k = 0; k < 5; k++) { // boats on the water around the town
     const an = k * 1.26 + hashStr(s.id) % 6, rr = cityR(a.n) * (.5 + k * .22), bl = lon + Math.cos(an) * rr, ba = lat + Math.sin(an) * rr * .8; if (dryAt(bl, ba) || landAt(bl, ba) === 1) continue;
     spr('boat', X(bl) + (RM.matches ? 0 : Math.sin(now / 1400 + k) * u * 6), Y(ba), u * .9); }
