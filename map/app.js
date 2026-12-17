@@ -70,7 +70,7 @@ function makeRaster(lon0, lat1, res, cols, rows, density) {
     const sh = clamp(((EL[i] - (EL[i - 1] || EL[i])) + (EL[i] - (EL[i - cols] || EL[i]))) * 150, -26, 30), o = i * 4;
     d[o] += sh; d[o + 1] += sh; d[o + 2] += sh;
   }
-  g.setTransform(1, 0, 0, 1, 0, 0); g.putImageData(img, 0, 0);
+  g.setTransform(1, 0, 0, 1, 0, 0); g.putImageData(img, 0, 0); R.px = d;
   return R;
 }
 const WR = makeRaster(WB.lon0, WB.lat1, RES_W, WCOLS, WROWS, 16), IR = makeRaster(B.lon0, B.lat1, RES, COLS, ROWS, 1);
@@ -978,6 +978,41 @@ function placeInfo(t, o) {
 }
 
 // ---------- drawing ----------
+// ---------- pixel-art ground for near zoom ----------
+// The world is cut into tiles of PT×PT "ground pixels" (PG degrees each, 16 per inset cell). A tile is painted once from the terrain rasters and cached:
+// each pixel reads the raster colour at a noise-warped spot (so coasts, rivers and field edges wander instead of following the grid), then gets a texture by what it is:
+// ripples on water, tufts and canopy clumps on green, speckle on dry ground, a dark bank where land meets water below it.
+// ponytail: colours classify the ground (blue = water, green = plants); a real per-cell terrain id would allow furrows, rice paddies and rock faces
+const PG = RES / 16, PT = 32, TILES = new Map(), TILE_CAP = 700;
+const vnoise = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy); return lerp(lerp(h2(xi, yi), h2(xi + 1, yi), sx), lerp(h2(xi, yi + 1), h2(xi + 1, yi + 1), sx), sy); };
+function groundAt(gx, gy) { // raster colour offset (into R.px) for a ground pixel, warped
+  const lon = (gx + .5) * PG, lat = -(gy + .5) * PG, R = lon > B.lon0 && lon < B.lon1 && lat > B.lat0 && lat < B.lat1 ? IR : WR, w = R.res * .45;
+  const c = Math.floor((lon + (vnoise(gx / 9, gy / 9) - .5) * 2 * w - R.lon0) / R.res), r = Math.floor((R.lat1 - lat - (vnoise(gx / 9 + 57, gy / 9 + 31) - .5) * 2 * w) / R.res);
+  return c < 0 || r < 0 || c >= R.cols || r >= R.rows ? null : [R.px, (r * R.cols + c) * 4];
+}
+function makeTile(tx, ty) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = PT; const g = cv.getContext('2d'), img = g.createImageData(PT, PT), d = img.data;
+  for (let j = 0; j < PT; j++) for (let i = 0; i < PT; i++) {
+    const gx = tx * PT + i, gy = ty * PT + j, a = groundAt(gx, gy), o = (j * PT + i) * 4; if (!a) continue;
+    let [r, g2, b] = [a[0][a[1]], a[0][a[1] + 1], a[0][a[1] + 2]], k = 0; const p = h2(gx, gy), q = h2(gx >> 1, gy >> 1), wet = b > r + 20;
+    if (wet) { k = h2(gx >> 2, gy) < .1 ? 16 : q < .2 ? -6 : 0; const up = groundAt(gx, gy - 1); if (up && !(up[0][up[1] + 2] > up[0][up[1]] + 20)) k = 26; }
+    else { const dn = groundAt(gx, gy + 1), bank = dn && dn[0][dn[1] + 2] > dn[0][dn[1]] + 20;
+      if (g2 > r + 5) { const wood = g2 < 140 && r < 90; k = wood ? (q < .35 ? -18 : q > .82 ? 16 : 0) : (q < .3 ? -9 : q > .85 ? 8 : 0); if (p < .05) k -= 24; }
+      else k = (q < .3 ? -7 : 0) + (p < .05 ? 12 : p > .96 ? -14 : 0);
+      if (bank) k -= 34; }
+    d[o] = r + k; d[o + 1] = g2 + k; d[o + 2] = b + k; d[o + 3] = 255;
+  }
+  g.putImageData(img, 0, 0); return cv;
+}
+function drawGround(alpha) {
+  if (alpha <= .01) return; const s = cam.s, T = PT * PG, x0 = Math.floor((cam.lon - W / 2 / s) / T), x1 = Math.floor((cam.lon + W / 2 / s) / T), y0 = Math.floor(-(cam.lat + H / 2 / s) / T), y1 = Math.floor(-(cam.lat - H / 2 / s) / T);
+  let made = 0; ctx.globalAlpha = alpha; ctx.imageSmoothingEnabled = false;
+  for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) { const key = tx + ',' + ty; let t = TILES.get(key);
+    // a few new tiles a frame keeps panning smooth; the plain raster shows through until a tile is ready
+    if (!t) { if (made++ >= 10) continue; t = makeTile(tx, ty); TILES.set(key, t); if (TILES.size > TILE_CAP) TILES.delete(TILES.keys().next().value); }
+    const x = X(tx * T), y = Y(-ty * T); ctx.drawImage(t, Math.floor(x), Math.floor(y), Math.ceil(T * s) + 1, Math.ceil(T * s) + 1); }
+  ctx.globalAlpha = 1;
+}
 function drawRaster(R, img, alpha, smooth = false) {
   if (alpha <= .01) return;
   const s = cam.s, lonL = cam.lon - W / 2 / s, latT = cam.lat + H / 2 / s;
@@ -1447,8 +1482,7 @@ function frame(t) {
   ctx.fillStyle = '#1d2a33'; ctx.fillRect(0, 0, W, H);
   const s = cam.s, farA = 1 - sstep(18, 45, s), nearA = sstep(700, 1300, s), cloudA = .5 * (1 - sstep(14, 32, s));
   drawRaster(WR, WR.canvas, 1); drawRaster(IR, IR.canvas, 1);
-  // near zoom: the same rasters once more, bilinear, so land and rivers read as soft shapes instead of big squares
-  const softA = sstep(250, 600, s); if (softA > .01) { drawRaster(WR, WR.canvas, softA, true); drawRaster(IR, IR.canvas, softA, true); }
+  drawGround(sstep(380, 620, s)); // near zoom: pixel-art ground over the coarse raster
   drawRaster(WR, pol, farA * .8);
   const tA = sstep(900, 1400, s); drawTrees(IR, tA); drawTrees(WR, tA);
   drawWaves(sstep(500, 900, s)); drawRoads(sstep(45, 90, s)); drawSeaLabels();
