@@ -1,7 +1,7 @@
 // node map/sim.test.js — headless checks for the simulation core: geography, routing, a 10-year soak, determinism
 import assert from 'node:assert/strict';
 import { SEED, LAND } from './world.js';
-import { landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor, addRealm, orderGuide, applyOrders, unitOf, resolveProv, canPass, truce, opinion, supplyOf, outbreak, aiPerk, tradeGain, pirateOdds } from './sim.js';
+import { landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor, addRealm, orderGuide, applyOrders, unitOf, resolveProv, canPass, truce, opinion, supplyOf, outbreak, aiPerk, tradeGain, pirateOdds, maxLv, BUILDINGS } from './sim.js';
 
 const t0 = Date.now(), geo = buildGeo(SEED.sites, landRaster(LAND));
 const N = geo.seats.length, P = id => geo.index[id];
@@ -318,6 +318,13 @@ console.log(`war soak: ${a.s.wars.length} wars open, battle-days ${a.seen.battle
     geo.seats[V].terrain = was; return [lost, w.provinces[V].siege.need]; };
   const [hl, hs] = fight('valley'), [gl, gs] = fight('grass'); assert.ok(hl < gl && hs > gs, `valley defender lost ${hl} vs ${gl}, siege ${hs} vs ${gs} days`);
   console.log(`terrain: ${Object.keys(TERRAIN).map(k => k + ' ' + geo.seats.filter(x => x.terrain === k).length).join(', ')} · town 1000 → plain ${b.pop} / valley ${a.pop} · valley defender lost ${hl} (open land ${gl}), siege ${hs} (open ${gs}) days`); }
+// tech builds higher and faster: tech 2 stops at level 3, tech 8 reaches level 6 and builds in under half the time; forts stay at 3
+{
+  const g = newGame(geo, SEED.factions); Object.values(g.countries).forEach(c => c.auto = false); const fo = g.countries.fort, s = g.settlements.find(x => g.provinces[x.prov].controller === 'fort'); fo.treasury = 1e6; fo.goods = ['rice', 'iron', 'silk'];
+  const b = k => command(g, geo, { type: 'build', by: 'fort', settlement: s.id, building: k }); fo.tech.land = 2; s.b = { farm: 3, fort: 3 }; const slow = BUILDINGS.farm.days;
+  assert.equal(b('farm').ok, false, 'tech 2 stops at level 3'); fo.tech.land = 8; assert.equal(maxLv(fo, 'farm'), 6); assert.equal(b('fort').ok, false, 'forts stay at 3');
+  const r = b('farm'); assert.ok(r.ok && r.days < slow / 1.8, `tech 8 builds in ${r.days} days`); for (let d = 0; d <= r.days; d++) step(g, geo); assert.equal(s.b.farm, 4); assert.deepEqual(invariants(g, geo), []);
+}
 // trade routes: ships on a route pay monthly, the far port's realm earns a share, war with it or lost ships stop the pay
 {
   const g = newGame(geo, SEED.factions); Object.values(g.countries).forEach(c => c.auto = false); const fo = g.countries.fort; fo.ships = 4;

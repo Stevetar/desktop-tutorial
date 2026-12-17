@@ -171,7 +171,7 @@ const seaFed = (st, geo, a) => { const co = st.countries[a.owner]; return geo.se
 export const RULES = { truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays: 5, taxPerPop: .0003, court: .03, manpowerPerPop: .0005, manpowerCapPerPop: .05, popGrowth: .001, upkeepPer1000: .3, recruitDays: 30,
   // projects: cost = projectCost × (tech−1), days = projectDays × (tech−1); a project may reach at most one tech level above the realm's
   projectCost: 100, projectDays: 60, aiSpeed: .5, aiTax: 1.5, aiGold: 3, logMax: 500,
-  campPop: 5000, campSpeed: 10, campInsult: 20, rural: 2000, settlers: 200, foundCost: 20, foundDays: 60, spacingKm: 15, villageCap: 3000, maxLevel: 3, townGrowth: .02, settleChance: .06,
+  campPop: 5000, campSpeed: 10, campInsult: 20, rural: 2000, settlers: 200, foundCost: 20, foundDays: 60, spacingKm: 15, villageCap: 3000, maxLevel: 3, techPerLevel: 2, techBuild: .15, townGrowth: .02, settleChance: .06,
   // combat (EU-style): daily casualties = strength × killRate × luck (die 0-9 → ×0.7…1.3) ÷ fort; morale falls with losses, 0 = army breaks and retreats
   killRate: .03, minMen: 50, moraleHit: 3, moraleDaily: .02, moraleRegen: .05, fortDefense: .25, occupyDays: 5, siegeDaysPerFort: 30,
   // sea: a ship carries shipMen; sailing is shipSpeed km/day between ports up to seaKm apart
@@ -210,6 +210,9 @@ export const BUILDINGS = {
   fort: { name: 'ป้อมปราการ', cost: 50, days: 180 },
   hospital: { name: 'โอสถศาลา', cost: 30, days: 90, health: .3 }, // per level: outbreak chance and deaths −30%
 };
+// better tools build higher and faster: one more level of every building per techPerLevel tech above 2 (tech 8 = level 6), and each tech above 2 cuts building time (÷ 1 + techBuild × levels)
+// ponytail: forts stay at maxLevel, the siege rules are written for walls 0 to 3
+export const maxLv = (co, k) => RULES.maxLevel + (k === 'fort' ? 0 : Math.floor(Math.max(0, (co?.tech?.land || 2) - 2) / RULES.techPerLevel));
 // unit types: the built-in ones plus those a realm invented through a project (st.units, recruitable only by their inventor)
 export const unitOf = (st, u) => UNIT_TYPES[u] || st.units?.[u];
 export const kind = s => s.pop < 2000 ? 'village' : s.pop < 10000 ? 'town' : 'city';
@@ -510,10 +513,10 @@ export function command(st, geo, c) {
       const co = st.countries[c.by], s = st.settlements.find(x => x.id === c.settlement), B = BUILDINGS[c.building];
       if (!co || !s || !B) return no('คำสั่งก่อสร้างไม่ครบ');
       if (st.provinces[s.prov].controller !== c.by) return no('สร้างได้เฉพาะในเมืองที่เราควบคุม');
-      if ((s.b[c.building] || 0) >= RULES.maxLevel) return no('สร้างถึงระดับสูงสุดแล้ว');
+      if ((s.b[c.building] || 0) >= maxLv(co, c.building)) return no(c.building === 'fort' || co.tech.land >= 10 ? 'สร้างถึงระดับสูงสุดแล้ว' : `สร้างถึงระดับสูงสุดของเทค ${co.tech.land} แล้ว (เทคสูงขึ้นจึงสร้างต่อได้)`);
       if (st.queue.some(q => q.kind === 'build' && q.settlement === s.id)) return no('เมืองนี้กำลังก่อสร้างอยู่');
       const cost = PRICE.build(co, s, c.building); if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost})`);
-      const days = Math.round(B.days * (aiPerk(co) ? RULES.aiSpeed : 1)); co.treasury -= cost; st.queue.push({ kind: 'build', by: c.by, settlement: s.id, building: c.building, start: st.day, due: st.day + days });
+      const days = Math.round(B.days * (aiPerk(co) ? RULES.aiSpeed : 1) / (1 + RULES.techBuild * Math.max(0, co.tech.land - 2))); co.treasury -= cost; st.queue.push({ kind: 'build', by: c.by, settlement: s.id, building: c.building, start: st.day, due: st.day + days });
       return { ok: true, days, cost };
     }
     default: return no('ไม่รู้จักคำสั่ง');
@@ -753,7 +756,7 @@ export function outbreak(st, i, ev, months = RULES.sickMonths, force = false) { 
   return true;
 }
 const big = (st, i) => st.settlements.some(t => t.prov === i && t.pop >= 10000) ? 2 : 1;
-const health = (st, i) => 1 - BUILDINGS.hospital.health * Math.max(0, ...st.settlements.filter(t => t.prov === i).map(t => t.b.hospital || 0));
+const health = (st, i) => Math.max(.1, 1 - BUILDINGS.hospital.health * Math.max(0, ...st.settlements.filter(t => t.prov === i).map(t => t.b.hospital || 0)));
 // how a town lives makes its own outbreaks (no dice per realm any more): crowding, markets, ports, rains, siege, an empty treasury, soldiers camped in it
 function riskOf(st, geo, t) {
   const p = st.provinces[t.prov], co = st.countries[p.controller], men = st.armies.reduce((n, a) => n + (a.prov === t.prov ? armyMen(a) : 0), 0);
@@ -913,7 +916,7 @@ export function invariants(st, geo) {
     if (sid.has(s.id) || ids.has(s.id)) bad.push(`dup settlement ${s.id}`); sid.add(s.id);
     if (!(s.prov >= 0 && s.prov < n)) bad.push(`settlement ${s.id} off map`);
     if (!Number.isInteger(s.pop) || s.pop < 0) bad.push(`settlement ${s.id} pop ${s.pop}`);
-    for (const [k, l] of Object.entries(s.b)) if (!BUILDINGS[k] || !(l >= 1 && l <= RULES.maxLevel)) bad.push(`settlement ${s.id} building ${k}=${l}`);
+    for (const [k, l] of Object.entries(s.b)) if (!BUILDINGS[k] || !(l >= 1 && l <= RULES.maxLevel + 4)) bad.push(`settlement ${s.id} building ${k}=${l}`);
     if (!s.seat) { if (geo.provAt(s.lon, s.lat) !== s.prov) bad.push(`settlement ${s.id} not on its province`); if (st.settlements.some(o => o !== s && dist(o, s) < RULES.spacingKm)) bad.push(`settlement ${s.id} too close`); }
   }
   if (st.log.length > RULES.logMax) bad.push('log too long');
