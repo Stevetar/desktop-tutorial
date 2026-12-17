@@ -409,4 +409,12 @@ console.log(`war soak: ${a.s.wars.length} wars open, battle-days ${a.seen.battle
   for (const c of [{ type: 'move', army: a.id, to: out }, { type: 'trade', prov: port, to: out }, { type: 'found', lon: geo.seats[out].lon, lat: geo.seats[out].lat }, { type: 'mission', target: 'sweden', ask: 'greet', gift: 20 }]) assert.match(command(g, geo, { by: 'fort', ...c }).reason, /โลกที่เรารู้จัก/, c.type);
   assert.ok(g.countries.sweden && g.countries.dutch && command(g, geo, { type: 'mission', by: 'fort', target: 'dutch', ask: 'greet', gift: 20 }).ok, 'the Dutch hold land in the region, so an envoy reaches them'); assert.ok(goodsBook(g, geo).every(r => [r.free, r.port, r.held].every(x => !x || provIn(geo, x[0]))));
   console.log(`region: ${geo.seats.filter((x, i) => provIn(geo, i)).length} จาก ${geo.seats.length} จังหวัดอยู่ในเขต (ลองจิจูด ${REGION.lon0} ถึง ${REGION.lon1})`); }
+// prospecting: one try per province we hold; a find joins the realm's goods and the goods book
+for (const odds of [RULES.prospectOdds, 9]) { const o0 = RULES.prospectOdds; RULES.prospectOdds = odds; const g = newGame(geo, SEED.factions, { player: 'fort' }), fo = g.countries.fort; fo.treasury = 1e4; const home = g.provinces.findIndex(p => p.controller === 'fort');
+  assert.ok(!command(g, geo, { type: 'prospect', by: 'fort', prov: g.provinces.findIndex(p => p.controller && p.controller !== 'fort') }).ok, 'only our own land');
+  const r = command(g, geo, { type: 'prospect', by: 'fort', prov: home }); assert.ok(r.ok && !command(g, geo, { type: 'prospect', by: 'fort', prov: home }).ok, 'one party at a time');
+  for (let d = 0; d <= RULES.prospectDays; d++) step(g, geo); const p = g.provinces[home]; assert.ok(p.mine || p.dug, 'the party came back');
+  if (p.mine) assert.ok(g.countries.fort.goods.includes(p.mine) && goodsBook(g, geo, 'fort').find(x => x.g === p.mine).have === 'own', 'a find counts as our own source');
+  assert.ok(!command(g, geo, { type: 'prospect', by: 'fort', prov: home }).ok, 'no second try');
+  RULES.prospectOdds = o0; console.log(`prospect ok: โอกาส ${Math.round(r.odds * 100)}% · ${p.mine ? 'เจอ ' + p.mine : 'ไม่เจอ'}`); }
 console.log('ok');

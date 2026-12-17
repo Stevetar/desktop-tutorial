@@ -16,6 +16,8 @@ export const TERRAIN = {
   grass: { name: 'ที่ราบ', icon: '🌿', note: 'ไม่มีผลพิเศษ' } };
 const TERRAIN_AT = { chiangmai: 'valley' }; // famous valleys the drawn ridges miss
 export const landOf = (geo, i) => TERRAIN[geo.seats[i]?.terrain] || {};
+// prospecting: hills and forest hide ore more often than the rice plain; what turns up is drawn from ORE
+export const ORE = ['iron', 'iron', 'iron', 'tin', 'gold'], oreOdds = (geo, i) => RULES.prospectOdds * ({ valley: 2.5, forest: 1.5, plain: .5 }[geo.seats[i]?.terrain] ?? 1);
 export const KM = 111; // km per degree of latitude
 export const dist = (a, b) => Math.hypot((a.lon - b.lon) * Math.cos((a.lat + b.lat) / 2 * Math.PI / 180), a.lat - b.lat) * KM;
 
@@ -210,7 +212,7 @@ export const RULES = { truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays:
   warChance: .03, warMinDays: 180, offerDays: 60, vassalTax: .1, generalCost: 20, aiRecruit: 3000, harvest: .02, plague: .003,
   // disease (monthly): an outbreak lasts sickMonths in a province, kills sickToll of its people a month and may jump to each neighbour (land: spreadLand, port to port by sea: spreadSea; ×2 from or to a city);
   // a recovered province is immune for immuneDays. Armies in a sick province, or besieging longer than siegeSickDays, lose sickArmy a month
-  plotCost: 50, plotWorks: .7, plotCaught: .4, loreCost: 150, loreDays: 180, strainCost: 30, strainLeak: .2, strainDays: 730,
+  prospectCost: 40, prospectDays: 60, prospectOdds: .2, plotCost: 50, plotWorks: .7, plotCaught: .4, loreCost: 150, loreDays: 180, strainCost: 30, strainLeak: .2, strainDays: 730,
   // outbreaks arise from how a town lives: base chance a month × crowding, markets, ports, monsoon, siege, bankruptcy, soldiers; a hospital (per level) and closed gates cut it
   sickBase: .00025, closedTax: .7, quarantineTech: 5, vaccineTech: 7, sickMonths: 4, sickToll: .015, spreadLand: .045, spreadSea: .02, immuneDays: 3650, sickArmy: .03, siegeSickDays: 90 };
 // what a build takes: a good's id, or a kind of good ('food', 'trade'); a realm without it pays RULES.importCost
@@ -342,7 +344,7 @@ export function goodsBook(st, geo, me = st.player) {
   const co = st.countries[me], h = geo.seats[co.capital], tech = co.tech?.land || 0;
   return Object.keys(GOODS).map(g => { const lock = GOODS[g][3] > tech ? GOODS[g][3] : 0, row = { g, lock, have: null, free: null, port: null, held: null }; if (lock) return row;
     const near = (k, i) => { const d = Math.round(dist(h, geo.seats[i])); if (!row[k] || d < row[k][1]) row[k] = [i, d]; };
-    st.provinces.forEach((p, i) => { const s = geo.seats[i], c = p.controller; if (s.res !== g && s.deep !== g || !provIn(geo, i)) return;
+    st.provinces.forEach((p, i) => { const s = geo.seats[i], c = p.controller; if (c === me && p.mine === g) return void (row.have = 'own'); if (s.res !== g && s.deep !== g || !provIn(geo, i)) return;
       if (c === me) return void (row.have = 'own'); if (!c) return near('free', i); near('held', i); if (s.coast && (s.res === g || seesDeep(st.countries[c], g))) near('port', i); });
     row.have ??= co.bought?.includes(g) ? 'buy' : null; return row; });
 }
@@ -662,6 +664,12 @@ export function command(st, geo, c) {
       const ai = fast(co), fx = co.fx || {}, cost = Math.round(RULES.projectCost * (tech - 1) * (co.goods?.includes('coal') ? .7 : 1) * ai * Math.max(.4, 1 - .15 * (fx.university || 0))), days = Math.round(RULES.projectDays * (tech - 1) * ai * Math.max(.5, 1 - .1 * (fx.press || 0))); if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost})`);
       co.treasury -= cost; st.queue.push({ kind: 'project', by: c.by, id: c.id, name: String(c.name).slice(0, 40), tech, start: st.day, due: st.day + days }); return { ok: true, days, cost };
     }
+    case 'prospect': { // { by, prov }: send prospectors into our own hills. ponytail: one try per province, odds by terrain (TERRAIN.ore)
+      const co = st.countries[c.by], p = st.provinces[c.prov]; if (!co || !p) return no('คำสั่งสำรวจไม่ครบ'); if (p.controller !== c.by) return no('สำรวจได้เฉพาะแดนที่เราคุม');
+      if (p.mine || p.dug) return no(p.mine ? `เจอ${GOODS[p.mine][0]}ที่นี่แล้ว` : 'สำรวจที่นี่แล้ว ไม่เจออะไร'); if (st.queue.some(q => q.kind === 'prospect' && q.prov === c.prov)) return no('กำลังสำรวจอยู่');
+      if (co.treasury < RULES.prospectCost) return no(`เงินไม่พอ (ต้องใช้ ${RULES.prospectCost})`); co.treasury -= RULES.prospectCost;
+      st.queue.push({ kind: 'prospect', by: c.by, prov: c.prov, start: st.day, due: st.day + RULES.prospectDays }); return { ok: true, days: RULES.prospectDays, cost: RULES.prospectCost, odds: oreOdds(geo, c.prov) };
+    }
     case 'build': { // { by, settlement, building }
       const co = st.countries[c.by], s = st.settlements.find(x => x.id === c.settlement), B = BUILDINGS[c.building];
       if (!co || !s || !B) return no('คำสั่งก่อสร้างไม่ครบ');
@@ -720,6 +728,8 @@ export function step(st, geo) {
       if (q.ask === 'greet') like(st, q.by, q.target, 5); if (q.ask === 'pact') (co.pacts ??= []).push(q.target); if (q.ask === 'access') { (t.access ??= []).push(q.by); like(st, q.by, q.target, 5); } if (q.ask === 'alliance') ally(st, q.by, q.target);
       if (q.ask === 'vassal' && !t.overlord) { t.overlord = q.by; like(st, q.by, q.target, 10); } if (q.ask === 'submit') { if (!co.overlord) { co.overlord = q.target; co.tie = { to: q.target, k: 'vassal' }; } else co.lord2 = q.target; like(st, q.by, q.target, 10); }
       say(true, `${t.name}ตอบรับ: ${ASKS[q.ask][0]} (${why})`, { score: sc.score, need: sc.need }); }
+    if (q.kind === 'prospect' && st.provinces[q.prov].controller === q.by) { const p = st.provinces[q.prov], r = rnd(st), g = r < oreOdds(geo, q.prov) ? ORE[Math.floor(r * 97) % ORE.length] : null;
+      if (g && g !== geo.seats[q.prov].res) p.mine = g; else p.dug = true; ev.push({ t: 'prospect', by: q.by, prov: q.prov, g: p.mine || null }); }
     if (q.kind === 'lore' && st.countries[q.by]) { st.countries[q.by].lore = true; ev.push({ t: 'lore', by: q.by }); }
     if (q.kind === 'ships') { st.countries[q.by].ships += q.n; ev.push({ t: 'ships', by: q.by, n: q.n }); }
     if (q.kind === 'build') { const s = st.settlements.find(x => x.id === q.settlement); if (s && st.provinces[s.prov].controller === q.by) { s.b[q.building] = (s.b[q.building] || 0) + 1; if (q.building === 'fort') st.provinces[s.prov].fort++; ev.push({ t: 'built', by: q.by, settlement: s.id, building: q.building }); } }
@@ -757,7 +767,7 @@ export function step(st, geo) {
     for (const c of Object.values(st.countries)) { c.goods = []; delete c.bought; delete c.fx; }
     for (const [id, c] of Object.entries(st.countries)) if (c.factory?.k === 'allow') trade[id] = (trade[id] || 0) + RULES.factoryGold;
     for (const t of st.settlements) { const c = st.countries[st.provinces[t.prov].controller]; if (!c) continue; for (const k of ['foundry', 'shipyard', 'press', 'university']) if (t.b[k]) (c.fx ??= {})[k] = Math.max(c.fx[k] || 0, t.b[k]); if (t.b.works && !st.provinces[t.prov].closed) trade[st.provinces[t.prov].controller] = (trade[st.provinces[t.prov].controller] || 0) + RULES.goodTrade * t.b.works; }
-    st.provinces.forEach((p, i) => { const g = geo.seats[i].res, dg = geo.seats[i].deep, c = st.countries[p.controller]; if (!c) return; if (!c.goods.includes(g)) c.goods.push(g); if (seesDeep(c, dg) && !c.goods.includes(dg)) c.goods.push(dg);
+    st.provinces.forEach((p, i) => { const g = geo.seats[i].res, dg = geo.seats[i].deep, c = st.countries[p.controller]; if (!c) return; if (!c.goods.includes(g)) c.goods.push(g); if (seesDeep(c, dg) && !c.goods.includes(dg)) c.goods.push(dg); if (p.mine && !c.goods.includes(p.mine)) c.goods.push(p.mine);
       if (p.closed) { pop[p.controller].tax -= p.pop * (1 - RULES.closedTax); return; } // closed gates: no trade, no market days
       if (GOODS[g][2] === 'trade') trade[p.controller] = (trade[p.controller] || 0) + RULES.goodTrade;
       else if (GOODS[g][2] === 'food') pop[p.controller].tax += st.settlements.filter(t => t.prov === i).reduce((n, t) => n + t.pop, p.pop) * RULES.goodFood; });
@@ -1001,7 +1011,7 @@ function disease(st, geo, ev) {
 }
 
 // ---------- history: notable events and the player's orders, newest last, capped ----------
-const LOGGED = new Set(['lore', 'outbreak', 'retired', 'naval', 'offer', 'envoy', 'mail', 'mission', 'succession', 'history', 'war', 'peace', 'occupied', 'shattered', 'destroyed', 'founded', 'built', 'project', 'ships', 'pirate', 'event', 'bankrupt', 'abandoned']);
+const LOGGED = new Set(['prospect', 'lore', 'outbreak', 'retired', 'naval', 'offer', 'envoy', 'mail', 'mission', 'succession', 'history', 'war', 'peace', 'occupied', 'shattered', 'destroyed', 'founded', 'built', 'project', 'ships', 'pirate', 'event', 'bankrupt', 'abandoned']);
 export const record = (st, list) => { if (!list.length) return; st.log.push(...list.map(e => ({ day: st.day, ...e }))); if (st.log.length > RULES.logMax) st.log.splice(0, st.log.length - RULES.logMax); };
 
 // a realm leaves the world (scripted collapse): everything that points at it goes; its land and armies must already be handed on
