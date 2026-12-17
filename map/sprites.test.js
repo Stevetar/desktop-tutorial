@@ -1,9 +1,10 @@
 // every kit (each culture and era) and every town landmark must name a sprite that exists, and every sprite must draw without error
 import assert from 'node:assert';
 import { BUILDINGS } from './sim.js';
-import { SPRITES, ERA, KITS, kitOf, cultureOf, landmarks } from './sprites.js';
+import { SPRITES, ERA, KITS, REALM, kitOf, cultureOf, landmarks } from './sprites.js';
 const names = new Set(['boat']); // app.js draws the boat by name
 for (const [id, k] of Object.entries(KITS)) { for (const b of Object.keys(BUILDINGS)) assert(k.b[b], id + ': no look for ' + b); for (const n of [k.house, k.house2, k.landmark, k.tree, k.raft, ...k.walls, ...Object.values(k.b)]) if (n) { assert(SPRITES[n], 'no sprite ' + n); names.add(n); } }
+for (const n of Object.values(REALM)) { assert(SPRITES[n], 'no sprite ' + n); names.add(n); }
 for (const n of landmarks('กรุงศรีอยุธยา')) { assert(SPRITES[n], 'no sprite ' + n); names.add(n); }
 assert.deepEqual([...names].sort(), Object.keys(SPRITES).sort(), 'a sprite nobody uses, or a name nobody drew');
 const draw = () => {}; for (const [n, [w, h, f]] of Object.entries(SPRITES)) { assert(w > 0 && h > 0, n); f({ px: draw, roof: draw, wall: draw, blob: draw }); }
@@ -11,4 +12,4 @@ for (const [lo, la, o, c] of [[100.5, 14.3, 0, 'sea'], [2.3, 48.8, 0, 'west'], [
   assert.equal(cultureOf(lo, la, o), c, lo + ',' + la);
 assert.notEqual(kitOf(1657, 100.5, 14.3).house, kitOf(ERA.modern, 100.5, 14.3).house); assert.notEqual(kitOf(ERA.modern, 100.5, 14.3).house, kitOf(ERA.future, 100.5, 14.3).house);
 assert.equal(landmarks('เมืองอื่น').length, 0);
-console.log('sprites ok: ' + names.size + ' รูป ' + Object.keys(KITS).length + ' ชุด');
+console.log('sprites ok: ' + names.size + ' รูป ' + Object.keys(KITS).length + ' ชุด · อาคารเฉพาะ ' + Object.keys(REALM).length + ' อาณาจักร');
