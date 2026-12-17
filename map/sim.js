@@ -92,11 +92,14 @@ export function route(geo, from, to, bySea = false, pass = null) { // pass(i) fa
 // trade ships sail a real sea path: breadth-first over SEA.res° sea cells in a box around the two ports, then pulled straight wherever the line stays on water
 // ponytail: the box (pad° around both ports, at most max cells) cannot round a continent; a world-wide sea graph if far routes are wanted
 const SEA = { res: .25, pad: 12, max: 250000 };
-export function seaWay(geo, a, b) {
-  const A = geo.seats[a], B = geo.seats[b], R = SEA.res, x0 = Math.min(A.lon, B.lon) - SEA.pad, y0 = Math.min(A.lat, B.lat) - SEA.pad, W = Math.ceil((Math.abs(A.lon - B.lon) + 2 * SEA.pad) / R), H = Math.ceil((Math.abs(A.lat - B.lat) + 2 * SEA.pad) / R);
-  if (W * H > SEA.max) return null;
-  const wet = new Int8Array(W * H), sea = (x, y) => x >= 0 && y >= 0 && x < W && y < H && (wet[y * W + x] ||= geo.provAt(x0 + (x + .5) * R, y0 + (y + .5) * R) < 0 ? 1 : -1) > 0, at = i => [x0 + (i % W + .5) * R, y0 + ((i / W | 0) + .5) * R];
-  // the water nearest each port, within 4 cells
+// the same search over land cells draws a march between two neighbouring seats around bays and gulfs (drawing only: distances and days still come from geo.adj)
+const LANDWAY = { res: .1, pad: 3, max: 250000 };
+export const seaWay = (geo, a, b) => cellWay(geo, a, b, SEA, false), landWay = (geo, a, b) => cellWay(geo, a, b, LANDWAY, true);
+function cellWay(geo, a, b, G, land) {
+  const A = geo.seats[a], B = geo.seats[b], R = G.res, x0 = Math.min(A.lon, B.lon) - G.pad, y0 = Math.min(A.lat, B.lat) - G.pad, W = Math.ceil((Math.abs(A.lon - B.lon) + 2 * G.pad) / R), H = Math.ceil((Math.abs(A.lat - B.lat) + 2 * G.pad) / R);
+  if (W * H > G.max) return null;
+  const wet = new Int8Array(W * H), sea = (x, y) => x >= 0 && y >= 0 && x < W && y < H && (wet[y * W + x] ||= (geo.provAt(x0 + (x + .5) * R, y0 + (y + .5) * R) < 0) !== land ? 1 : -1) > 0, at = i => [x0 + (i % W + .5) * R, y0 + ((i / W | 0) + .5) * R];
+  // the water (or land) nearest each end, within 4 cells; "sea" below reads "a cell we may cross"
   const near = s => { const cx = Math.floor((s.lon - x0) / R), cy = Math.floor((s.lat - y0) / R); let best = -1, bd = 1e9; for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) if (dx * dx + dy * dy < bd && sea(cx + dx, cy + dy)) { bd = dx * dx + dy * dy; best = (cy + dy) * W + cx + dx; } return best; };
   const s = near(A), t = near(B); if (s < 0 || t < 0) return null;
   const prev = new Int32Array(W * H).fill(-2), q = [s]; prev[s] = -1;

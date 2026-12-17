@@ -3,7 +3,7 @@ import { eraWorld, ERAS, LAYOUT } from './era.js';
 import { chronicle } from './history.js';
 import { newHero, act as heroAct, monthEnd, choose, ACTIONS, EVENTS as HEV, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise } from './hero.js';
 const CARE_BTN = { census: `📜 สักเลก ${CARE.census.cost}฿`, patrol: '🗡 ปราบโจร', temple: `🛕 บูรณะวัด ${CARE.temple.cost}฿`, grain: `🌾 ซื้อข้าว ${CARE.grain.cost}฿` };
-import { command, PRICE, tradeGain, pirateOdds, campOf, UNIT_TYPES, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, migrate, TERRAIN } from './sim.js';
+import { command, PRICE, seaWay, landWay, tradeGain, pirateOdds, campOf, UNIT_TYPES, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, migrate, TERRAIN } from './sim.js';
 import { sprite, kitOf, landmarks, ERA, REALM } from './sprites.js';
 import { h2, fbm, inBox, DES, STP, elevAt, isPlain, wetAt, terrainAt } from './terrain.js';
 const landTxt = k => TERRAIN[k] ? `${TERRAIN[k].icon} ${TERRAIN[k].name}: ${TERRAIN[k].note}` : '';
@@ -186,20 +186,26 @@ function simFleets() {
   for (const a of sim.armies) {
     const leg = a.path && !geo.adj[a.prov].some(e => e[0] === a.path[0]) && edge(geo, a.prov, a.path[0]); if (!leg) continue;
     const s = geo.seats[a.prov], t = geo.seats[a.path[0]], days = leg[1] / SR.armySpeed;
-    out.push({ id: `tr-${a.id}-${a.prov}`, owner: a.owner, kind: EURO.has(a.owner) ? 'dutch' : 'warfleet', count: Math.ceil(armyMen(a) / SR.shipMen), mode: 'goto', path: [[s.lon, s.lat], [t.lon, t.lat]],
+    out.push({ id: `tr-${a.id}-${a.prov}`, owner: a.owner, kind: EURO.has(a.owner) ? 'dutch' : 'warfleet', count: Math.ceil(armyMen(a) / SR.shipMen), mode: 'goto', path: legWay(a.prov, a.path[0]),
       dep: sim.day - a.km / SR.armySpeed, days, note: `ทัพเรือลำเลียง กองทัพ ${a.id}`, desc: `ขนทหาร ${armyMen(a).toLocaleString('en-US')} นาย ไป${t.name}` });
   }
   return out;
 }
+// the drawn way of one leg of a march: by land around the water between neighbours, else by sea (cached per pair; a straight line when no way is found)
+const legWays = new Map();
+function legWay(a, b) { const k = a + '>' + b; if (!legWays.has(k)) legWays.set(k, (geo.adj[a].some(e => e[0] === b) ? landWay(geo, a, b) : seaWay(geo, a, b)) || [[geo.seats[a].lon, geo.seats[a].lat], [geo.seats[b].lon, geo.seats[b].lat]]); return legWays.get(k); }
+// the point a fraction f along a polyline, and the points still ahead of it
+function wayCut(pts, f) { const d = pts.slice(1).map((q, i) => Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1])); let r = f * d.reduce((x, y) => x + y, 0);
+  for (let i = 0; i < d.length; i++) { if (r <= d[i]) { const t = d[i] ? r / d[i] : 0; return [[pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t], pts.slice(i + 1)]; } r -= d[i]; } return [pts.at(-1), []]; }
 function simStacks() {
   return sim.armies.map(a => {
     const s = geo.seats[a.prov], nx = a.path && geo.seats[a.path[0]], leg = nx && edge(geo, a.prov, a.path[0]), f = leg ? Math.min(1, a.km / leg[1]) : 0;
-    const lon = s.lon + (nx ? (nx.lon - s.lon) * f : 0), lat = s.lat + (nx ? (nx.lat - s.lat) * f : 0), men = armyMen(a);
+    const [[lon, lat], ahead] = nx ? wayCut(legWay(a.prov, a.path[0]), f) : [[s.lon, s.lat], []], men = armyMen(a);
     const units = Object.entries(a.units).map(([u, c]) => { const t = unitOf(sim, u); return { label: t?.name || u, count: c, tech: t?.tech || 2, power: Math.round(c * 1.3 ** ((t?.tech || 2) - 2)) }; });
     const tech = Math.max(2, ...units.map(u => u.tech)), km = a.path ? a.path.reduce((n, v, i) => n + edge(geo, i ? a.path[i - 1] : a.prov, v)[1], 0) - a.km : 0;
     return { id: a.id, owner: a.owner, label: `กองทัพ ${a.id}${a.retreat ? ' (กำลังถอย)' : ''}`, general: a.general, lon, lat, men, tech, stars: tech >= 8 ? 3 : tech >= 5 ? 2 : tech >= 3 ? 1 : 0, morale: Math.round(a.morale * 100),
       power: units.reduce((n, u) => n + u.power, 0), units, battle: !a.retreat && sim.armies.some(o => o.prov === a.prov && !o.retreat && atWar(sim, a.owner, o.owner)),
-      ...(a.path ? { path: [[lon, lat], ...a.path.map(i => [geo.seats[i].lon, geo.seats[i].lat])], dep: sim.day, days: Math.max(1, km / SR.armySpeed) } : {}) };
+      ...(a.path ? { path: [[lon, lat], ...ahead, ...a.path.slice(1).flatMap((v, i) => legWay(a.path[i], v).slice(1))], dep: sim.day, days: Math.max(1, km / SR.armySpeed) } : {}) };
   });
 }
 // a realm at a glance from where we stand: ruler, strength against ours, relations
