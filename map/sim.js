@@ -2,7 +2,7 @@
 // geo = static geography (provinces + adjacency), state = everything that changes. step() advances one day.
 // The only ways to change state are step() and command(); both are checked by invariants() in the tests.
 
-import { terrainAt } from './terrain.js';
+import { terrainAt, elevAt, wetAt, inBox, DES, STP, onRiver } from './terrain.js';
 // Terrain of a province = terrain at its seat (terrain.js, the formulas that paint the map). Every number is a multiplier, missing = 1:
 // cap = how big a town can get, grow = town growth, def = defender's edge in battle and siege length, march = road length through it, sick = outbreak risk,
 // hide = chance a month that a far capital hears of an unannounced free town (hero.js). ponytail: one terrain per province, taken at the seat; starting values, tune here
@@ -93,21 +93,33 @@ export function route(geo, from, to, bySea = false, pass = null) { // pass(i) fa
 // ponytail: the box (pad° around both ports, at most max cells) cannot round a continent; a world-wide sea graph if far routes are wanted
 const SEA = { res: .25, pad: 12, max: 250000 };
 // the same search over land cells draws a march between two neighbouring seats around bays and gulfs (drawing only: distances and days still come from geo.adj)
-const LANDWAY = { res: .1, pad: 3, max: 250000 };
+// ponytail: hill (× ridge height) and ford (a cell on a drawn river) are added to the terrain's own march factor; drawing only, so tune by eye
+const LANDWAY = { res: .1, pad: 3, max: 250000, hill: 4, ford: 3, low: .8,
+  // the march factors of TERRAIN by the cheap tests only (terrainAt samples eight neighbours for every point, too slow for a search); low = the cheapest cell, for the search's estimate
+  cost: (lon, lat) => { const e = elevAt(lon, lat); return (e > .5 ? TERRAIN.valley.march : inBox(lon, lat, DES) ? TERRAIN.desert.march : inBox(lon, lat, STP) ? TERRAIN.steppe.march : wetAt(lon, lat) > .55 ? TERRAIN.forest.march : 1) + e * LANDWAY.hill + (onRiver(lon, lat) ? LANDWAY.ford : 0); } };
 export const seaWay = (geo, a, b) => cellWay(geo, a, b, SEA, false), landWay = (geo, a, b) => cellWay(geo, a, b, LANDWAY, true);
+// G.cost(lon, lat), when given, weighs each cell (cheapest way, Dijkstra); without it every cell costs the same (fewest cells)
 function cellWay(geo, a, b, G, land) {
   const A = geo.seats[a], B = geo.seats[b], R = G.res, x0 = Math.min(A.lon, B.lon) - G.pad, y0 = Math.min(A.lat, B.lat) - G.pad, W = Math.ceil((Math.abs(A.lon - B.lon) + 2 * G.pad) / R), H = Math.ceil((Math.abs(A.lat - B.lat) + 2 * G.pad) / R);
   if (W * H > G.max) return null;
-  const wet = new Int8Array(W * H), sea = (x, y) => x >= 0 && y >= 0 && x < W && y < H && (wet[y * W + x] ||= (geo.provAt(x0 + (x + .5) * R, y0 + (y + .5) * R) < 0) !== land ? 1 : -1) > 0, at = i => [x0 + (i % W + .5) * R, y0 + ((i / W | 0) + .5) * R];
-  // the water (or land) nearest each end, within 4 cells; "sea" below reads "a cell we may cross"
-  const near = s => { const cx = Math.floor((s.lon - x0) / R), cy = Math.floor((s.lat - y0) / R); let best = -1, bd = 1e9; for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) if (dx * dx + dy * dy < bd && sea(cx + dx, cy + dy)) { bd = dx * dx + dy * dy; best = (cy + dy) * W + cx + dx; } return best; };
+  const at = i => [x0 + (i % W + .5) * R, y0 + ((i / W | 0) + .5) * R], cx = lon => Math.floor((lon - x0) / R), cy = lat => Math.floor((lat - y0) / R);
+  const ok = new Int8Array(W * H), open = (x, y) => x >= 0 && y >= 0 && x < W && y < H && (ok[y * W + x] ||= (geo.provAt(x0 + (x + .5) * R, y0 + (y + .5) * R) < 0) !== land ? 1 : -1) > 0;
+  const wt = new Float32Array(W * H), w = i => G.cost ? wt[i] ||= G.cost(...at(i)) : 1;
+  // the open cell nearest each end, within 4 cells
+  const near = s => { let best = -1, bd = 1e9; for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) if (dx * dx + dy * dy < bd && open(cx(s.lon) + dx, cy(s.lat) + dy)) { bd = dx * dx + dy * dy; best = (cy(s.lat) + dy) * W + cx(s.lon) + dx; } return best; };
   const s = near(A), t = near(B); if (s < 0 || t < 0) return null;
-  const prev = new Int32Array(W * H).fill(-2), q = [s]; prev[s] = -1;
-  for (let h = 0; h < q.length && prev[t] === -2; h++) { const u = q[h], ux = u % W, uy = u / W | 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) { const v = (uy + dy) * W + ux + dx; if (sea(ux + dx, uy + dy) && prev[v] === -2) { prev[v] = u; q.push(v); } } }
-  if (prev[t] === -2) return null;
-  const cells = []; for (let v = t; v >= 0; v = prev[v]) cells.unshift(at(v));
-  const clear = (p, c) => { const n = Math.ceil(Math.hypot(c[0] - p[0], c[1] - p[1]) / R * 2); for (let k = 1; k < n; k++) if (!sea(Math.floor((p[0] + (c[0] - p[0]) * k / n - x0) / R), Math.floor((p[1] + (c[1] - p[1]) * k / n - y0) / R))) return false; return true; };
-  const out = [[A.lon, A.lat], cells[0]]; for (let i = 0; i < cells.length - 1;) { let j = cells.length - 1; while (j > i + 1 && !clear(cells[i], cells[j])) j--; out.push(cells[j]); i = j; }
+  // A* on a binary heap of [cost so far + cheapest possible rest, cell]
+  const g = new Float64Array(W * H).fill(Infinity), prev = new Int32Array(W * H).fill(-1), done = new Uint8Array(W * H), heap = [[0, s]], tx = t % W, ty = t / W | 0, low = G.cost ? G.low : 1; g[s] = 0;
+  const rest = (x, y) => { const dx = Math.abs(x - tx), dy = Math.abs(y - ty); return (Math.max(dx, dy) + .414 * Math.min(dx, dy)) * low; };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1][0] < heap[c][0]) c++; if (heap[c][0] >= last[0]) break; heap[i] = heap[c]; i = c; } heap[i] = last; } return top; };
+  const push = e => { let i = heap.length; heap.push(e); while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= e[0]) break; heap[i] = heap[p]; i = p; } heap[i] = e; };
+  while (heap.length) { const u = pop()[1]; if (u === t) break; if (done[u]) continue; done[u] = 1; const d = g[u], ux = u % W, uy = u / W | 0;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) { if (!open(ux + dx, uy + dy)) continue; const v = (uy + dy) * W + ux + dx, nd = d + (dx && dy ? 1.414 : 1) * (w(u) + w(v)) / 2; if (nd < g[v]) { g[v] = nd; prev[v] = u; push([nd + rest(ux + dx, uy + dy), v]); } } }
+  if (g[t] === Infinity) return null;
+  const ids = []; for (let v = t; v >= 0; v = prev[v]) ids.unshift(v); const cells = ids.map(at);
+  // pull the way straight wherever the straight line stays open and costs no more than the cells it replaces
+  const line = (i, j) => { const p = cells[i], c = cells[j], len = Math.hypot(c[0] - p[0], c[1] - p[1]) / R, n = Math.ceil(len * 2); let sum = 0; for (let k = 1; k < n; k++) { const x = cx(p[0] + (c[0] - p[0]) * k / n), y = cy(p[1] + (c[1] - p[1]) * k / n); if (!open(x, y)) return false; sum += w(y * W + x); } return sum / (n - 1 || 1) * len <= (g[ids[j]] - g[ids[i]]) * 1.02 + 1e-6; };
+  const out = [[A.lon, A.lat], cells[0]]; for (let i = 0; i < cells.length - 1;) { let j = cells.length - 1; while (j > i + 1 && !line(i, j)) j--; out.push(cells[j]); i = j; }
   out.push([B.lon, B.lat]); return out.map(p => [+p[0].toFixed(2), +p[1].toFixed(2)]);
 }
 export const tradeGain = (geo, r) => r.n * RULES.tradeShip * Math.min(RULES.tradeFarMax, 1 + r.km / RULES.tradeFar) * (geo.seats[r.from].res !== geo.seats[r.to].res ? RULES.tradeMix : 1);

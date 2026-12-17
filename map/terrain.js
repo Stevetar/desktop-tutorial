@@ -52,3 +52,6 @@ export function terrainAt(lon, lat) {
   if (inBox(lon, lat, STP)) return 'steppe';
   return wetAt(lon, lat) > .55 ? 'forest' : 'grass';
 }
+// is this 0.1° cell one a drawn river runs through? (the set is built once on first use; sim.js landWay makes a march pay for the crossing)
+let RIVER_CELLS; const rkey = (lon, lat) => (Math.floor(lon * 10) + 2048) * 4096 + Math.floor(lat * 10) + 2048;
+export const onRiver = (lon, lat) => { if (!RIVER_CELLS) { RIVER_CELLS = new Set(); for (const rv of RIVERS) for (let k = 0; k + 1 < rv.length; k++) { const a = rv[k], b = rv[k + 1], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / .04) || 1; for (let i = 0; i <= n; i++) RIVER_CELLS.add(rkey(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n)); } } return RIVER_CELLS.has(rkey(lon, lat)); };

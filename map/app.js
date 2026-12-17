@@ -205,7 +205,7 @@ function simStacks() {
     const tech = Math.max(2, ...units.map(u => u.tech)), km = a.path ? a.path.reduce((n, v, i) => n + edge(geo, i ? a.path[i - 1] : a.prov, v)[1], 0) - a.km : 0;
     return { id: a.id, owner: a.owner, label: `กองทัพ ${a.id}${a.retreat ? ' (กำลังถอย)' : ''}`, general: a.general, lon, lat, men, tech, stars: tech >= 8 ? 3 : tech >= 5 ? 2 : tech >= 3 ? 1 : 0, morale: Math.round(a.morale * 100),
       power: units.reduce((n, u) => n + u.power, 0), units, battle: !a.retreat && sim.armies.some(o => o.prov === a.prov && !o.retreat && atWar(sim, a.owner, o.owner)),
-      ...(a.path ? { path: [[lon, lat], ...ahead, ...a.path.slice(1).flatMap((v, i) => legWay(a.path[i], v).slice(1))], dep: sim.day, days: Math.max(1, km / SR.armySpeed) } : {}) };
+      ...(a.path ? { via: [...new Set([a.prov, ...a.path].map(i => TERRAIN[geo.seats[i].terrain]).filter(t => t?.march > 1).map(t => t.icon + ' ' + t.name))], path: [[lon, lat], ...ahead, ...a.path.slice(1).flatMap((v, i) => legWay(a.path[i], v).slice(1))], dep: sim.day, days: Math.max(1, km / SR.armySpeed) } : {}) };
   });
 }
 // a realm at a glance from where we stand: ruler, strength against ours, relations
@@ -962,7 +962,7 @@ function armyInfo(a) {
   info.replaceChildren(el('h3', `${'★'.repeat(a.stars || 0)} ${a.label}`), el('p', fac?.name || a.owner, 'dim'),
     el('p', `กำลังพล ${fmt(a.men)} นาย · กำลังรบ ${fmt(a.power)}`), el('p', `เทค ${a.tech} · ${LAND_TECH[a.tech] || ''}`), el('p', `ขวัญกำลังใจ ${Math.round(a.morale)}%${a.battle ? ' · ⚔ กำลังรบ' : ''}`),
     ...(near ? [el('p', `ใกล้ ${near.name}`, 'dim')] : []),
-    ...(a.path ? (() => { const end = a.path.at(-1), dest = state.sites.find(s => Math.hypot(s.lon - end[0], s.lat - end[1]) < .3); return [el('p', `🚩 กำลังเดินทัพ${dest ? 'ไป ' + dest.name : ''} · ถึงในอีก ${Math.max(0, Math.ceil(a.dep + a.days - simDay))} วัน`)]; })() : []),
+    ...(a.path ? (() => { const end = a.path.at(-1), dest = state.sites.find(s => Math.hypot(s.lon - end[0], s.lat - end[1]) < .3); return [el('p', `🚩 กำลังเดินทัพ${dest ? 'ไป ' + dest.name : ''} · ถึงในอีก ${Math.max(0, Math.ceil(a.dep + a.days - simDay))} วัน${a.via?.length ? ' · ทางช้าเพราะผ่าน ' + a.via.join(' ') : ''}`)]; })() : []),
     ...(a.general ? [el('p', `แม่ทัพ: ${a.general.name} · ฝีมือ ${'★'.repeat(a.general.skill) || '-'} (+${a.general.skill * 10}%)`)] : []),
     ...(a.units || []).map(u => el('p', `· ${u.label} ${fmt(u.count)} (เทค ${u.tech}) = ${fmt(u.power)}`, 'dim')),
     ...(SIM && a.owner !== PLAYER ? realmLines(a.owner) : []),
