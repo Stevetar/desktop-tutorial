@@ -3,7 +3,7 @@ import { eraWorld, ERAS, LAYOUT } from './era.js';
 import { chronicle } from './history.js';
 import { newHero, act as heroAct, monthEnd, choose, ACTIONS, EVENTS as HEV, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise } from './hero.js';
 const CARE_BTN = { census: `📜 สักเลก ${CARE.census.cost}฿`, patrol: '🗡 ปราบโจร', temple: `🛕 บูรณะวัด ${CARE.temple.cost}฿`, grain: `🌾 ซื้อข้าว ${CARE.grain.cost}฿` };
-import { command, tradeGain, campOf, UNIT_TYPES, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, migrate, TERRAIN } from './sim.js';
+import { command, tradeGain, pirateOdds, campOf, UNIT_TYPES, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, migrate, TERRAIN } from './sim.js';
 import { sprite, kitOf, landmarks, ERA, REALM } from './sprites.js';
 import { h2, fbm, inBox, DES, STP, elevAt, isPlain, wetAt, terrainAt } from './terrain.js';
 const landTxt = k => TERRAIN[k] ? `${TERRAIN[k].icon} ${TERRAIN[k].name}: ${TERRAIN[k].note}` : '';
@@ -136,7 +136,7 @@ const LOGTXT = {
   built: e => [`${cname(e.by)} สร้าง${SB[e.building]?.name || e.building}เสร็จ`, 'build', 's' + e.settlement], project: e => [`${cname(e.by)} สำเร็จโครงการ: ${unitOf(sim, e.unit)?.name || e.unit}`, 'build'],
   lore: e => [`หมอหลวงของ${cname(e.by)} ศึกษาตำราโรคสำเร็จ`, 'build'],
   outbreak: e => [`โรคระบาดเข้า${cname(e.by)} เริ่มที่${simName(e.prov)}`, 'death'],
-  ships: e => [`${cname(e.by)} ต่อเรือเสร็จ ${e.n} ลำ`, 'build'], event: e => [e.kind === 'harvest' ? `ข้าวดีใน${cname(e.by)} (+${e.gain})` : `โรคระบาดใน${cname(e.by)}`, 'story', e.settlement && 's' + e.settlement],
+  ships: e => [`${cname(e.by)} ต่อเรือเสร็จ ${e.n} ลำ`, 'build'], pirate: e => [`☠ โจรสลัดปล้นเรือค้าของ${cname(e.by)} บนเส้นทางไป${geo.seats[e.prov]?.name || '?'} เรือจม 1 ลำ`, 'war'], event: e => [e.kind === 'harvest' ? `ข้าวดีใน${cname(e.by)} (+${e.gain})` : `โรคระบาดใน${cname(e.by)}`, 'story', e.settlement && 's' + e.settlement],
   bankrupt: e => [`${cname(e.by)} คลังว่าง`, 'trade'], history: e => ['📜 ' + e.text, 'story'], offer: e => [`🕊 ${cname(e.by)} ส่งทูตมาขอสงบศึก (สั่ง peace ภายใน 60 วันเพื่อรับ)`, 'diplo'],
   naval: e => [e.prov != null ? `⚓ กองเรือ${cname(e.by)}สกัดทัพเรือ${cname(e.target)}ใกล้${simName(e.prov)} จมทหาร ${fmt(e.men)} นาย เรือ ${e.sunk} ลำ` : `⚓ ยุทธนาวี: ${cname(e.by)} ชนะ${cname(e.target)} จมเรือ ${e.sunk} ลำ เสีย ${e.lost} ลำ ${cname(e.target)}ถูกปิดอ่าว (ภาษีลดหนึ่งเดือน)`, 'war', e.prov != null ? atProv(e.prov) : undefined],
   retired: e => [`${e.general} แม่ทัพของ${cname(e.by)} ปลดชราหรือถึงแก่กรรม กองทัพว่างแม่ทัพ`, 'death'],
@@ -182,7 +182,7 @@ function simFleets() {
   }
   // trade routes: merchant ships sail there and back along the sea lanes
   for (const [id, c] of Object.entries(sim.countries)) for (const r of c.routes || []) out.push({ id: `trade-${id}-${r.from}-${r.to}`, owner: id, kind: EURO.has(id) ? 'eastindiaman' : 'junk', count: r.n, mode: 'transit', path: r.way,
-    note: `เรือค้า${c.name.replace(/\s*\(.*\)/, '')}`, desc: `เรือค้า ${r.n} ลำ · ${geo.seats[r.from].name} ⇄ ${geo.seats[r.to].name} · ราว ${tradeGain(geo, r).toFixed(1)}฿ ต่อเดือน` });
+    note: `เรือค้า${c.name.replace(/\s*\(.*\)/, '')}`, desc: `เรือค้า ${r.n} ลำ · ${geo.seats[r.from].name} ⇄ ${geo.seats[r.to].name} · ราว ${tradeGain(geo, r).toFixed(1)}฿ ต่อเดือน · เสี่ยงโจรสลัด ${Math.round(pirateOdds(c, r) * 100)}% ต่อเดือน` });
   for (const a of sim.armies) {
     const leg = a.path && !geo.adj[a.prov].some(e => e[0] === a.path[0]) && edge(geo, a.prov, a.path[0]); if (!leg) continue;
     const s = geo.seats[a.prov], t = geo.seats[a.path[0]], days = leg[1] / SR.armySpeed;
@@ -330,7 +330,7 @@ function townActs(o) {
     row(...Object.entries(SB).map(([k, B]) => b(`🏗 ${B.name}${t.b[k] ? ' ' + (t.b[k] + 1) : ''} (${B.cost * ((t.b[k] || 0) + 1)}฿)`, () => order({ type: 'build', settlement: t.id, building: k })))),
     // trade routes from this port: open one by tapping the other port, close one from its own button
     geo.seats[t.prov].coast && row(b('⚓ เปิดเส้นทางค้า', () => pickMap('⚓ แตะเมืองท่าปลายทางของเรือค้า', (lon, lat) => { const to = geo.provAt(lon, lat); if (to < 0) return toast(['✗ แตะที่ตัวเมืองท่า ไม่ใช่ทะเล']); order({ type: 'trade', prov: t.prov, to }); })),
-      ...(co.routes || []).filter(r => r.from === t.prov).map(r => b(`✕ เลิกค้า ${geo.seats[r.to].name} (${r.n} ลำ +${tradeGain(geo, r).toFixed(1)}฿)`, () => order({ type: 'trade', prov: t.prov, to: r.to, n: 0 })))),
+      ...(co.routes || []).filter(r => r.from === t.prov).map(r => b(`✕ เลิกค้า ${geo.seats[r.to].name} (${r.n} ลำ +${tradeGain(geo, r).toFixed(1)}฿ ☠${Math.round(pirateOdds(co, r) * 100)}%)`, () => order({ type: 'trade', prov: t.prov, to: r.to, n: 0 })))),
     row(b('🏘 ตั้งหมู่บ้านใหม่', () => pickMap('🏘 แตะแผนที่ตรงที่จะตั้งหมู่บ้าน (ติดกับแดนเรา)', (lon, lat) => order({ type: 'found', lon, lat }))),
       t.prov === co.capital && campOf(sim, geo, sim.player) && b('⛺ ย้ายค่าย', () => $('bCamp').onclick()))].filter(Boolean);
 }

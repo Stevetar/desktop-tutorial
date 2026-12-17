@@ -1,7 +1,7 @@
 // node map/sim.test.js — headless checks for the simulation core: geography, routing, a 10-year soak, determinism
 import assert from 'node:assert/strict';
 import { SEED, LAND } from './world.js';
-import { landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor, addRealm, orderGuide, applyOrders, unitOf, resolveProv, canPass, truce, opinion, supplyOf, outbreak, aiPerk, tradeGain } from './sim.js';
+import { landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor, addRealm, orderGuide, applyOrders, unitOf, resolveProv, canPass, truce, opinion, supplyOf, outbreak, aiPerk, tradeGain, pirateOdds } from './sim.js';
 
 const t0 = Date.now(), geo = buildGeo(SEED.sites, landRaster(LAND));
 const N = geo.seats.length, P = id => geo.index[id];
@@ -321,6 +321,7 @@ console.log(`war soak: ${a.s.wars.length} wars open, battle-days ${a.seen.battle
 // trade routes: ships on a route pay monthly, the far port's realm earns a share, war with it or lost ships stop the pay
 {
   const g = newGame(geo, SEED.factions); Object.values(g.countries).forEach(c => c.auto = false); const fo = g.countries.fort; fo.ships = 4;
+  const risk = RULES.pirateRisk; RULES.pirateRisk = 0;
   const port = g.provinces.findIndex((p, i) => p.controller === 'fort' && geo.seats[i].coast && geo.sea[i].some(([j]) => ![undefined, 'fort'].includes(g.provinces[j].controller))), to = geo.sea[port].find(([j]) => ![undefined, 'fort'].includes(g.provinces[j].controller))[0], host = g.provinces[to].controller;
   const inland = geo.seats.findIndex(x => !x.coast); assert.equal(command(g, geo, { type: 'trade', by: 'fort', prov: port, to: inland }).ok, false, 'a port is needed');
   const r = command(g, geo, { type: 'trade', by: 'fort', prov: port, to }); assert.ok(r.ok, r.reason); assert.equal(r.ships, 4, 'only the ships we have');
@@ -330,7 +331,11 @@ console.log(`war soak: ${a.s.wars.length} wars open, battle-days ${a.seen.battle
   assert.ok(f1 - f0 > gain * .9 && f1 - f0 <= gain + 1e-6 && Math.abs((h1 - h0) - (f1 - f0) * RULES.tradeShare) < 1e-6, `route pays ${f1 - f0} / ${h1 - h0}, expected ${gain}`); assert.deepEqual(invariants(after, geo), []);
   const war = structuredClone(g); war.wars.push(['fort', host]); war.countries.fort.ships = 4; war.countries[host].ships = 0; assert.ok(Math.abs(month(war)[0] - f0) < 1e-6, 'no pay at war with the other port');
   const sunk = structuredClone(g); sunk.countries.fort.ships = 1; assert.equal(month(sunk)[2].countries.fort.routes[0].n, 1, 'lost ships leave the route');
+  // pirates: a certain raid sinks one trade ship and takes the month's pay; as many escorts as trade ships keep the route safe
+  const cap = RULES.pirateMax; RULES.pirateRisk = 1e9; RULES.pirateMax = 1; const raid = month(g); assert.ok(Math.abs(raid[0] - f0) < 1e-6 && raid[2].countries.fort.ships === 3 && raid[2].countries.fort.routes[0].n === 3, 'a raid costs a ship and the pay');
+  const safe = structuredClone(g); safe.countries.fort.ships = 8; assert.equal(pirateOdds(safe.countries.fort, safe.countries.fort.routes[0]), 0); assert.equal(month(safe)[2].countries.fort.ships, 8, 'escorts keep pirates away');
+  RULES.pirateRisk = risk; RULES.pirateMax = cap; const odds = pirateOdds(fo, fo.routes[0]);
   assert.ok(command(g, geo, { type: 'trade', by: 'fort', prov: port, to, n: 0 }).ok); assert.equal(fo.routes.length, 0);
-  console.log(`trade: ${geo.seats[port].name} → ${geo.seats[to].name} ${fo.ships} ลำ ${r.gain}฿ ต่อเดือน`);
+  console.log(`trade: ${geo.seats[port].name} → ${geo.seats[to].name} ${fo.ships} ลำ ${r.gain}฿ ต่อเดือน · เสี่ยงโจรสลัด ${(odds * 100).toFixed(1)}% ต่อเดือน`);
 }
 console.log('ok');
