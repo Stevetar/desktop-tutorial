@@ -4,6 +4,7 @@ import { chronicle } from './history.js';
 import { newHero, act as heroAct, monthEnd, choose, ACTIONS, EVENTS as HEV, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise } from './hero.js';
 const CARE_BTN = { census: `📜 สักเลก ${CARE.census.cost}฿`, patrol: '🗡 ปราบโจร', temple: `🛕 บูรณะวัด ${CARE.temple.cost}฿`, grain: `🌾 ซื้อข้าว ${CARE.grain.cost}฿` };
 import { command, campOf, UNIT_TYPES, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, migrate, TERRAIN } from './sim.js';
+import { sprite, kitOf, landmarks, ERA } from './sprites.js';
 import { h2, fbm, inBox, DES, STP, elevAt, isPlain, wetAt, terrainAt } from './terrain.js';
 const landTxt = k => TERRAIN[k] ? `${TERRAIN[k].icon} ${TERRAIN[k].name}: ${TERRAIN[k].note}` : '';
 let PLAYER = P0; // the sim mode plays whichever realm the save chose
@@ -1012,7 +1013,7 @@ function drawGround(alpha) {
   let made = 0; ctx.globalAlpha = alpha; ctx.imageSmoothingEnabled = false;
   for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) { const key = tx + ',' + ty; let t = TILES.get(key);
     // a few new tiles a frame keeps panning smooth; the plain raster shows through until a tile is ready
-    if (!t) { if (made++ >= 10) continue; t = makeTile(tx, ty); TILES.set(key, t); if (TILES.size > TILE_CAP) TILES.delete(TILES.keys().next().value); }
+    if (!t) { if (made++ >= (lite ? 3 : 10)) continue; t = makeTile(tx, ty); TILES.set(key, t); if (TILES.size > TILE_CAP) TILES.delete(TILES.keys().next().value); }
     const x = X(tx * T), y = Y(-ty * T); ctx.drawImage(t, Math.floor(x), Math.floor(y), Math.ceil(T * s) + 1, Math.ceil(T * s) + 1); }
   ctx.globalAlpha = 1;
 }
@@ -1033,7 +1034,7 @@ function drawTrees(R, alpha) {
   const s = cam.s, c0 = Math.max(0, Math.floor((cam.lon - W / 2 / s - R.lon0) / R.res)), c1 = Math.min(R.cols - 1, Math.ceil((cam.lon + W / 2 / s - R.lon0) / R.res));
   const r0 = Math.max(0, Math.floor((R.lat1 - cam.lat - H / 2 / s) / R.res)), r1 = Math.min(R.rows - 1, Math.ceil((R.lat1 - cam.lat + H / 2 / s) / R.res));
   const near = state.sites.map(x => anim.sites[x.id]).filter(a => a && onScreen(X(a.lon), Y(a.lat), 400)), ts = clamp(.0045 * s, 3, 22);
-  ctx.globalAlpha = alpha;
+  ctx.globalAlpha = alpha; const yr = yearNow();
   for (let q = 0; q < R.trees.length; q += 2) {
     const i = R.trees[q], dense = R.trees[q + 1] * R.density, c = i % R.cols, r = i / R.cols | 0; if (c < c0 || c > c1 || r < r0 || r > r1) continue;
     for (let k = 0; k < dense; k++) {
@@ -1041,6 +1042,8 @@ function drawTrees(R, alpha) {
       if (R === WR && inInset(lon, lat)) continue; // the detailed inset draws its own
       if (near.some(a => Math.hypot(lon - a.lon, lat - a.lat) < cityR(a.n) + .006)) continue;
       const x = X(lon), y = Y(lat); if (!onScreen(x, y, 20)) continue;
+      if (lite && k % 2) continue;
+      if (s >= SPR_MIN) { spr(kitOf(yr, lon, lat).tree, x, y + ts * .35, ts / 13); continue; }
       ctx.fillStyle = '#5a3d22'; ctx.fillRect(x - ts * .08, y, ts * .16, ts * .35);
       ctx.fillStyle = k % 2 ? '#2f6a32' : '#3d7d3a'; ctx.beginPath(); ctx.arc(x, y - ts * .15, ts * .38, 0, 7); ctx.fill();
       ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.fillRect(x - ts * .2, y - ts * .4, ts * .15, ts * .15);
@@ -1055,6 +1058,12 @@ function emit(lon, lat, type) {
   parts.push({ lon, lat, vx: .0025 + (Math.random() - .5) * .002, vy: P[1] * (.7 + Math.random() * .6), t0: now, life: type === 'ember' ? 1200 : 3500, c: P[0], sz: P[2] });
 }
 
+// ---------- pixel sprites at the closest zoom ----------
+// SPR_MIN: the zoom where towns switch from flat marks to sprites. lite: the frame-time governor's switch; when frames run slow the extras (walkers, boats, town trees, half the forest) are dropped until it recovers
+const SPR_MIN = 2000, yearNow = () => SIM ? eraOf().year + sim.day / 365.25 : 1771 + simDay / 365.25;
+let lite = false, frameEma = .016;
+// u = screen px per sprite pixel; (x, y) is the sprite's foot. Whole pixels keep the edges crisp
+function spr(name, x, y, u) { const c = sprite(name), w = Math.round(c.width * u), h = Math.round(c.height * u); ctx.imageSmoothingEnabled = false; ctx.drawImage(c, Math.round(x - w / 2), Math.round(y - h), w, h); }
 function drawCity(s, a, alpha) {
   const [lon, lat] = sitePos(a), x0 = X(lon), y0 = Y(lat), sc = cam.s, R = cityR(a.n) * sc;
   if (!onScreen(x0, y0, R + 80) || fogged(lon, lat)) return;
@@ -1073,7 +1082,13 @@ function drawCity(s, a, alpha) {
   ctx.fillStyle = 'rgba(120,100,70,.25)'; ctx.beginPath(); ctx.ellipse(x0, y0, R * 1.05, R * .85, 0, 0, 7); ctx.fill(); // dirt ground
   // houses, back to front
   const ig = a.houses[a.ign];
-  for (let i = 0; i < MAXH; i++) {
+  // sprite scene: only for a town at peace or under siege; fire, ruins and rebuilding keep the flat marks that animate them
+  const SP = sc >= SPR_MIN && (s.status === 'ok' || s.status === 'siege') && s.kind !== 'ruin', kit = SP && kitOf(yearNow(), lon, lat), u = hs * .16, own = SP ? [...landmarks(s.name), ...(a.n > 40 ? [kit.landmark] : [])] : [];
+  const ring = front => { const nm = kit.walls[Math.min(3, a.walls)]; if (!nm) return; const n = clamp(Math.round(R * 5.7 / (u * 8)), 12, 160);
+    for (let j = 0; j < n; j++) { const t = j / n * 6.283, sn = Math.sin(t); if (sn >= 0 === front) spr(nm, x0 + Math.cos(t) * (R + 4), y0 + sn * (R + 4) * .82 + u * 4, u); } };
+  if (SP) ring(false);
+  a.order ??= a.houses.map((_, i) => i).sort((p, q) => a.houses[q].dy - a.houses[p].dy); // back to front, once: house spots never move
+  for (const i of a.order) {
     const h = a.houses[i]; if (i >= a.n && (h.died === null || now - h.died > 500)) continue;
     let k = clamp((now - h.born) / 400); if (k <= 0) continue;
     let al = 1; if (h.died !== null) al = 1 - clamp((now - h.died) / 500);
@@ -1086,6 +1101,10 @@ function drawCity(s, a, alpha) {
     if (bd > 0) { roof = (now / 90 + i) % 2 < 1 || RM.matches ? '#e8742a' : '#ffb347'; if (Math.random() < .02) emit(lon + h.dx, lat + h.dy, Math.random() < .4 ? 'ember' : 'black'); }
     if (ruinK > 0) { const from = a.fromBurn ? [232, 116, 42] : rgb(roof), t = ruinK; roof = `rgb(${lerp(from[0], 109, t)},${lerp(from[1], 106, t)},${lerp(from[2], 102, t)})`; }
     ctx.globalAlpha = alpha * al;
+    if (SP) { const big = i < own.length, nm = big ? own[i] : afloat ? kit.raft || kit.house : h.sh > .72 ? kit.house2 : kit.house, uu = u * (big ? 1.5 : h.sz) * (k < 1 ? ease(k) * 1.15 : 1);
+      if (!afloat && !big) { ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(x + uu * 2, y + uu, uu * 9, uu * 2.5, 0, 0, 7); ctx.fill(); }
+      if (!lite && !big && !afloat && i % 4 === 1) spr(kit.tree, x + uu * 11, y + uu * 2, uu);
+      if (big) spr(nm, x0 + (i - (own.length - 1) / 2) * u * 34, y0 + u * 6, uu); else spr(nm, x, y + uu * 2, uu); continue; }
     if (afloat) { ctx.fillStyle = '#6b4a2b'; ctx.fillRect(x - w * .8, y + w * .2, w * 1.6, w * .35); } // a house over water stands on a raft
     ctx.fillStyle = '#e9dcc0'; ctx.fillRect(x - w / 2, y - w * .3, w, w * .6);
     ctx.fillStyle = roof; ctx.fillRect(x - w * .6, y - w * .65, w * 1.2, w * .4);
@@ -1093,7 +1112,10 @@ function drawCity(s, a, alpha) {
     if (s.status === 'rebuilding' && i % 4 === 1) { ctx.strokeStyle = '#8a6a3a'; ctx.lineWidth = 1; ctx.strokeRect(x - w * .7, y - w * .9, w * 1.4, w * 1.2); ctx.beginPath(); ctx.moveTo(x - w * .7, y - w * .9); ctx.lineTo(x + w * .7, y + w * .3); ctx.stroke(); }
   }
   ctx.globalAlpha = alpha;
-  if (a.n > 3 && s.status !== 'ruined' && !RM.matches) for (let k = 0, np = Math.min(14, a.n >> 2); k < np; k++) { // townsfolk walking between houses
+  if (SP && !lite) for (let k = 0; k < 5; k++) { // boats on the water around the town
+    const an = k * 1.26 + hashStr(s.id) % 6, rr = cityR(a.n) * (.5 + k * .22), bl = lon + Math.cos(an) * rr, ba = lat + Math.sin(an) * rr * .8; if (landAt(bl, ba)) continue;
+    spr('boat', X(bl) + (RM.matches ? 0 : Math.sin(now / 1400 + k) * u * 6), Y(ba), u * .9); }
+  if (a.n > 3 && s.status !== 'ruined' && !RM.matches && !lite) for (let k = 0, np = Math.min(14, a.n >> 2); k < np; k++) { // townsfolk walking between houses
     const A = a.houses[(k * 7) % a.n], Bh = a.houses[(k * 13 + 5) % a.n], t = (now / (5000 + k * 700) + k * .37) % 2, u = t < 1 ? t : 2 - t;
     const px = x0 + lerp(A.dx, Bh.dx, u) * sc, py = y0 - lerp(A.dy, Bh.dy, u) * sc + hs * .5, ps = Math.max(1.5, hs * .22);
     ctx.fillStyle = burning ? '#5a2a1a' : k % 3 ? '#3a3026' : '#7a2a2a'; ctx.fillRect(px - ps / 2, py - ps * 1.6, ps, ps * 1.6); ctx.fillStyle = '#e8c9a0'; ctx.fillRect(px - ps / 2, py - ps * 2.3, ps, ps * .7);
@@ -1113,7 +1135,7 @@ function drawCity(s, a, alpha) {
     }
     ctx.setLineDash([]);
   };
-  drawWall(a.walls, 1); if (a.target > a.walls) drawWall(a.target, prog);
+  if (SP) ring(true); else drawWall(a.walls, 1); if (a.target > a.walls) drawWall(a.target, prog);
   // industry / kind props
   for (let k = 0; k < s.industry; k++) {
     const h = a.houses[1 + k * 2], x = x0 + h.dx * sc + hs, y = y0 - h.dy * sc;
@@ -1478,6 +1500,8 @@ function drawClouds(alpha, dt) {
 let last = performance.now();
 function frame(t) {
   now = t; const dt = Math.min(.1, (t - last) / 1000); last = t;
+  frameEma += (dt - frameEma) * .05; if (frameEma > .034) lite = true; else if (frameEma < .022) lite = false; // under ~30 fps: drop the extras; back over ~45: restore them
+  if (cam.s < 300 && TILES.size) TILES.clear(); // zoomed out: the ground tiles are not shown, give the memory back
   if (cam.fly) { const f = cam.fly, k = ease(clamp((now - f.t0) / f.dur)); cam.lon = lerp(f.a.lon, f.b.lon, k); cam.lat = lerp(f.a.lat, f.b.lat, k); cam.s = Math.exp(lerp(Math.log(f.a.s), Math.log(f.b.s), k)); if (k >= 1) cam.fly = null; }
   if (running && !replaying) tickSim(dt);
   clampCam();
