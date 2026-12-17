@@ -423,3 +423,19 @@ Branch: `ccr-d6153f1d-if0nqc` · ทดสอบ: `cd map && npm test` (ต้�
 - **เจ้าแผ่นดินข้างเคียง** (ผู้เล่นเท่านั้น): `landlord()` = ฝ่ายที่มีแดนใกล้เมืองหลวงเราที่สุดในระยะ `envoyKm` ถ้าเขาแข็งกว่าเรา `envoyMight` เท่า อยู่ใกล้ครบ `envoyDays` ข้าหลวงมา (`st.envoy`, เหตุการณ์ `envoy`, นาฬิกาหยุด) คำสั่ง `{type:'answer', pick: submit|rent|free|leave, tone}` ตัดสินด้วย `envoyScore` (แสดงคะแนนบนปุ่ม) ผลเก็บใน `co.tie = {to, k: vassal|tenant|free|defied|leaving, due}` ผู้เช่าจ่าย `rentTax` ไม่ตอบใน `envoyWait` วันหรือไม่ย้ายตามสัญญา = แข็งเมือง ครบ `envoyGrace` เขาประกาศสงคราม AI ไม่เลือกผู้เช่าหรือผู้ที่ตนรับรองเป็นเหยื่อ ย้ายออกพ้นระยะแล้วล้างสถานะ หน้าจอ: `openEnvoy` (`#envoySheet`, เมนู "🤝 เจ้าแผ่นดินข้างเคียง") พิมพ์ตอบในแชทได้ (อยู่ใน `orderGuide`, `tone` ขยับคะแนนได้ไม่เกิน `envoyTone`)
 - ทดสอบ: sim.test.js บล็อก goods book และ lord of the land; เบราว์เซอร์ /tmp/pw/t24.mjs
 - ยังไม่ทำ: ทูตสัญจร ส่วยสามปี เกณฑ์ทัพ ส่งส่วยสองฝ่ายฟ้า ราคาสินค้านำเข้า ค้าทางบก AI ถามตัวกันเอง
+
+## การทูตขั้น 2 ถึง 8 และแผนที่โฟกัสเอเชียตะวันออก (18 ธ.ค.)
+
+ผู้ใช้สั่ง "ทำให้หมดไปเลย" ทุกข้อเป็นชิ้นแรก ค่าทั้งหมดอยู่ใน `RULES` ต้น sim.js
+
+- **คณะทูต** คำสั่ง `mission {to, ask, gift, pledge, tone}`: `ASKS` (greet pact access alliance vassal submit china), `PLEDGE` (oath hostage marriage), คะแนน `missionScore()` (สูตรตัดสิน ไม่สุ่ม ยกเว้นถูกปล้นกลางทาง), เดินทาง `missionDays` (มีโทรเลขในเมืองหลวง = 1 วัน), ผลลง `co.known` `co.pacts` `co.overlord` `co.lord2` `co.pledge`; เกียรติ `honor()` ลดเมื่อผิดคำ (`declare` ทั้งที่มีคำมั่น/สงบศึก)
+- **สาส์น** `st.mail` + `MAIL` (tribute levy side friend threat factory runaway refuge), คำสั่ง `reply {id|kind, pick}`, ไม่ตอบใน `letterDays` ใช้คำตอบตั้งต้น; ส่วยเมืองขึ้นของผู้เล่นสะสมเป็นรอบ `tributeDays` (`co.trib`); AI จะรุกผู้เล่นต้องส่งคำขู่ก่อน
+- **ประชากรมีที่มา**: เกิด (`birth`) + ชนบทเข้าเมือง (`ruralPull` จาก `p.pop`) + ย้ายข้ามเมืองตามคะแนน `life()`; `s.flow` เก็บที่มาให้การ์ดเมือง (`flowLine` ใน app.js); สงบศึก `folk: true` กวาดต้อนคน
+- **ข้อดีข้อเสียฝ่าย** `perksOf(co)` / `factionBook()`; ฝ่าย AI: โบนัสตาม `co.crew` (ลูกเรือแก่/ป่วย ไม่เพิ่ม), `strange` ลบคะแนนทูต, เทครั่ว `leak`
+- **อาคารยุคหลัง** ใน `BUILDINGS`: foundry shipyard mill press works harbour telegraph power university (มี `tech`, บางหลังต้องติดทะเล, `matsFor` ต้องมีเหล็ก/ถ่านหิน); รูปใน sprites.js `LATE`
+- **คาราวาน** `trade {land: true}`: ต้องมีสัญญาการค้า (`pactWith`), โจรป่า `banditRisk`, ผ่านแดนศัตรูไม่ได้; เส้นทางเรือที่ไม่มีสัญญาได้ `tradeNoPact` 60%
+- **จิ้มก้องจีน** ask `china` + `chinaWay`
+- **เขตเล่น** `REGION` (lon 88–150, lat −12–50) `inRegion` `provIn`: ผู้เล่นยกทัพ ตั้งเมือง ย้ายค่าย ค้า ส่งทูตออกนอกเขตไม่ได้ (`FAR`); โลกนอกเขตยังเดินตามประวัติศาสตร์และเข้ามาหาเราได้; app.js `explore` ไม่เปิดหมอกนอกเขต, `clampCam` ล็อกกล้อง, เริ่มเกม/สวมฝ่ายนอกเขตไม่ได้ (`setupTap`/`conjure`)
+- หน้าจอ: ปุ่ม "✉ ส่งคณะทูต" บนการ์ดฝ่าย (`openMission`), เมนู ☰ "✉ สาส์นและเจ้าแผ่นดิน" (`openEnvoy`), "🧭 ฝ่ายของเรา" (`openFaction`), อาคารยุคหลังพับใน `<details class="era">`, `drawCaravans`
+- ทดสอบ: sim.test.js บล็อก missions/tribute/population/buildings/caravans/china/region; เบราว์เซอร์ /tmp/pw/t25.mjs t26.mjs
+- ยังไม่ทำ: ทูต/ตัวประกันเป็นตัวละคร, ทางรถไฟ/สนามบิน, AI ใช้คณะทูต คาราวาน อาคารยุคหลัง, ข่าวผิดคำเดินทางช้า, รูปอาคารยุคหลังแยกวัฒนธรรม, ราคาสินค้าที่ซื้อ, สมดุลระยะยาว (ประชากรโลกลดราว 0.3% ต่อปีเมื่อปล่อยนิ่ง)

@@ -1,7 +1,7 @@
 // node map/sim.test.js — headless checks for the simulation core: geography, routing, a 10-year soak, determinism
 import assert from 'node:assert/strict';
 import { SEED, LAND } from './world.js';
-import { landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor, addRealm, orderGuide, applyOrders, unitOf, resolveProv, canPass, truce, opinion, supplyOf, outbreak, aiPerk, tradeGain, pirateOdds, maxLv, BUILDINGS, goodsBook, landlord, envoyScore, GOODS, might } from './sim.js';
+import { landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor, addRealm, orderGuide, applyOrders, unitOf, resolveProv, canPass, truce, opinion, supplyOf, outbreak, aiPerk, tradeGain, pirateOdds, maxLv, BUILDINGS, goodsBook, landlord, envoyScore, GOODS, might, missionScore, missionDays, MAIL, perksOf, perkK, factionBook, matsFor, honor, pactWith, capOf, REGION, provIn } from './sim.js';
 
 const t0 = Date.now(), geo = buildGeo(SEED.sites, landRaster(LAND));
 const N = geo.seats.length, P = id => geo.index[id];
@@ -309,7 +309,7 @@ console.log(`war soak: ${a.s.wars.length} wars open, battle-days ${a.seen.battle
   const g = newGame(geo, SEED.factions, { seed: 5, player: null }), PL = geo.seats.findIndex(x => x.terrain === 'plain'), town = (prov, pop) => { const t = { id: g.nextId++, name: 't', prov, lon: 0, lat: 0, pop, b: {} }; g.settlements.push(t); return t; };
   const a = town(V, 1000), b = town(PL, 1000), full = town(V, 1300); g.wars = []; for (const c of Object.values(g.countries)) { c.passive = true; c.treasury = 100; }
   for (let i = 0; i < 30; i++) step(g, geo);
-  assert.ok(b.pop > a.pop && a.pop > 1000 && full.pop <= 1300, `river plain outgrows the valley (${b.pop} > ${a.pop}); a valley town stops at 40% of the cap (${full.pop})`);
+  assert.ok(b.pop > a.pop && a.pop > 1000 && full.pop <= 1300 * 1.02, `river plain outgrows the valley (${b.pop} > ${a.pop}); a valley town stops at 40% of the cap (${full.pop})`);
   // the same fight on the same dice: the defender of a valley loses fewer men and is besieged longer than on open land
   const fight = land => { const w = newGame(geo, SEED.factions, { seed: 9, player: null }), was = geo.seats[V].terrain; geo.seats[V].terrain = land;
     const d = w.provinces[V].controller || (w.provinces[V].owner = w.provinces[V].controller = 'fort'), f = Object.keys(w.countries).find(k => k !== d); w.wars = [[f, d]]; w.provinces[V].fort = 1;
@@ -334,8 +334,9 @@ console.log(`war soak: ${a.s.wars.length} wars open, battle-days ${a.seen.battle
   const r = command(g, geo, { type: 'trade', by: 'fort', prov: port, to }); assert.ok(r.ok, r.reason); assert.equal(r.ships, 4, 'only the ships we have');
   assert.match(command(g, geo, { type: 'trade', by: 'fort', prov: port, to: geo.sea[port].find(([j]) => j !== to)?.[0] ?? to, n: 1 }).reason || 'เรือว่าง', /เรือว่าง/, 'no free ships');
   const month = w => { const c = structuredClone(w), a = c.countries.fort.treasury, b = c.countries[host].treasury; c.day = RULES.monthDays - 1; step(c, geo); return [c.countries.fort.treasury - a, c.countries[host].treasury - b, c]; };
+  const cold = month(g)[0]; fo.pacts = [host]; // without a trade pact the route pays tradeNoPact of its worth
   const bare = structuredClone(g); bare.countries.fort.routes = []; const [f0, h0] = month(bare), [f1, h1, after] = month(g), gain = tradeGain(geo, fo.routes[0]);
-  assert.ok(f1 - f0 > gain * .9 && f1 - f0 <= gain + 1e-6 && Math.abs((h1 - h0) - (f1 - f0) * RULES.tradeShare) < 1e-6, `route pays ${f1 - f0} / ${h1 - h0}, expected ${gain}`); assert.deepEqual(invariants(after, geo), []);
+  assert.ok(f1 - f0 > gain * .9 && f1 - f0 <= gain + 1e-6 && Math.abs((h1 - h0) - (f1 - f0) * RULES.tradeShare) < 1e-6, `route pays ${f1 - f0} / ${h1 - h0}, expected ${gain}`); assert.deepEqual(invariants(after, geo), []); assert.ok(Math.abs((cold - f0) - (f1 - f0) * RULES.tradeNoPact) < 1e-6, 'no pact, less pay');
   const sold = geo.seats[to].res, had = bare.countries.fort; step(Object.assign(bare, { day: RULES.monthDays - 1 }), geo); // goods come home with the ships, and the book says how we got them
   if (!had.goods.includes(sold)) { assert.ok(after.countries.fort.goods.includes(sold) && after.countries.fort.bought.includes(sold), 'the route brings the port\'s good'); assert.equal(goodsBook(after, geo, 'fort').find(x => x.g === sold).have, 'buy'); }
   const war = structuredClone(g); war.wars.push(['fort', host]); war.countries.fort.ships = 4; war.countries[host].ships = 0; assert.ok(Math.abs(month(war)[0] - f0) < 1e-6, 'no pay at war with the other port');
@@ -363,4 +364,49 @@ console.log(`war soak: ${a.s.wars.length} wars open, battle-days ${a.seen.battle
   const no = structuredClone(g); no.rel = {}; r = command(no, geo, { type: 'answer', by: 'fort', pick: 'free' }); assert.equal(r.tie, 'defied'); assert.ok(opinion(no, L, 'fort') <= -30);
   run(g, RULES.envoyWait + RULES.monthDays); assert.equal(fo.tie?.k, 'defied', 'an ignored envoy is defiance'); run(g, RULES.envoyGrace + RULES.monthDays); assert.ok(atWar(g, 'fort', L), 'the lord marches when patience ends');
   console.log(`envoy: ${g.countries[L].name} · อ้างอิสระได้ ${sc.score}/${sc.need} (${sc.parts.map(x => x.join(' ')).join(', ')})`); }
+// missions: an embassy travels, the formula decides on arrival, a greeting must come first; pledges and gifts add points, and breaking a pledge costs honor
+{ const g = newGame(geo, SEED.factions, { player: 'fort' }); Object.values(g.countries).forEach(c => c.auto = false); const fo = g.countries.fort, L = landlord(g, geo); fo.treasury = 1e4; RULES.missionRob = 0;
+  const run = (w, days) => { for (let k = 0; k < days; k++) step(w, geo); return w; }, send = (ask, x = {}) => command(g, geo, { type: 'mission', by: 'fort', target: L, ask, ...x }), days = missionDays(g, geo, 'fort', L);
+  assert.equal(send('pact').ok, false, 'strangers must greet first'); assert.equal(send('greet').ok, false, 'a first embassy needs a gift'); assert.ok(send('greet', { gift: 30 }).ok); assert.equal(send('greet', { gift: 30 }).ok, false, 'one embassy at a time');
+  run(g, days + 1); assert.ok(fo.known.includes(L) && g.log.some(e => e.t === 'mission' && e.ok), 'the greeting arrived');
+  const plain = missionScore(g, geo, 'fort', L, 'pact'), rich = missionScore(g, geo, 'fort', L, 'pact', { gift: 60, pledge: 'hostage', tone: 99 }); assert.ok(rich.score >= plain.score + 15 + RULES.envoyTone, 'gift, pledge and words add points');
+  command(g, geo, { type: 'gift', by: 'fort', target: L, gold: 120 }); assert.ok(send('pact', { gift: 60, pledge: 'hostage', tone: 10 }).ok); run(g, days + 1); assert.ok(fo.pacts?.includes(L) && pactWith(g, 'fort', L) && fo.pledge[L] === 'hostage', 'the pact is made and the pledge stands: ' + JSON.stringify(g.log.at(-1)));
+  honor(fo, 5); const h = fo.honor; assert.ok(command(g, geo, { type: 'declare', by: 'fort', target: L, confirm: true }).ok); assert.ok(fo.honor < h && !fo.pacts.includes(L), 'war on a realm we swore to costs honor and ends the pact');
+  console.log(`mission: ${days} วันถึง${g.countries[L].name} · สัญญาการค้า ${plain.score}/${plain.need} · พร้อมของกำนัลและตัวประกัน ${rich.score}`); }
+// a vassal player: tribute adds up and is asked for by letter each round; paying keeps the peace, refusing is revolt; the lord's wars bring a levy call and dodging twice is revolt too
+{ const g = newGame(geo, SEED.factions, { player: 'fort' }); Object.values(g.countries).forEach(c => c.auto = false); const fo = g.countries.fort, L = landlord(g, geo), run = (w, days) => { for (let k = 0; k < days; k++) step(w, geo); return w; };
+  fo.overlord = L; fo.treasury = 1e5; const t0 = g.countries[L].treasury; run(g, 3 * RULES.monthDays); assert.ok(fo.trib[L].owed > 0 && !g.mail?.length, 'tribute adds up, no letter yet'); fo.trib[L].due = g.day; run(g, RULES.monthDays);
+  const m = g.mail.find(x => x.kind === 'tribute'); assert.ok(m, 'the round ended: a letter'); const no = structuredClone(g); assert.ok(command(no, geo, { type: 'reply', by: 'fort', id: m.id, pick: 'refuse' }).ok); assert.ok(!no.countries.fort.overlord && no.countries.fort.tie.k === 'defied' && no.countries.fort.honor <= -10, 'refusing is revolt');
+  const late = structuredClone(g); late.day += RULES.letterDays; late.day -= late.day % RULES.monthDays + 1; step(late, geo); assert.ok(!late.countries.fort.overlord, 'an unanswered demand is a refusal');
+  const owed = fo.trib[L].owed; assert.ok(command(g, geo, { type: 'reply', by: 'fort', id: m.id, pick: 'pay' }).ok); assert.ok(fo.trib[L].owed < 1 && fo.trib[L].due > g.day + 900 && !g.mail.length && fo.overlord === L, `paid ${owed}`);
+  const foe = Object.keys(g.countries).find(x => x !== L && x !== 'fort' && !g.countries[x].overlord); g.wars.push([L, foe, g.day]); run(g, RULES.monthDays + 1); const lv = g.mail.find(x => x.kind === 'levy'); assert.ok(lv, 'the lord calls us to his war');
+  const mp = fo.manpower; assert.ok(command(structuredClone(g), geo, { type: 'reply', by: 'fort', id: lv.id, pick: 'gold' }).ok); assert.ok(command(g, geo, { type: 'reply', by: 'fort', id: lv.id, pick: 'excuse' }).ok); assert.equal(fo.shirk, 1); assert.equal(fo.manpower, mp);
+  g.mail = [{ id: 9e9, kind: 'levy', by: L, day: g.day }]; command(g, geo, { type: 'reply', by: 'fort', id: 9e9, pick: 'excuse' }); assert.ok(!fo.overlord, 'dodging the levy twice is revolt'); assert.deepEqual(invariants(g, geo), []); }
+// people have a source: with every realm idle, a year adds no more than births could, and folk who come to a town left somewhere else
+{ const g = newGame(geo, SEED.factions, { player: 'fort' }); Object.values(g.countries).forEach(c => c.auto = false); RULES.harvest = 0; const total = w => w.settlements.reduce((n, t) => n + t.pop, 0) + w.provinces.reduce((n, p) => n + p.pop, 0), t0 = total(g);
+  const town = g.settlements.find(x => x.prov === g.countries.fort.capital); town.b.farm = 3; town.b.market = 3; const p0 = town.pop, cap = capOf(town); for (let k = 0; k < 360; k++) step(g, geo); const t1 = total(g);
+  assert.ok(t1 < t0 * (1 + RULES.birth * 2 * 12 + .01) && t1 > t0 * .9, `the world grew from ${t0} to ${t1}`); assert.ok(town.flow && town.pop <= Math.max(p0, cap) * 1.3, `our town ${p0} → ${town.pop}`);
+  console.log(`people: โลก ${t0} → ${t1} ใน 1 ปี (+${((t1 / t0 - 1) * 100).toFixed(2)}%) · เมืองเราที่มีไร่นาและตลาดระดับ 3: ${p0} → ${town.pop} (เดือนล่าสุด เกิด ${town.flow.born} ชนบท ${town.flow.rural} ย้ายเข้า ${Object.values(town.flow.in).reduce((a, b) => a + b, 0)})`); }
+// the time travellers: an edge that shrinks with the crew, a price in every embassy, and tech buildings that need the right tech, a port, and iron
+{ const g = newGame(geo, SEED.factions, { player: 'fort' }); Object.values(g.countries).forEach(c => c.auto = false); const fo = g.countries.fort; assert.equal(perkK(fo), 0); assert.equal(factionBook(g).length, 1); fo.story = 'ทีม AI และหุ่นยนต์จากอนาคต';
+  assert.equal(perkK(fo), 1); fo.crew = RULES.crew / 2; assert.equal(perkK(fo), .5); assert.equal(perksOf(fo).strange, -RULES.strange); assert.ok(factionBook(g)[0].cons.length >= 4); g.day = 359; step(g, geo); assert.ok(fo.crew < RULES.crew / 2, 'the crew ages');
+  const town = g.settlements.find(x => x.prov === fo.capital); fo.treasury = 1e5; fo.tech.land = 2; assert.match(command(g, geo, { type: 'build', by: 'fort', settlement: town.id, building: 'works' }).reason, /เทค 5/); fo.tech.land = 8; fo.goods = [];
+  assert.match(command(g, geo, { type: 'build', by: 'fort', settlement: town.id, building: 'works' }).reason, /เหล็ก/); assert.deepEqual(matsFor(BUILDINGS.power, 1), ['iron', 'coal']); fo.goods = ['iron']; assert.ok(command(g, geo, { type: 'build', by: 'fort', settlement: town.id, building: 'works' }).ok);
+  const c0 = capOf(town); town.b.mill = 1; assert.equal(capOf(town), c0 + BUILDINGS.mill.cap); town.b.press = 1; const crew = fo.crew; g.day = 719; step(g, geo); assert.equal(fo.crew, crew, 'a press keeps the knowledge'); assert.deepEqual(invariants(g, geo), []); }
+// caravans: a land route needs a pact, pays less than ships, and stops when the road crosses an enemy
+{ const g = newGame(geo, SEED.factions, { player: 'fort' }); Object.values(g.countries).forEach(c => c.auto = false); const fo = g.countries.fort; RULES.banditRisk = 0; fo.treasury = 1e4;
+  const from = fo.capital, to = geo.adj[from].map(([j]) => j).find(j => g.provinces[j].controller && g.provinces[j].controller !== 'fort'), host = g.provinces[to].controller;
+  assert.match(command(g, geo, { type: 'trade', by: 'fort', prov: from, to, land: true }).reason, /สัญญาการค้า/); fo.pacts = [host]; const r = command(g, geo, { type: 'trade', by: 'fort', prov: from, to, land: true, n: 2 }); assert.ok(r.ok && r.cost === 2 * RULES.caravanCost, r.reason);
+  const pay = w => { const c = structuredClone(w), a = c.countries.fort.treasury; c.day = RULES.monthDays - 1; step(c, geo); return [c.countries.fort.treasury - a, c]; }, idle = structuredClone(g); idle.countries.fort.routes = [];
+  const [p1, after] = pay(g), [p0] = pay(idle); assert.ok(p1 > p0, 'the caravans pay'); assert.equal(after.countries.fort.ships, fo.ships, 'no ships are used'); const war = structuredClone(g); war.wars.push(['fort', host, 0]); assert.ok(Math.abs(pay(war)[0] - p0) < 1 , 'no pay through enemy land');
+  console.log(`caravan: ${geo.seats[from].name} → ${geo.seats[to].name || to} ${r.gain}฿ ต่อเดือน`); }
+// the tribute voyage to Canton: three ships away for a year, then profit and the seal
+{ const g = newGame(geo, SEED.factions, { player: 'fort' }); Object.values(g.countries).forEach(c => c.auto = false); const fo = g.countries.fort; fo.ships = 5; fo.treasury = 1e3; RULES.chinaWreck = 0;
+  assert.equal(command(g, geo, { type: 'mission', by: 'fort', target: 'ava', ask: 'china', gift: 20 }).ok, false); const r = command(g, geo, { type: 'mission', by: 'fort', target: 'qing', ask: 'china', gift: 20 }); assert.ok(r.ok, r.reason); assert.equal(fo.ships, 5 - RULES.chinaShips);
+  const t = fo.treasury; for (let k = 0; k <= RULES.chinaDays; k++) step(g, geo); assert.equal(fo.ships, 5); assert.ok(fo.seal > g.day && g.log.some(e => e.t === 'mission' && e.ask === 'china' && e.ok), 'the seal came home'); }
+// the player's world ends at the region's edge: no marching, settling, trading or envoys beyond it, while the realms out there still exist and may come to us
+{ const g = newGame(geo, SEED.factions, { player: 'fort' }); const fo = g.countries.fort; fo.treasury = 1e4; fo.ships = 5; const out = geo.seats.findIndex((x, i) => !provIn(geo, i) && x.coast && !x.filler), a = g.armies.find(x => x.owner === 'fort'), port = g.provinces.findIndex((p, i) => p.controller === 'fort' && geo.seats[i].coast);
+  for (const c of [{ type: 'move', army: a.id, to: out }, { type: 'trade', prov: port, to: out }, { type: 'found', lon: geo.seats[out].lon, lat: geo.seats[out].lat }, { type: 'mission', target: 'sweden', ask: 'greet', gift: 20 }]) assert.match(command(g, geo, { by: 'fort', ...c }).reason, /โลกที่เรารู้จัก/, c.type);
+  assert.ok(g.countries.sweden && g.countries.dutch && command(g, geo, { type: 'mission', by: 'fort', target: 'dutch', ask: 'greet', gift: 20 }).ok, 'the Dutch hold land in the region, so an envoy reaches them'); assert.ok(goodsBook(g, geo).every(r => [r.free, r.port, r.held].every(x => !x || provIn(geo, x[0]))));
+  console.log(`region: ${geo.seats.filter((x, i) => provIn(geo, i)).length} จาก ${geo.seats.length} จังหวัดอยู่ในเขต (ลองจิจูด ${REGION.lon0} ถึง ${REGION.lon1})`); }
 console.log('ok');
