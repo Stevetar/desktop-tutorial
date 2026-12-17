@@ -32,10 +32,10 @@ const SHIPS = { qing: 300, ming: 0, japan: 100, joseon: 80, trinh: 100, nguyen: 
   spain: 200, portugal: 150, britain: 300, france: 200, mughal: 60, maratha: 50, nizam: 20, mysore: 10, kandy: 5, oman: 80, zand: 20, ottoman: 200, russia: 30,
   sweden: 150, denmark: 120, prussia: 20, habsburg: 20, poland: 10, morocco: 30, lanxang: 0 };
 // hand-set resources for the region the game is about (sim.js GOODS); elsewhere a region pool decides
-const RES_AT = { ayutthaya: 'rice', bangkok: 'fish', lopburi: 'rice', suphanburi: 'rice', nakhonsawan: 'rice', phitsanulok: 'rice', tak: 'teak', sawangkhaburi: 'teak', chiangmai: 'teak',
+const RES_AT = { ayutthaya: 'rice', bangkok: 'fish', lopburi: 'iron', suphanburi: 'rice', nakhonsawan: 'rice', phitsanulok: 'rice', tak: 'teak', sawangkhaburi: 'teak', chiangmai: 'teak',
   korat: 'hides', phimai: 'hides', kanchanaburi: 'elephants', ratchaburi: 'sappan', chumphon: 'sappan', thalang: 'tin', mergui: 'tin', tavoy: 'tin', songkhla: 'spice', pattani: 'spice',
   chan: 'spice', nakhon: 'tin', vientiane: 'elephants', luangprabang: 'ivory', champasak: 'rice', oudong: 'fish', ava: 'rice', mottama: 'teak', malacca: 'tin', batavia: 'spice', ambon: 'spice',
-  beijing: 'silk', nanjing: 'silk', guangzhou: 'porcelain', kyoto: 'silk', edo: 'silk' };
+  beijing: 'silk', nanjing: 'silk', guangzhou: 'porcelain', kyoto: 'silk', edo: 'silk', thanglong: 'iron' }; // iron: Lopburi's hills (Khao Thap Kwai) and Thai Nguyen behind Thang Long
 const DROP_SITES = new Set(['krung']); // the ruin; the living capital is added
 
 function build(SEED, { DROP, FACTIONS, RENAME, SITES, ADD, NAVY }) {
