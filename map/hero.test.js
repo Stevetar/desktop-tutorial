@@ -111,7 +111,7 @@ console.log('town ok');
   h = mkH({ rank: 3, patron: 'lek', rel: { chan: 40, phet: -30 } }); assert(go(h, 'pupil', 720).ok && h.kids[0].pupil && ageOf(h, 720, h.kids[0]) === 15); assert.match(go(h, 'pupil').reason, /อยู่แล้ว/); h.kids.push({ name: 'น้อย', born: 700 });
   assert(setHeir(h, 1).ok && heirOf(h).name === 'น้อย' && !setHeir(h, 5).ok); KIN.sick = 1; const m = h.money, f = h.fame; assert.equal(year(h, 3), null);
   assert(h.name === 'น้อย' && !h.dead && h.gen === 1 && h.rank === 0 && !h.patron && h.kids.length === 0 && h.rel.chan === 20 && h.rel.phet === -30 && h.fame === Math.round(f * .5) + 100 && ageOf(h, 1080) === 15, JSON.stringify([h.name, h.fame, h.rel]));
-  assert(h.money <= Math.round(m * .8) && /รับช่วง/.test(h.log.at(-1).text)); assert(go(h, 'work', 1080).ok, 'ทายาทเล่นต่อได้');
+  assert(h.money <= Math.round(m * .8) && /รับช่วง/.test(h.log.at(-1).text)); assert(h.tree.length === 1 && h.tree[0].kids.filter(k => k.heir).length === 1 && h.tree[0].kids.find(k => k.heir).name === h.name && h.tree[0].died > h.tree[0].born, 'ผังตระกูลจำรุ่นก่อนและคนที่รับช่วง'); assert(go(h, 'work', 1080).ok, 'ทายาทเล่นต่อได้');
   // ไม่มีทายาท = จบเกม
   assert.equal(year(h, 4), null); assert(h.dead && /สิ้นสุด/.test(h.log.at(-1).text)); assert.match(go(h, 'work').reason, /สิ้นสุด/); assert.equal(year(h, 5), null);
   Object.assign(KIN, keep);

@@ -342,7 +342,7 @@ function heroSettle() {
   const bad = invariants(sim, geo); if (bad.length) console.warn('settle', bad);
   setRunning(false); toast([r.ok ? '🏘 ' + r.text : '✗ ' + r.reason, 'แชทกับโฮสต์และคำสั่งทัพของระบบเดิมใช้ได้แล้วในฐานะเจ้าเมือง']); focus(h.town.lon, h.town.lat, 300);
 }
-let heroTalk = null, talkBusy = false, talkDraft = '', heroSpot = null, heroPick = null, heroAsk = false, heroJump = null, heroMin = false, heroArm = 0, heroSvc = null, heroPpl = false;
+let heroTalk = null, talkBusy = false, talkDraft = '', heroSpot = null, heroPick = null, heroAsk = false, heroJump = null, heroMin = false, heroArm = 0, heroSvc = null, heroPpl = false, heroTree = false;
 function heroSay(r, id) {
   if (!r.ok) toast(['✗ ' + r.reason]); else if (r.days) toast([`สั่งแล้ว เสร็จใน ${r.days} วัน${r.cost ? ` (คลัง -${r.cost})` : ''}`]);
   // scouting opens the fog one ring further out from everything seen so far, by land and by sea lane
@@ -367,7 +367,7 @@ function heroTap(x, y) { // the player is choosing where the town goes
   heroSpot = null; heroPick = null; $('toasts').replaceChildren(); toast([r.text]); heroSay(r);
 }
 function renderHero() {
-  const h = SIM && sim?.hero, box = $('hero'), ev = $('heroEv'); box.hidden = !h; $('dock').hidden = !!h && !sim.player; ev.hidden = !h?.event && !heroAsk && !heroJump; if (!h) return;
+  const h = SIM && sim?.hero, box = $('hero'), ev = $('heroEv'); box.hidden = !h; $('dock').hidden = !!h && !sim.player; ev.hidden = !h?.event && !heroAsk && !heroJump && !heroTree; if (!h) return;
   const T = h.town, co = T?.live && sim.countries[TOWN.id]; box.classList.toggle('town', !!sim.player);
   const btn = (text, fn, cls, no) => { const b = el('button', text, cls); if (no) { b.disabled = true; b.title = no; } b.onclick = fn; return b; };
   const row = (...kids) => { const r = el('div', null, 'row wrap'); r.append(...kids.filter(Boolean)); return r; };
@@ -383,6 +383,7 @@ function renderHero() {
   const kinBtn = id => btn(`${ACTIONS[id].name} ${KIN[id]}฿`, doAct(id), h.acts < 1 || ACTIONS[id].can?.(h, null, sim) ? 'far' : null), heir = heirOf(h);
   const kin = row(el('small', `🎂 อายุ ${ageOf(h, sim.day)}${h.gen ? ` · รุ่นที่ ${h.gen + 1}` : ''} · ${h.wife ? 'แต่งงานแล้ว' : 'โสด'}${legit(h) ? ` · ความชอบธรรม ${legit(h)}` : ''}${(h.rank || 0) >= COURT.seat ? ` · เสียงในสภา ${voice(h)}${h.court ? ` · ขุนนางไม่พอใจ ${h.court}` : ''}` : ''} · ทายาท:${h.kids?.length ? '' : ' ยังไม่มี'}`),
     ...(h.kids || []).map((k, i) => { const b = btn(`${k === heir ? '★ ' : ''}${k.name} ${ageOf(h, sim.day, k)}${k.pupil ? ' (ศิษย์)' : ''}`, () => { setHeir(h, i); saveSim(); renderHero(); }, 'hrel' + (k === heir ? ' on' : '')); b.title = 'แตะเพื่อตั้งเป็นทายาท'; return b; }), !h.wife && kinBtn('marry'), !h.kids?.some(k => k.pupil) && kinBtn('pupil'),
+    btn(`🌳 ผังตระกูล${h.tree?.length ? ` (${h.tree.length + 1} รุ่น)` : ''}`, () => { heroTree = true; setRunning(false); renderHero(); }),
     btn('⏩ ข้ามเวลา', () => { const no = skipBlock(sim, h); if (no) return toast(['✗ ' + no]); heroJump = { policy: 'trade' }; setRunning(false); renderHero(); }));
   let talkBox = '';
   if (heroTalk && PEOPLE[heroTalk]) { const p = PEOPLE[heroTalk], ta = el('textarea'), go = btn(talkBusy ? '…' : 'พูด', () => heroTalkSend(ta.value), 'gold', talkBusy ? 'กำลังรอคำตอบ' : !sample ? 'คุยได้เฉพาะในหน้า artifact บน claude.ai' : '');
@@ -433,6 +434,16 @@ function renderHero() {
   // a time skip's progress and its summary come before anything else, also before the event that stopped it
   if (heroJump?.busy) ev.replaceChildren(el('b', '⏩ กำลังข้ามเวลา'), el('p', heroJump.busy));
   else if (heroJump?.done) ev.replaceChildren(...heroJump.done.map((t, i) => el(i ? 'p' : 'b', t)), btn('รับทราบ', () => { heroJump = null; renderHero(); }, 'gold'));
+  else if (heroTree && !h.event) { // family tree: every past leader (h.tree) down to the living one, spouse beside, children below, the one who took over in gold
+    const yr = d => dTH(d).split(' ').at(-1), who = (p, cls, sub) => { const n = el('div', null, 'kin ' + cls); n.append(el('i', p.name.replace(/^[เแโใไ]/, '')[0]), el('span', p.name), el('small', sub)); return n; };
+    const gens = [...(h.tree || []), { name: h.name, born: h.born ?? -KIN.age0 * 360, wife: h.wife, kids: (h.kids || []).map(k => ({ ...k, heir: k === heirOf(h) })), now: true }];
+    const tree = el('div', null, 'tree');
+    gens.forEach((g, i) => { const top = el('div', null, 'gen'), kids = el('div', null, 'gen kids');
+      top.append(who(g, g.now ? 'lead now' : 'lead', `${yr(g.born)}–${g.died != null ? yr(g.died) : ''}${g.now && h.dead ? ' ✝' : ''} · รุ่น ${(h.gen || 0) - (gens.length - 1 - i) + 1}`), ...(g.wife ? [who({ name: g.wife === 'royal' ? 'เจ้านายฝ่ายใน' : 'ภรรยา' }, 'mate', g.wife === 'royal' ? 'ราชวงศ์' : 'คู่ครอง')] : []));
+      kids.append(...g.kids.map(k => who(k, k.heir ? 'heir' : '', `${yr(k.born)}${k.pupil ? ' · ศิษย์' : ''}${k.royal ? ' · เชื้อพระวงศ์' : ''}${k.heir ? (g.now ? ' · ทายาท' : ' · รับช่วง') : ''}`)));
+      tree.append(top, ...(g.kids.length ? [kids] : [el('small', g.now ? 'ยังไม่มีลูกหรือศิษย์' : 'ไม่มีผู้สืบทอด')])); });
+    ev.replaceChildren(el('b', `🌳 ผังตระกูลของ${gens[0].name}`), tree, btn('ปิด', () => { heroTree = false; renderHero(); }, 'gold')); tree.scrollTop = 1e6;
+  }
   else if (h.event) { // the event popup: time stays stopped until a choice is made
     const E = HEV[h.event];
     ev.replaceChildren(el('b', E.title), el('p', E.text), ...E.choices.map((c, k) => { const no = c.need?.(h); return btn(c.label + (no ? ` (${no})` : ''), () => { const r = choose(h, k, sim.day, sim, geo); if (r.ok) toast([r.text]); heroSay(r); }, null, no || ''); }));

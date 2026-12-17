@@ -336,11 +336,13 @@ Object.assign(ACTIONS, {
   pupil: { name: '🎓 รับศิษย์เอก', hint: `${KIN.pupil} บาท ต้องมีชื่อเสียง ${KIN.pupilFame} ศิษย์สืบทอดตระกูลได้เหมือนลูก`, can: h => h.kids?.some(k => k.pupil) ? 'มีศิษย์เอกอยู่แล้ว' : h.fame < KIN.pupilFame ? `ต้องมีชื่อเสียง ${KIN.pupilFame}` : h.money < KIN.pupil && `ต้องมีเงิน ${KIN.pupil}`,
     run: (h, _, st, day) => { const k = kid(h, day - KIN.pupilAge * 360, { pupil: true }); return [`รับ${k.name}เป็นศิษย์เอก สอนทุกอย่างที่รู้`, { money: -KIN.pupil }]; } },
 });
+// ผังตระกูล: ผู้นำที่ตายไปแต่ละรุ่นเก็บใน h.tree (ชื่อ ปีเกิด ปีตาย คู่ครอง ลูกและศิษย์ คนที่รับช่วง = heir) · ponytail: เก็บ 30 รุ่นล่าสุด ไม่เก็บหลานสายรอง
+const elder = (h, day, heir) => { (h.tree ??= []).push({ name: h.name, born: h.born ?? -KIN.age0 * 360, died: day, wife: h.wife || false, kids: (h.kids || []).map(k => ({ name: k.name, born: k.born, ...(k.pupil ? { pupil: true } : {}), ...(k.royal ? { royal: true } : {}), ...(k === heir ? { heir: true } : {}) })) }); if (h.tree.length > 30) h.tree.shift(); };
 // ต้นปี: คืน true ถ้าตัวละครตาย (ไม่ว่าจะมีทายาทหรือไม่)
 function kin(h, day) {
   if (h.wife && rnd(h) < KIN.baby) { if (rnd(h) < KIN.infant) note(h, day, 'ลูกที่เพิ่งเกิดไม่รอดพ้นขวบปีแรก'); else note(h, day, `ได้ลูกคนใหม่ ตั้งชื่อว่า${kid(h, day, h.wife === 'royal' ? { royal: true } : {}).name}`); }
   const age = ageOf(h, day); if (rnd(h) >= KIN.sick + Math.max(0, age - KIN.old) * KIN.oldRate - (h.gen ? 0 : KIN.clean)) return false;
-  const heir = heirOf(h), old = h.name; if (!heir) { h.dead = true; h.event = null; h.acts = 0; note(h, day, `${old}ล้มป่วยและสิ้นใจเมื่ออายุ ${age} ปี โดยไม่มีทายาท ตระกูลสิ้นสุดลงเพียงเท่านี้`); return true; }
+  const heir = heirOf(h), old = h.name; elder(h, day, heir); if (!heir) { h.dead = true; h.event = null; h.acts = 0; note(h, day, `${old}ล้มป่วยและสิ้นใจเมื่ออายุ ${age} ปี โดยไม่มีทายาท ตระกูลสิ้นสุดลงเพียงเท่านี้`); return true; }
   const noble = (h.rank || 0) >= KIN.noble; for (const k of Object.keys(h.rel)) if (h.rel[k] > 0) h.rel[k] = Math.round(h.rel[k] * KIN.rel); for (const k of Object.keys(h.trust || {})) if (h.trust[k] > 0) h.trust[k] = Math.round(h.trust[k] * KIN.rel);
   Object.assign(h, { name: heir.name, born: Math.min(heir.born, day - KIN.adult * 360), money: Math.round(h.money * KIN.money), fame: Math.round(h.fame * KIN.fame) + (noble ? KIN.nobleFame : 0), rank: 0, patron: null, men: 0, post: null, wife: false, kids: [], gen: (h.gen || 0) + 1, event: null, acts: ACTS, blood: !!heir.royal, merit: 0 });
   note(h, day, `${old}ล้มป่วยและสิ้นใจเมื่ออายุ ${age} ปี ${h.name}${heir.pupil ? 'ศิษย์เอก' : 'ผู้เป็นลูก'}รับช่วงต่อ (เงินเหลือ ${h.money} ชื่อเสียง ${h.fame}${noble ? ' รวมบารมีลูกขุนนาง' : ''})`); return true;
