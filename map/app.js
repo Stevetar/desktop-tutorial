@@ -995,7 +995,7 @@ const dryAt = (lon, lat) => { const q = cellAt(Math.floor(lon / PG), Math.floor(
 const dryNear = (lon, lat, a0 = 0) => { if (dryAt(lon, lat)) return [lon, lat]; for (let k = 1; k <= 7; k++) for (let j = 0; j < 8; j++) { const an = a0 + j * .785, x = lon + Math.cos(an) * k * .004, y = lat + Math.sin(an) * k * .0032; if (dryAt(x, y)) return [x, y]; } return null; };
 // once per town position: houses that fell on water move to the nearest bank; one in six right by the bank stays as a raft house
 function settleTown(a) {
-  a.spot = a.lon + ',' + a.lat; a.order = null; for (const e of a.bl || []) delete e.p;
+  a.spot = a.lon + ',' + a.lat; a.order = null; a.wet = null; for (const e of a.bl || []) delete e.p;
   a.houses.forEach((h, i) => { h.ox ??= h.dx; h.oy ??= h.dy; h.dx = h.ox; h.dy = h.oy; h.raft = false; const lo = a.lon + h.ox, la = a.lat + h.oy; if (dryAt(lo, la)) return;
     const p = dryNear(lo, la, h.sh * 6.283); if (!p || i % 6 === 0 && Math.hypot(p[0] - lo, p[1] - la) < .0045) { h.raft = true; return; }
     const m = (h.sz - .8) * .024 / (Math.hypot(p[0] - lo, p[1] - la) || 1), q = [p[0] + (p[0] - lo) * m, p[1] + (p[1] - la) * m], z = dryAt(...q) ? q : p; h.dx = z[0] - a.lon; h.dy = z[1] - a.lat; }); // a little further inland, by the house's own size, so the bank is not one heap
@@ -1099,7 +1099,9 @@ function drawCity(s, a, alpha) {
   // sprite scene: only for a town at peace or under siege; fire, ruins and rebuilding keep the flat marks that animate them
   const SP = sc >= SPR_MIN && (s.status === 'ok' || s.status === 'siege') && s.kind !== 'ruin', kit = SP && kitOf(yearNow(), lon, lat), u = hs * .16, own = SP ? [...landmarks(s.name), ...(a.n > 40 ? [kit.landmark] : [])] : [];
   const ring = front => { const nm = kit.walls[Math.min(3, a.walls)]; if (!nm) return; const n = clamp(Math.round(R * 5.7 / (u * 8)), 12, 160);
-    for (let j = 0; j < n; j++) { const t = j / n * 6.283, sn = Math.sin(t); if (sn >= 0 === front) spr(a.walls > 1 && j % Math.round(n / 8) === 0 ? kit.b.fort : nm, x0 + Math.cos(t) * (R + 4), y0 + sn * (R + 4) * .82 + u * 4, u); } };
+    // the wall stops at the water; a tower stands on each bank as the water gate. Cached per post count (it changes with zoom)
+    if (a.wet?.length !== n) a.wet = Array.from({ length: n }, (_, j) => !dryAt(lon + Math.cos(j / n * 6.283) * (R + 4) / sc, lat - Math.sin(j / n * 6.283) * (R + 4) * .82 / sc));
+    for (let j = 0; j < n; j++) { if (a.wet[j]) continue; const t = j / n * 6.283, sn = Math.sin(t), gate = a.wet[(j + 1) % n] || a.wet[(j + n - 1) % n]; if (sn >= 0 === front) spr(gate || a.walls > 1 && j % Math.round(n / 8) === 0 ? kit.b.fort : nm, x0 + Math.cos(t) * (R + 4), y0 + sn * (R + 4) * .82 + u * 4, u); } };
   if (SP) ring(false);
   a.order ??= a.houses.map((_, i) => i).sort((p, q) => a.houses[q].dy - a.houses[p].dy); // back to front, once: house spots never move
   for (const i of a.order) {
