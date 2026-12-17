@@ -327,6 +327,8 @@ function townActs(o) {
 // after every sim day: a town under construction is finished on its day; a new month restores the actions, runs the town's month and may raise an event, which stops the clock (true = stop stepping)
 function heroDay() {
   const h = sim.hero; if (!h) return false;
+  // the trail of homes: when the family's town changes, the old place joins h.trail (20 at most)
+  { const c = hprov(), at = [c.lon, c.lat]; if (h.at && (h.at[0] !== at[0] || h.at[1] !== at[1])) { (h.trail ??= []).push(h.at); if (h.trail.length > 20) h.trail.shift(); } h.at = at; }
   if (h.town?.due <= sim.day) heroSettle();
   if (sim.day % SR.monthDays) return false;
   const gen = h.gen, name = h.name; monthEnd(h, sim.day); fateMonth(sim, h); const news = [freeMonth(sim, geo, h), serviceMonth(sim, geo, h), townMonth(sim, geo, h)].filter(Boolean); if (news.length) toast(news); PLAYER = sim.player || P0;
@@ -480,10 +482,25 @@ function heroSkip() { // run the world to the first day of next month (or to the
   do { step(sim, geo); chronicle(sim, geo); campDay(); stop = heroDay(); } while (sim.day % SR.monthDays && !stop); // ponytail: 30 sim days in one frame (~50 ms); spread over frames if the world gets heavier
   simDay = sim.day; saveSim(); commitSim(true);
 }
-function drawHero() { // the player's own marker at the town they live in
-  const h = SIM && sim.hero; if (!h) return; const x = X(hprov().lon), y = Y(hprov().lat) - 16;
-  ctx.fillStyle = '#d9b24a'; ctx.strokeStyle = '#12151b'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 11, 0, 7); ctx.fill(); ctx.stroke();
-  ctx.font = '14px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('🧑', x, y + 1);
+// the family's home on the map: a thatched house with its name beside the town they live in (a gold pin when zoomed out), and a dashed trail through every place they lived before (h.trail, kept in heroDay)
+function drawHero() {
+  const h = SIM && sim.hero; if (!h) return; const c = hprov(), near = sstep(700, 1300, cam.s), t = sim.settlements.find(x => x.prov === h.prov && x.seat), R = cityR(anim.sites['s' + t?.id]?.n || 1) * cam.s;
+  const pts = [...(h.trail || []), [c.lon, c.lat]].map(([lo, la]) => [X(lo), Y(la)]);
+  if (pts.length > 1) { ctx.setLineDash([6, 6]); for (const [col, w] of [['rgba(0,0,0,.5)', 4], ['#f0d27a', 2]]) { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath(); pts.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); } ctx.setLineDash([]);
+    ctx.fillStyle = '#f0d27a'; for (const [x, y] of pts.slice(0, -1)) { ctx.beginPath(); ctx.arc(x, y, 3, 0, 7); ctx.fill(); } }
+  if (near < .5) { const x = X(c.lon), y = Y(c.lat) - 16;
+    ctx.fillStyle = '#d9b24a'; ctx.strokeStyle = '#12151b'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 11, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.font = '14px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('🧑', x, y + 1); return; }
+  // near: the house stands just outside the town to the south-west, sized with the zoom
+  const u = clamp(cam.s / 300, 5, 16), x = X(c.lon) - R * .85 - u * 2.5, y = Y(c.lat) + R * .7 + u * 1.5;
+  ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(x, y + u * .9, u * 1.6, u * .5, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#6b4a2b'; for (const dx of [-1.1, 1.1]) ctx.fillRect(x + dx * u - u * .1, y, u * .2, u * .9);
+  ctx.fillStyle = '#c9a36b'; ctx.fillRect(x - u * 1.3, y - u * .7, u * 2.6, u * .9);
+  ctx.fillStyle = '#8a5a2e'; ctx.beginPath(); ctx.moveTo(x - u * 1.7, y - u * .6); ctx.lineTo(x, y - u * 2); ctx.lineTo(x + u * 1.7, y - u * .6); ctx.fill();
+  ctx.fillStyle = '#3a2a1a'; ctx.fillRect(x - u * .25, y - u * .5, u * .5, u * .7);
+  ctx.strokeStyle = '#f0d27a'; ctx.lineWidth = 2; ctx.strokeRect(x - u * 1.9, y - u * 2.2, u * 3.8, u * 3.4);
+  const name = `เรือน${h.name}`; ctx.font = '600 13px Sarabun, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; const w = ctx.measureText(name).width + 10;
+  ctx.fillStyle = 'rgba(17,20,26,.85)'; ctx.fillRect(x - w / 2, y + u * 1.4, w, 18); ctx.fillStyle = '#f0d27a'; ctx.fillText(name, x, y + u * 1.4 + 2);
 }
 function simBrief() {
   // ponytail: routine shipyard and monthly naval news would crowd a fallen capital out of the host's last 15 events
