@@ -38,17 +38,32 @@ export const SPRITES = {
   spire: [20, 32, r => { r(P.white, 2, 28, 16, 4); r(P.steel, 8, 4, 4, 24); r(P.glass, 3, 10, 14, 3); r(P.glassHi, 3, 10, 14, 1); r(P.glass, 5, 18, 10, 3); r(P.glassHi, 5, 18, 10, 1); r(P.neon, 9, 0, 2, 4); r(P.neon, 2, 31, 16, 1); }],
   ftree: [10, 14, r => { r(P.steel, 4, 8, 2, 6); r(P.leafHi, 1, 2, 8, 6); r(P.leaf, 1, 6, 8, 2); r(P.neon, 1, 2, 8, 1); }],
   fwall: [8, 8, r => { r(P.steel, 0, 0, 2, 8); r(P.neon, 2, 3, 6, 1); r(P.neon, 2, 5, 6, 1); }],
+  // ---- what the player builds (farm, market, barracks, apothecary, fort), one look per era ----
+  paddy: [16, 10, r => { r(P.mudHi, 0, 0, 16, 10); r('#6fa8a0', 1, 1, 14, 8); for (let y = 2; y < 9; y += 2) for (let x = 2; x < 14; x += 2) r(P.leafHi, x, y); }],
+  market: [18, 14, r => { for (const x of [1, 7, 13]) { r(P.wood, x, 6, 1, 8); r(P.wood, x + 3, 6, 1, 8); r(P.plank, x, 10, 4, 2); r(x === 7 ? P.gold : P.tile, x - 1, 4, 6, 2); r(P.white, x, 4, 1, 2); r(P.white, x + 3, 4, 1, 2); r(x === 7 ? P.leafHi : P.goldHi, x + 1, 9, 2, 1); } }],
+  barracks: [20, 14, (r, t) => { r(P.plank, 1, 8, 15, 6); r(P.dark, 4, 10, 2, 4); r(P.dark, 10, 10, 2, 4); t(P.thatch, P.thatchHi, 0, 7, 17, 4); r(P.wood, 18, 1, 1, 13); r(P.cloth, 15, 1, 3, 3); r(P.steel, 13, 9, 1, 5); r(P.steel, 15, 9, 1, 5); }],
+  apoth: [14, 16, (r, t) => { for (const x of [3, 10]) r(P.wood, x, 12, 1, 4); r(P.white, 2, 7, 10, 5); r(P.dark, 6, 9, 2, 3); r(P.green, 3, 8, 2, 2); r(P.green, 9, 8, 2, 2); t(P.green, P.leafHi, 1, 6, 12, 4); r(P.goldHi, 6, 1, 2, 1); }],
+  keep: [10, 18, r => { r(P.brick, 1, 4, 8, 14); r(P.brickHi, 1, 4, 2, 14); for (const x of [0, 4, 8]) r(P.brick, x, 2, 2, 2); r(P.brick, 0, 4, 10, 1); r(P.dark, 4, 9, 2, 3); r(P.dark, 4, 15, 2, 3); }],
+  store: [16, 14, r => { r(P.pastel, 1, 3, 14, 11); r(P.tile, 0, 2, 16, 2); r(P.sky, 2, 7, 5, 4); r(P.sky, 9, 7, 5, 4); r(P.dark, 7, 9, 2, 5); r(P.white, 4, 2, 8, 2); }],
+  base: [20, 14, r => { r('#6b7a4a', 1, 6, 14, 8); r('#84935c', 2, 4, 12, 2); r('#84935c', 4, 3, 8, 1); r(P.dark, 5, 9, 6, 5); r(P.steel, 18, 0, 1, 14); r(P.cloth, 15, 0, 3, 3); }],
+  clinic: [16, 16, r => { r(P.white, 1, 4, 14, 12); r(P.shade, 1, 4, 14, 1); r(P.tile, 7, 6, 2, 4); r(P.tile, 6, 7, 4, 2); r(P.sky, 3, 11, 2, 2); r(P.sky, 11, 11, 2, 2); r(P.dark, 7, 12, 2, 4); }],
+  dome: [16, 12, r => { r(P.glass, 2, 5, 12, 7); r(P.glass, 4, 3, 8, 2); r(P.glass, 6, 2, 4, 1); r(P.glassHi, 3, 5, 2, 3); r(P.leafHi, 3, 9, 10, 2); r(P.neon, 1, 11, 14, 1); }],
+  hub: [16, 16, r => { r(P.white, 2, 8, 12, 8); r(P.glass, 3, 9, 10, 3); r(P.steel, 7, 3, 2, 5); r(P.neon, 4, 2, 8, 1); r(P.neon, 2, 15, 12, 1); r(P.goldHi, 5, 13, 2, 2); r(P.glassHi, 9, 13, 2, 2); }],
+  fbase: [18, 14, r => { r(P.slate, 1, 6, 16, 8); r(P.slateHi, 1, 6, 16, 1); r(P.steel, 3, 3, 4, 3); r(P.neon, 8, 4, 6, 1); r(P.dark, 6, 9, 6, 5); r(P.neon, 1, 13, 16, 1); }],
+  medbay: [14, 14, r => { r(P.white, 1, 5, 12, 9); r(P.white, 3, 3, 8, 2); r(P.neon, 6, 6, 2, 5); r(P.neon, 4, 8, 6, 1); r(P.glass, 2, 11, 2, 2); r(P.glass, 10, 11, 2, 2); }],
 };
 
 // starting values: the year a town's look changes. An object so a test or a later setting can move them
 export const ERA = { modern: 1870, future: 2050 };
 const WALLS = [null, 'palisade', 'wall', 'wall'];
+// b: the sprite for each thing the player builds (keys = sim.js BUILDINGS)
+const OLD = { farm: 'paddy', market: 'market', barracks: 'barracks', hospital: 'apoth', fort: 'keep' };
 const KITS = {
-  sea: { house: 'house', house2: 'house2', raft: 'raft', landmark: 'wat', tree: 'palm', walls: WALLS },
-  west: { house: 'cottage', house2: 'townhouse', landmark: 'church', tree: 'tree', walls: WALLS },
-  plain: { house: 'hut', house2: 'hut2', landmark: 'hall', tree: 'tree', walls: WALLS },
-  modern: { house: 'shop', house2: 'flat', landmark: 'station', tree: 'tree', walls: WALLS },
-  future: { house: 'pod', house2: 'tower', landmark: 'spire', tree: 'ftree', walls: [null, 'fwall', 'fwall', 'fwall'] },
+  sea: { house: 'house', house2: 'house2', raft: 'raft', landmark: 'wat', tree: 'palm', walls: WALLS, b: OLD },
+  west: { house: 'cottage', house2: 'townhouse', landmark: 'church', tree: 'tree', walls: WALLS, b: OLD },
+  plain: { house: 'hut', house2: 'hut2', landmark: 'hall', tree: 'tree', walls: WALLS, b: OLD },
+  modern: { house: 'shop', house2: 'flat', landmark: 'station', tree: 'tree', walls: WALLS, b: { farm: 'paddy', market: 'store', barracks: 'base', hospital: 'clinic', fort: 'keep' } },
+  future: { house: 'pod', house2: 'tower', landmark: 'spire', tree: 'ftree', walls: [null, 'fwall', 'fwall', 'fwall'], b: { farm: 'dome', market: 'hub', barracks: 'fbase', hospital: 'medbay', fort: 'spire' } },
 };
 // ponytail: region by a lon/lat box, not by culture; give a country its own kit here when one is drawn
 export const kitOf = (year, lon, lat) => KITS[year >= ERA.future ? 'future' : year >= ERA.modern ? 'modern' : lon > 92 && lon < 110 && lat > -10 && lat < 24 ? 'sea' : lon < 45 && lat > 35 || lon < -30 ? 'west' : 'plain'];

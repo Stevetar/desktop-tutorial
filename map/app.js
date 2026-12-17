@@ -157,7 +157,7 @@ function explore() {
 function simView() {
   const factions = {}, co = sim.countries[sim.player];
   for (const [id, c] of Object.entries(sim.countries)) factions[id] = { name: c.name, color: c.color, army: { tech: c.tech.land } };
-  const sites = sim.settlements.map(t => { const p = sim.provinces[t.prov]; return { land: geo.seats[t.prov]?.terrain, good: geo.seats[t.prov]?.res, deep: seesDeep(co, geo.seats[t.prov]?.deep) ? geo.seats[t.prov].deep : undefined, id: 's' + t.id, name: t.name, lon: t.lon, lat: t.lat, owner: p.controller || 'neutral', pop: t.pop, kind: simKind(t) === 'city' ? 'city' : 'town', walls: t.b.fort || 0, industry: 0, buildings: Object.keys(t.b).filter(k => k !== 'fort'), status: p.siege ? 'siege' : 'ok' }; });
+  const sites = sim.settlements.map(t => { const p = sim.provinces[t.prov]; return { land: geo.seats[t.prov]?.terrain, good: geo.seats[t.prov]?.res, deep: seesDeep(co, geo.seats[t.prov]?.deep) ? geo.seats[t.prov].deep : undefined, id: 's' + t.id, name: t.name, lon: t.lon, lat: t.lat, owner: p.controller || 'neutral', pop: t.pop, kind: simKind(t) === 'city' ? 'city' : 'town', walls: t.b.fort || 0, industry: 0, buildings: Object.keys(t.b).filter(k => k !== 'fort'), blv: t.b, status: p.siege ? 'siege' : 'ok' }; });
   const foes = co ? sim.wars.filter(w => w.includes(sim.player)).map(w => cname(w[0] === sim.player ? w[1] : w[0])) : [];
   const LBL = { recruit: q => `เกณฑ์ ${unitOf(sim, q.unit)?.name || q.unit} ${q.men} นาย`, found: q => 'ตั้ง' + q.name, build: q => 'สร้าง' + (SB[q.building]?.name || q.building), ships: q => `ต่อเรือ ${q.n} ลำ`, project: q => 'โครงการ' + q.name, lore: () => 'ศึกษาตำราโรค' };
   const tasks = sim.queue.filter(q => q.by === sim.player && q.start != null).map((q, k) => ({ id: 'q' + k, label: (LBL[q.kind]?.(q) || q.kind), kind: 'build', start: q.start, days: q.due - q.start, at: q.settlement ? 's' + q.settlement : q.prov != null ? atProv(q.prov) : undefined }));
@@ -989,10 +989,22 @@ function placeInfo(t, o) {
 // ponytail: colours classify the ground (blue = water, green = plants); a real per-cell terrain id would allow furrows, rice paddies and rock faces
 const PG = RES / 16, PT = 32, TILES = new Map(), TILE_CAP = 700;
 const vnoise = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy); return lerp(lerp(h2(xi, yi), h2(xi + 1, yi), sx), lerp(h2(xi, yi + 1), h2(xi + 1, yi + 1), sx), sy); };
-function groundAt(gx, gy) { // raster colour offset (into R.px) for a ground pixel, warped
+function groundAt(gx, gy) { const q = cellAt(gx, gy); return q && [q[0].px, q[1] * 4]; }
+// what the pixel ground shows at a point (the warped bank, not the coarse cell): true only on dry land, rivers count as water
+const dryAt = (lon, lat) => { const q = cellAt(Math.floor(lon / PG), Math.floor(-lat / PG)); return !!q && q[0].land[q[1]] === 1; };
+const dryNear = (lon, lat, a0 = 0) => { if (dryAt(lon, lat)) return [lon, lat]; for (let k = 1; k <= 7; k++) for (let j = 0; j < 8; j++) { const an = a0 + j * .785, x = lon + Math.cos(an) * k * .004, y = lat + Math.sin(an) * k * .0032; if (dryAt(x, y)) return [x, y]; } return null; };
+// once per town position: houses that fell on water move to the nearest bank; one in six right by the bank stays as a raft house
+function settleTown(a) {
+  a.spot = a.lon + ',' + a.lat; a.order = null; for (const e of a.bl || []) delete e.p;
+  a.houses.forEach((h, i) => { h.ox ??= h.dx; h.oy ??= h.dy; h.dx = h.ox; h.dy = h.oy; h.raft = false; const lo = a.lon + h.ox, la = a.lat + h.oy; if (dryAt(lo, la)) return;
+    const p = dryNear(lo, la, h.sh * 6.283); if (!p || i % 6 === 0 && Math.hypot(p[0] - lo, p[1] - la) < .0045) { h.raft = true; return; }
+    const m = (h.sz - .8) * .024 / (Math.hypot(p[0] - lo, p[1] - la) || 1), q = [p[0] + (p[0] - lo) * m, p[1] + (p[1] - la) * m], z = dryAt(...q) ? q : p; h.dx = z[0] - a.lon; h.dy = z[1] - a.lat; }); // a little further inland, by the house's own size, so the bank is not one heap
+  a.core = dryNear(a.lon, a.lat) || [a.lon, a.lat];
+}
+function cellAt(gx, gy) { // raster cell [R, index] for a ground pixel, warped
   const lon = (gx + .5) * PG, lat = -(gy + .5) * PG, R = lon > B.lon0 && lon < B.lon1 && lat > B.lat0 && lat < B.lat1 ? IR : WR, w = R.res * .45;
   const c = Math.floor((lon + (vnoise(gx / 9, gy / 9) - .5) * 2 * w - R.lon0) / R.res), r = Math.floor((R.lat1 - lat - (vnoise(gx / 9 + 57, gy / 9 + 31) - .5) * 2 * w) / R.res);
-  return c < 0 || r < 0 || c >= R.cols || r >= R.rows ? null : [R.px, (r * R.cols + c) * 4];
+  return c < 0 || r < 0 || c >= R.cols || r >= R.rows ? null : [R, r * R.cols + c];
 }
 function makeTile(tx, ty) {
   const cv = document.createElement('canvas'); cv.width = cv.height = PT; const g = cv.getContext('2d'), img = g.createImageData(PT, PT), d = img.data;
@@ -1067,6 +1079,7 @@ function spr(name, x, y, u) { const c = sprite(name), w = Math.round(c.width * u
 function drawCity(s, a, alpha) {
   const [lon, lat] = sitePos(a), x0 = X(lon), y0 = Y(lat), sc = cam.s, R = cityR(a.n) * sc;
   if (!onScreen(x0, y0, R + 80) || fogged(lon, lat)) return;
+  if (a.spot !== a.lon + ',' + a.lat) settleTown(a);
   ctx.globalAlpha = alpha;
   const burning = s.status === 'burning', ruinK = s.status === 'ruined' ? clamp((now - a.ruinT0) / 3000) : 0, hs = Math.max(2, .0024 * sc);
   if (s.status === 'siege') for (let k = 0; k < 28; k++) { // siege camp ring
@@ -1076,6 +1089,7 @@ function drawCity(s, a, alpha) {
   if (s.pop >= 500 && s.status !== 'ruined') for (let k = 0; k < 9; k++) { // farmland ring, only where there is land
     const an = k * .7 + (hashStr(s.id) % 7), rr = cityR(a.n) * (1.5 + (k % 3) * .28), fl = lon + Math.cos(an) * rr, fa2 = lat + Math.sin(an) * rr * .8; if (landAt(fl, fa2) !== 1) continue;
     const fx = X(fl), fy = Y(fa2), fw = hs * 3.2, fh = hs * 2;
+    if (sc >= SPR_MIN && s.status === 'ok') { if (k < 5 + 2 * (s.blv?.farm || 0) && dryAt(fl, fa2)) spr(kitOf(yearNow(), lon, lat).b.farm, fx, fy + hs, hs * .28); continue; }
     ctx.fillStyle = k % 2 ? 'rgba(190,196,110,.75)' : 'rgba(132,168,84,.75)'; ctx.fillRect(fx - fw / 2, fy - fh / 2, fw, fh);
     ctx.fillStyle = 'rgba(70,90,40,.35)'; for (let q = 1; q < 4; q++) ctx.fillRect(fx - fw / 2, fy - fh / 2 + q * fh / 4, fw, Math.max(1, fh * .06));
   }
@@ -1085,7 +1099,7 @@ function drawCity(s, a, alpha) {
   // sprite scene: only for a town at peace or under siege; fire, ruins and rebuilding keep the flat marks that animate them
   const SP = sc >= SPR_MIN && (s.status === 'ok' || s.status === 'siege') && s.kind !== 'ruin', kit = SP && kitOf(yearNow(), lon, lat), u = hs * .16, own = SP ? [...landmarks(s.name), ...(a.n > 40 ? [kit.landmark] : [])] : [];
   const ring = front => { const nm = kit.walls[Math.min(3, a.walls)]; if (!nm) return; const n = clamp(Math.round(R * 5.7 / (u * 8)), 12, 160);
-    for (let j = 0; j < n; j++) { const t = j / n * 6.283, sn = Math.sin(t); if (sn >= 0 === front) spr(nm, x0 + Math.cos(t) * (R + 4), y0 + sn * (R + 4) * .82 + u * 4, u); } };
+    for (let j = 0; j < n; j++) { const t = j / n * 6.283, sn = Math.sin(t); if (sn >= 0 === front) spr(a.walls > 1 && j % Math.round(n / 8) === 0 ? kit.b.fort : nm, x0 + Math.cos(t) * (R + 4), y0 + sn * (R + 4) * .82 + u * 4, u); } };
   if (SP) ring(false);
   a.order ??= a.houses.map((_, i) => i).sort((p, q) => a.houses[q].dy - a.houses[p].dy); // back to front, once: house spots never move
   for (const i of a.order) {
@@ -1095,7 +1109,7 @@ function drawCity(s, a, alpha) {
     if (i % 3 === 0) al *= 1 - ruinK;
     if (al <= 0) continue;
     const x = x0 + h.dx * sc, y = y0 - h.dy * sc, w = hs * h.sz * (k < 1 ? ease(k) * 1.15 : 1);
-    const afloat = !landAt(lon + h.dx, lat + h.dy);
+    const afloat = h.raft;
     let roof = s.kind === 'ruin' && i % 2 ? '#6d6a66' : h.sh < .5 ? '#b2442f' : '#c2553a';
     const bd = burning ? now - a.burnT0 - Math.hypot(h.dx - ig.dx, h.dy - ig.dy) / cityR(a.n) * 3000 : -1;
     if (bd > 0) { roof = (now / 90 + i) % 2 < 1 || RM.matches ? '#e8742a' : '#ffb347'; if (Math.random() < .02) emit(lon + h.dx, lat + h.dy, Math.random() < .4 ? 'ember' : 'black'); }
@@ -1104,7 +1118,7 @@ function drawCity(s, a, alpha) {
     if (SP) { const big = i < own.length, nm = big ? own[i] : afloat ? kit.raft || kit.house : h.sh > .72 ? kit.house2 : kit.house, uu = u * (big ? 1.5 : h.sz) * (k < 1 ? ease(k) * 1.15 : 1);
       if (!afloat && !big) { ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(x + uu * 2, y + uu, uu * 9, uu * 2.5, 0, 0, 7); ctx.fill(); }
       if (!lite && !big && !afloat && i % 4 === 1) spr(kit.tree, x + uu * 11, y + uu * 2, uu);
-      if (big) spr(nm, x0 + (i - (own.length - 1) / 2) * u * 34, y0 + u * 6, uu); else spr(nm, x, y + uu * 2, uu); continue; }
+      if (big) { const q = dryNear(a.core[0] + (i - (own.length - 1) / 2) * 34 * u / sc, a.core[1], 1.57) || a.core; spr(nm, X(q[0]), Y(q[1]) + u * 6, uu); } else spr(nm, x, y + uu * 2, uu); continue; }
     if (afloat) { ctx.fillStyle = '#6b4a2b'; ctx.fillRect(x - w * .8, y + w * .2, w * 1.6, w * .35); } // a house over water stands on a raft
     ctx.fillStyle = '#e9dcc0'; ctx.fillRect(x - w / 2, y - w * .3, w, w * .6);
     ctx.fillStyle = roof; ctx.fillRect(x - w * .6, y - w * .65, w * 1.2, w * .4);
@@ -1113,10 +1127,11 @@ function drawCity(s, a, alpha) {
   }
   ctx.globalAlpha = alpha;
   if (SP && !lite) for (let k = 0; k < 5; k++) { // boats on the water around the town
-    const an = k * 1.26 + hashStr(s.id) % 6, rr = cityR(a.n) * (.5 + k * .22), bl = lon + Math.cos(an) * rr, ba = lat + Math.sin(an) * rr * .8; if (landAt(bl, ba)) continue;
+    const an = k * 1.26 + hashStr(s.id) % 6, rr = cityR(a.n) * (.5 + k * .22), bl = lon + Math.cos(an) * rr, ba = lat + Math.sin(an) * rr * .8; if (dryAt(bl, ba) || landAt(bl, ba) === 1) continue;
     spr('boat', X(bl) + (RM.matches ? 0 : Math.sin(now / 1400 + k) * u * 6), Y(ba), u * .9); }
   if (a.n > 3 && s.status !== 'ruined' && !RM.matches && !lite) for (let k = 0, np = Math.min(14, a.n >> 2); k < np; k++) { // townsfolk walking between houses
     const A = a.houses[(k * 7) % a.n], Bh = a.houses[(k * 13 + 5) % a.n], t = (now / (5000 + k * 700) + k * .37) % 2, u = t < 1 ? t : 2 - t;
+    if (!dryAt(lon + lerp(A.dx, Bh.dx, u), lat + lerp(A.dy, Bh.dy, u))) continue; // nobody walks on the river
     const px = x0 + lerp(A.dx, Bh.dx, u) * sc, py = y0 - lerp(A.dy, Bh.dy, u) * sc + hs * .5, ps = Math.max(1.5, hs * .22);
     ctx.fillStyle = burning ? '#5a2a1a' : k % 3 ? '#3a3026' : '#7a2a2a'; ctx.fillRect(px - ps / 2, py - ps * 1.6, ps, ps * 1.6); ctx.fillStyle = '#e8c9a0'; ctx.fillRect(px - ps / 2, py - ps * 2.3, ps, ps * .7);
   }
@@ -1153,6 +1168,9 @@ function drawCity(s, a, alpha) {
     if (e.born > now - 900 && Math.random() < .3) emit(lon + (Math.random() - .5) * .004, lat, 'smoke'); // dust while it goes up
     if (e.t[0] === '@') { drawBuilding(e.t.slice(1), x0, y0 + hs, hs * 1.4, k, lon, lat); continue; }
     const an = bi++ * 2.2 + .6, rr = R * .72;
+    if (SP && e.t === 'farm') continue; // the paddies outside the wall stand for it
+    if (SP && kit.b[e.t]) { e.p ??= dryNear(lon + Math.cos(an) * rr / sc, lat - Math.sin(an) * rr * .8 / sc, an) || [lon, lat]; // what the player built, one sprite per level (3 at most)
+      for (let j = 0, L = Math.min(3, s.blv?.[e.t] || 1); j < L; j++) spr(kit.b[e.t], X(e.p[0]) + (j - (L - 1) / 2) * u * 22, Y(e.p[1]) + u * 2, u * 1.3 * k); continue; }
     drawBuilding(e.t, x0 + Math.cos(an) * rr, y0 + Math.sin(an) * rr * .8, hs, k, lon + Math.cos(an) * rr / sc, lat - Math.sin(an) * rr * .8 / sc);
   }
   if (s.kind === 'fort' && s.owner === 'fort' && s.pop > 1000) drawShip(x0 + R * .3, y0 + R + hs * 4, 0, 'destroyer', clamp(.035 * sc, 16, 140), 1);
