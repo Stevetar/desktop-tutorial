@@ -1,7 +1,7 @@
 // node map/sim.test.js — headless checks for the simulation core: geography, routing, a 10-year soak, determinism
 import assert from 'node:assert/strict';
 import { SEED, LAND } from './world.js';
-import { landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor, addRealm, orderGuide, applyOrders, unitOf, resolveProv, canPass, truce, opinion, supplyOf, outbreak, aiPerk, tradeGain, pirateOdds, maxLv, BUILDINGS } from './sim.js';
+import { landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor, addRealm, orderGuide, applyOrders, unitOf, resolveProv, canPass, truce, opinion, supplyOf, outbreak, aiPerk, tradeGain, pirateOdds, maxLv, BUILDINGS, goodsBook, landlord, envoyScore, GOODS, might } from './sim.js';
 
 const t0 = Date.now(), geo = buildGeo(SEED.sites, landRaster(LAND));
 const N = geo.seats.length, P = id => geo.index[id];
@@ -336,7 +336,10 @@ console.log(`war soak: ${a.s.wars.length} wars open, battle-days ${a.seen.battle
   const month = w => { const c = structuredClone(w), a = c.countries.fort.treasury, b = c.countries[host].treasury; c.day = RULES.monthDays - 1; step(c, geo); return [c.countries.fort.treasury - a, c.countries[host].treasury - b, c]; };
   const bare = structuredClone(g); bare.countries.fort.routes = []; const [f0, h0] = month(bare), [f1, h1, after] = month(g), gain = tradeGain(geo, fo.routes[0]);
   assert.ok(f1 - f0 > gain * .9 && f1 - f0 <= gain + 1e-6 && Math.abs((h1 - h0) - (f1 - f0) * RULES.tradeShare) < 1e-6, `route pays ${f1 - f0} / ${h1 - h0}, expected ${gain}`); assert.deepEqual(invariants(after, geo), []);
+  const sold = geo.seats[to].res, had = bare.countries.fort; step(Object.assign(bare, { day: RULES.monthDays - 1 }), geo); // goods come home with the ships, and the book says how we got them
+  if (!had.goods.includes(sold)) { assert.ok(after.countries.fort.goods.includes(sold) && after.countries.fort.bought.includes(sold), 'the route brings the port\'s good'); assert.equal(goodsBook(after, geo, 'fort').find(x => x.g === sold).have, 'buy'); }
   const war = structuredClone(g); war.wars.push(['fort', host]); war.countries.fort.ships = 4; war.countries[host].ships = 0; assert.ok(Math.abs(month(war)[0] - f0) < 1e-6, 'no pay at war with the other port');
+  assert.ok(!month(war)[2].countries.fort.bought, 'no goods from a port we are at war with');
   const sunk = structuredClone(g); sunk.countries.fort.ships = 1; assert.equal(month(sunk)[2].countries.fort.routes[0].n, 1, 'lost ships leave the route');
   // pirates: a certain raid sinks one trade ship and takes the month's pay; as many escorts as trade ships keep the route safe
   const cap = RULES.pirateMax; RULES.pirateRisk = 1e9; RULES.pirateMax = 1; const raid = month(g); assert.ok(Math.abs(raid[0] - f0) < 1e-6 && raid[2].countries.fort.ships === 3 && raid[2].countries.fort.routes[0].n === 3, 'a raid costs a ship and the pay');
@@ -345,4 +348,19 @@ console.log(`war soak: ${a.s.wars.length} wars open, battle-days ${a.seen.battle
   assert.ok(command(g, geo, { type: 'trade', by: 'fort', prov: port, to, n: 0 }).ok); assert.equal(fo.routes.length, 0);
   console.log(`trade: ${geo.seats[port].name} → ${geo.seats[to].name} ${fo.ships} ลำ ${r.gain}฿ ต่อเดือน · เสี่ยงโจรสลัด ${(odds * 100).toFixed(1)}% ต่อเดือน`);
 }
+// the resource book: every good is listed, deep ones stay locked until our tech sees them, and each open row says where the nearest source is
+{ const g = newGame(geo, SEED.factions, { player: 'fort' }); g.day = RULES.monthDays - 1; step(g, geo); g.countries.fort.tech.land = 2; const low = goodsBook(g, geo), row = k => low.find(x => x.g === k);
+  assert.equal(low.length, Object.keys(GOODS).length); assert.equal(row('oil').lock, 6); assert.ok(g.countries.fort.goods.every(k => GOODS[k][3] || row(k).have === 'own'), 'what we hold is marked ours');
+  const far = low.find(x => !x.lock && !x.have && (x.port || x.held || x.free)); assert.ok(far, 'a good we lack has a source'); g.countries.fort.tech.land = 9; assert.equal(goodsBook(g, geo).find(x => x.g === 'uranium').lock, 0); }
+// the lord of the land: his envoy comes after envoyDays, each answer is scored by the formula, a tenant pays rent and is left alone, and an ignored envoy means defiance and, in time, war
+{ const g = newGame(geo, SEED.factions, { player: 'fort' }); Object.values(g.countries).forEach(c => c.auto = false); const fo = g.countries.fort, L = landlord(g, geo); assert.ok(L, 'someone owns land nearby');
+  g.armies = g.armies.filter(a => a.owner !== 'fort' || !(a.units = { levy: 100 })); assert.ok(might(g, L) > might(g, 'fort') * RULES.envoyMight); const run = (w, days) => { for (let k = 0; k < days; k++) step(w, geo); return w; };
+  assert.equal(command(g, geo, { type: 'answer', by: 'fort', pick: 'rent' }).ok, false, 'nobody asked yet'); run(g, RULES.envoyDays + 2 * RULES.monthDays); assert.equal(g.envoy?.by, L, 'the envoy came'); assert.ok(g.log.some(e => e.t === 'envoy'));
+  const sc = envoyScore(g, geo, L, 'free'); assert.ok(!sc.ok && envoyScore(g, geo, L, 'free', 99).score === sc.score + RULES.envoyTone, 'words move the score by envoyTone at most');
+  const rent = structuredClone(g); rent.rel = {}; let r = command(rent, geo, { type: 'answer', by: 'fort', pick: 'rent' }); assert.ok(r.ok && rent.countries.fort.tie.k === 'tenant' && !rent.envoy, r.reason);
+  const t0 = rent.countries[L].treasury, idle = structuredClone(rent); delete idle.countries.fort.tie; run(rent, RULES.monthDays); run(idle, RULES.monthDays); assert.ok(rent.countries[L].treasury > idle.countries[L].treasury, 'rent reaches the lord'); assert.deepEqual(invariants(rent, geo), []);
+  const sub = structuredClone(g); assert.ok(command(sub, geo, { type: 'answer', by: 'fort', pick: 'submit' }).ok); assert.equal(sub.countries.fort.overlord, L);
+  const no = structuredClone(g); no.rel = {}; r = command(no, geo, { type: 'answer', by: 'fort', pick: 'free' }); assert.equal(r.tie, 'defied'); assert.ok(opinion(no, L, 'fort') <= -30);
+  run(g, RULES.envoyWait + RULES.monthDays); assert.equal(fo.tie?.k, 'defied', 'an ignored envoy is defiance'); run(g, RULES.envoyGrace + RULES.monthDays); assert.ok(atWar(g, 'fort', L), 'the lord marches when patience ends');
+  console.log(`envoy: ${g.countries[L].name} · อ้างอิสระได้ ${sc.score}/${sc.need} (${sc.parts.map(x => x.join(' ')).join(', ')})`); }
 console.log('ok');

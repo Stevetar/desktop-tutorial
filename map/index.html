@@ -121,6 +121,13 @@
   .tree .kin i { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: #2a303b; border: 2px solid #555c6b; font: 700 18px Trirong, serif; font-style: normal; }
   .tree .kin.lead i { width: 48px; height: 48px; border-color: #b9c0cf; } .tree .kin.heir i { border-color: var(--gold); } .tree .kin.now i { border-color: var(--gold); box-shadow: 0 0 10px var(--gold); } .tree .kin.mate i { border-style: dashed; }
   #heroEv b { font: 700 17px Trirong, serif; color: var(--gold); } #heroEv p { margin: 0; } #heroEv p.adv { color: #9fe39d; } #heroEv p.dis { color: #ff9a8f; } #heroEv small { color: var(--dim); } #heroEv button { min-height: 44px; text-align: left; }
+  #goodsSheet, #envoySheet { bottom: calc(var(--gut) + var(--sb) + var(--kb)); display: flex; flex-direction: column; gap: 6px; max-height: 72vh; } #goodsSheet .pnote { color: var(--dim); font-size: 11px; }
+  #goodsList, #envoyBody { overflow-y: auto; display: flex; flex-direction: column; gap: 4px; overscroll-behavior: contain; } #goodsList h4 { margin: 6px 0 0; font: 700 12px Sarabun, sans-serif; color: var(--dim); }
+  #goodsTabs button { flex: 1; min-height: 32px; font-size: 12px; } #goodsTabs button.on { border-color: var(--gold); color: var(--gold); }
+  .good { background: rgba(255,255,255,.05); border-radius: 8px; padding: 6px 10px; } .good summary { display: grid; grid-template-columns: 26px 1fr auto; gap: 6px; align-items: center; cursor: pointer; list-style: none; } .good summary::-webkit-details-marker { display: none; }
+  .good summary span { font-size: 14px; } .good summary small { display: block; color: var(--dim); font-size: 11px; } .good summary em { font-style: normal; font-size: 12px; color: var(--dim); } .good.own summary em { color: var(--green); } .good.buy summary em { color: #8fc4e6; } .good.lock { opacity: .55; }
+  .good .ways { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; } .good .ways button { text-align: left; font-size: 12px; min-height: 36px; }
+  #envoyBody p { margin: 0; font-size: 14px; } #envoyBody small { color: var(--dim); font-size: 12px; } #envoyBody button { text-align: left; min-height: 44px; font-size: 13px; } #envoyBody button small { display: block; } #envoyBody button.gold small { color: #3a2c08; }
   #powerSheet { bottom: calc(var(--gut) + var(--sb) + var(--kb)); display: flex; flex-direction: column; gap: 6px; max-height: 72vh; }
   #powerSheet .pnote { color: var(--dim); font-size: 11px; }
   #powerList { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; overscroll-behavior: contain; }
@@ -182,6 +189,8 @@
 </header>
 <nav id="menu" class="panel" hidden>
   <button id="bPower">⚔ อำนาจทหาร</button>
+  <button id="bGoods">📦 ทรัพยากรของโลก</button>
+  <button id="bEnvoy" hidden>🤝 เจ้าแผ่นดินข้างเคียง</button>
   <button id="bLog">📋 บันทึกเหตุการณ์และสัญญา</button>
   <button id="bCamp" hidden>⛺ ย้ายค่าย</button>
   <button id="bHome">⌂ กลับไปที่ภูมิภาค</button>
@@ -214,6 +223,16 @@
 <div id="powerSheet" class="sheet panel" hidden>
   <div class="row"><b>อำนาจทหาร</b><small class="pnote">เฉพาะฝ่ายที่เรารู้จัก · ▲ ได้เปรียบ ▼ เสียเปรียบ</small><span class="sp"></span><button id="bPowerClose">ปิด</button></div>
   <section id="powerList"></section>
+</div>
+<div id="goodsSheet" class="sheet panel" hidden>
+  <div class="row"><b>ทรัพยากรของโลก</b><span class="sp"></span><button id="bGoodsClose">ปิด</button></div>
+  <small class="pnote" id="goodsNote"></small>
+  <div class="row" id="goodsTabs"></div>
+  <section id="goodsList"></section>
+</div>
+<div id="envoySheet" class="sheet panel" hidden>
+  <div class="row"><b id="envoyTitle"></b><span class="sp"></span><button id="bEnvoyClose">ปิด</button></div>
+  <section id="envoyBody"></section>
 </div>
 <div id="logSheet" class="sheet panel" hidden>
   <div class="row"><b>บันทึกเหตุการณ์</b><span class="sp"></span><button id="bLogClose">ปิด</button></div>
