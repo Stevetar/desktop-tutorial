@@ -1089,7 +1089,7 @@ function drawCity(s, a, alpha) {
   if (s.pop >= 500 && s.status !== 'ruined') for (let k = 0; k < 9; k++) { // farmland ring, only where there is land
     const an = k * .7 + (hashStr(s.id) % 7), rr = cityR(a.n) * (1.5 + (k % 3) * .28), fl = lon + Math.cos(an) * rr, fa2 = lat + Math.sin(an) * rr * .8; if (landAt(fl, fa2) !== 1) continue;
     const fx = X(fl), fy = Y(fa2), fw = hs * 3.2, fh = hs * 2;
-    if (sc >= SPR_MIN && s.status === 'ok') { if (k < 5 + 2 * (s.blv?.farm || 0) && dryAt(fl, fa2)) spr(kitOf(yearNow(), lon, lat).b.farm, fx, fy + hs, hs * .28); continue; }
+    if (sc >= SPR_MIN && s.status === 'ok') { if (k < 5 + 2 * (s.blv?.farm || 0) && dryAt(fl, fa2)) spr(kitOf(yearNow(), lon, lat, s.owner).b.farm, fx, fy + hs, hs * .28); continue; }
     ctx.fillStyle = k % 2 ? 'rgba(190,196,110,.75)' : 'rgba(132,168,84,.75)'; ctx.fillRect(fx - fw / 2, fy - fh / 2, fw, fh);
     ctx.fillStyle = 'rgba(70,90,40,.35)'; for (let q = 1; q < 4; q++) ctx.fillRect(fx - fw / 2, fy - fh / 2 + q * fh / 4, fw, Math.max(1, fh * .06));
   }
@@ -1097,7 +1097,7 @@ function drawCity(s, a, alpha) {
   // houses, back to front
   const ig = a.houses[a.ign];
   // sprite scene: only for a town at peace or under siege; fire, ruins and rebuilding keep the flat marks that animate them
-  const SP = sc >= SPR_MIN && (s.status === 'ok' || s.status === 'siege') && s.kind !== 'ruin', kit = SP && kitOf(yearNow(), lon, lat), u = hs * .16, own = SP ? [...landmarks(s.name), ...(a.n > 40 ? [kit.landmark] : [])] : [];
+  const SP = sc >= SPR_MIN && (s.status === 'ok' || s.status === 'siege') && s.kind !== 'ruin', kit = SP && kitOf(yearNow(), lon, lat, s.owner), u = hs * .16, own = SP ? [...landmarks(s.name), ...(a.n > 40 ? [kit.landmark] : [])] : [];
   const ring = front => { const nm = kit.walls[Math.min(3, a.walls)]; if (!nm) return; const n = clamp(Math.round(R * 5.7 / (u * 8)), 12, 160);
     // the wall stops at the water; a tower stands on each bank as the water gate. Cached per post count (it changes with zoom)
     if (a.wet?.length !== n) a.wet = Array.from({ length: n }, (_, j) => !dryAt(lon + Math.cos(j / n * 6.283) * (R + 4) / sc, lat - Math.sin(j / n * 6.283) * (R + 4) * .82 / sc));
