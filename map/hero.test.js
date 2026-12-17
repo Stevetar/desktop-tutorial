@@ -271,3 +271,23 @@ import { talk, talkBlock, talkScore, talkPrompt, TALK, ASKS } from './hero.js';
   const p = talkPrompt(pal, 'voc', 'สวัสดี', 'พ.ศ. 2200'); assert(/นายห้างฮอลันดา/.test(p) && /ผูกขาด/.test(p) && /เขา: ขอยืมเงินหน่อย/.test(p) && Object.keys(ASKS).every(k => p.includes(k)));
   console.log(`talk ok: คะแนนยืมเงิน VOC คนแปลกหน้า ${talkScore(cold, 'voc', 'loan').toFixed(1)} คนสนิท ${talkScore(mkH({ rel: { ...cold.rel, voc: 40 } }), 'voc', 'loan').toFixed(1)}`);
 }
+
+// ---------- สภาครอบครัวประจำปี ----------
+import { HOME, estate } from './hero.js';
+{ // ต้นปีมีเรื่องเข้าสภาครอบครัวเมื่อมีครอบครัว ไม่ซ้ำปีติดกัน ทุกทางเลือกเล่นได้ · ลูกช่วยงานได้เงิน · ส่งเรียน = ชื่อเสียงตกทอดมากขึ้น · พินัยกรรมและความกลมเกลียวกำหนดมรดก · บอกความลับ = ความรู้ไม่จาง
+  const Y = 360, sick = KIN.sick, old = KIN.oldRate, baby = KIN.baby; KIN.sick = KIN.oldRate = KIN.baby = 0;
+  const mkF = o => Object.assign(newHero('กล้า', 0, 9), { money: 500, fame: 100, wife: true, kids: [{ name: 'พี่', born: -14 * Y }, { name: 'น้อง', born: -17 * Y }] }, o);
+  let h = newHero('โสด', 0, 9); monthEnd(h, Y); assert(!/^home_/.test(h.event || ''), 'คนโสดไม่มีสภาครอบครัว');
+  h = mkF(); const seen = new Set(); let last;
+  for (let y = 1; y <= 40; y++) { h.event = null; h.money = 500; monthEnd(h, y * Y); assert(/^home_/.test(h.event), 'มีเรื่องทุกปี'); assert(h.event !== last, 'ไม่ซ้ำปีติดกัน'); last = h.event; seen.add(h.event);
+    const E = EVENTS[h.event]; assert((typeof E.text === 'function' ? E.text(h, y * Y) : E.text).length > 10); const k = y % E.choices.length, r = choose(h, k, y * Y); assert(r.ok && r.title && Array.isArray(r.changes), h.event + ' ' + r.reason); assert(h.warm >= -100 && h.warm <= 100); }
+  assert(seen.size >= 5, `เรื่องหลากหลาย ${[...seen]}`);
+  // ลูกช่วยงาน + ญาติที่รับไว้ = รายได้ต้นปี
+  h = mkF({ hands: 1 }); h.kids[0].work = true; h.lastHome = 'x'; const m0 = h.money; monthEnd(h, Y); assert(h.log.some(l => /คนในบ้านช่วยกัน/.test(l.text)) && h.money >= m0 + 2 * HOME.help - 4, 'รายได้จากคนในบ้าน');
+  // มรดก: ยกให้คนเดียว > ปกติ > แบ่งเท่ากัน และบ้านแตกแยกได้น้อยลง
+  assert(estate(mkF({ will: 'heir' })) > estate(mkF()) && estate(mkF()) > estate(mkF({ will: 'split' })) && estate(mkF({ warm: -100 })) < estate(mkF()) && estate(mkF({ warm: 100, will: 'heir' })) <= 1);
+  // ตาย: ทายาทที่เรียนหนังสือรักษาชื่อเสียงได้มากกว่า และทายาทที่รู้ความลับทำให้ความแม่นไม่ตก
+  KIN.sick = 1; const die = kid => { const x = mkF({ kids: [{ name: 'ทายาท', born: -20 * Y, ...kid }], lastHome: 'x' }); monthEnd(x, Y); assert(x.gen === 1 && x.name === 'ทายาท'); return x; };
+  const plain = die({}), school = die({ school: true }), told = die({ told: true }); assert(school.fame > plain.fame, 'ส่งเรียนแล้วชื่อเสียงตกทอดมากขึ้น'); assert(sureness(told) === 100 && sureness(plain) === 90, 'บอกความลับแล้วความรู้ไม่จาง');
+  Object.assign(KIN, { sick, oldRate: old, baby }); console.log(`home ok: 40 ปีเจอ ${seen.size} เรื่อง · มรดก ยกให้คนเดียว ${estate(mkF({ will: 'heir' }))} ปกติ ${estate(mkF())} แบ่ง ${estate(mkF({ will: 'split' }))}`);
+}

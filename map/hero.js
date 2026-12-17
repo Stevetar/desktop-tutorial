@@ -32,6 +32,8 @@ export function apply(h, e = {}) {
   if (e.fame) { h.fame = clamp(h.fame + e.fame, 0, 9999); out.push(`ชื่อเสียง ${sign(e.fame)}`); }
   if (e.men) { h.men = clamp((h.men || 0) + e.men, 0, RANKS[h.rank || 0].men); out.push(`ไพร่ในสังกัด ${sign(e.men)}`); }
   if (e.folk) { h.folk = Math.max(0, (h.folk || 0) + e.folk); out.push(`ครัวเรือน ${sign(e.folk)}`); }
+  if (e.warm) { h.warm = clamp((h.warm || 0) + e.warm, -100, 100); out.push(`ความกลมเกลียว ${sign(e.warm)}`); }
+  if (e.merit) { h.merit = (h.merit || 0) + e.merit; out.push(`บุญบารมี ${sign(e.merit)}`); }
   if (e.rice) { h.rice = Math.max(0, (h.rice || 0) + e.rice); out.push(`ข้าว ${sign(e.rice)} เดือน`); }
   for (const [k, n] of Object.entries(e.rel || {})) if (PEOPLE[k] && n) { h.rel[k] = clamp((h.rel[k] || 0) + n, -100, 100); out.push(`${PEOPLE[k].name} ${sign(n)}`); }
   return out.join(' · ');
@@ -111,7 +113,7 @@ export function monthEnd(h, day = 0) {
   if (h.dead) return null; if (h.event) return h.event;
   // รายได้สุทธิเฉลี่ยต่อเดือน (ถ่วง 12 เดือน) ใช้ตอนข้ามยุค
   h.avg = +(((h.avg ?? 0) * 11 + h.money - (h.m0 ?? h.money)) / 12).toFixed(2); h.m0 = h.money;
-  debts(h, day); if (day > 0 && day % 360 === 0 && kin(h, day)) return null;
+  debts(h, day); if (day > 0 && day % 360 === 0) { if (kin(h, day)) return null; homeYear(h, day); if (h.event) { h.acts = ACTS; return h.event; } }
   if (h.money >= LIVING) h.money -= LIVING; else { h.money = 0; apply(h, { fame: -2 }); note(h, day, 'เงินไม่พอกิน ต้องขอข้าววัด (ชื่อเสียง -2)'); }
   h.acts = ACTS;
   if (rnd(h) < .4) { const ids = Object.keys(EVENTS).filter(id => open(h, id) && id !== h.last); if (ids.length) h.event = h.last = ids[int(h, 0, ids.length - 1)]; }
@@ -122,7 +124,7 @@ export function choose(h, k, day = 0, st = null, geo = null) {
   const no = c.need?.(h); if (no) return { ok: false, reason: no };
   const [text, e] = c.odds ? c.odds[rnd(h) < c.odds[0] ? 1 : 2] : typeof c.e === 'function' ? c.e(st, geo, h) : c.e, id = h.event;
   h.event = null; c.run?.(st, geo, h); if (e.bend && st) bend(st, h, e.bend); h.done.push(id); if (h.done.length > 60) h.done.shift();
-  const d = apply(h, e); return { ok: true, text: note(h, day, `${E.title}: ${text}${d ? ` (${d})` : ''}`) };
+  const d = apply(h, e); return { ok: true, title: E.title, said: text, changes: d ? d.split(' · ') : [], text: note(h, day, `${E.title}: ${text}${d ? ` (${d})` : ''}`) };
 }
 
 // ---------- เมืองของตัวเองและเมืองอิสระ (เอกสารออกแบบหัวข้อเดียวกัน) ตัวเลขเป็นค่าตั้งต้น ยังไม่ได้จูน ----------
@@ -337,14 +339,14 @@ Object.assign(ACTIONS, {
     run: (h, _, st, day) => { const k = kid(h, day - KIN.pupilAge * 360, { pupil: true }); return [`รับ${k.name}เป็นศิษย์เอก สอนทุกอย่างที่รู้`, { money: -KIN.pupil }]; } },
 });
 // ผังตระกูล: ผู้นำที่ตายไปแต่ละรุ่นเก็บใน h.tree (ชื่อ ปีเกิด ปีตาย คู่ครอง ลูกและศิษย์ คนที่รับช่วง = heir) · ponytail: เก็บ 30 รุ่นล่าสุด ไม่เก็บหลานสายรอง
-const elder = (h, day, heir) => { (h.tree ??= []).push({ name: h.name, born: h.born ?? -KIN.age0 * 360, died: day, wife: h.wife || false, kids: (h.kids || []).map(k => ({ name: k.name, born: k.born, ...(k.pupil ? { pupil: true } : {}), ...(k.royal ? { royal: true } : {}), ...(k === heir ? { heir: true } : {}) })) }); if (h.tree.length > 30) h.tree.shift(); };
+const elder = (h, day, heir) => { (h.tree ??= []).push({ name: h.name, born: h.born ?? -KIN.age0 * 360, died: day, wife: h.wife || false, kids: (h.kids || []).map(k => ({ name: k.name, born: k.born, ...(k.pupil ? { pupil: true } : {}), ...(k.royal ? { royal: true } : {}), ...(k.school ? { school: true } : {}), ...(k.wed ? { wed: true } : {}), ...(k === heir ? { heir: true } : {}) })) }); if (h.tree.length > 30) h.tree.shift(); };
 // ต้นปี: คืน true ถ้าตัวละครตาย (ไม่ว่าจะมีทายาทหรือไม่)
 function kin(h, day) {
   if (h.wife && rnd(h) < KIN.baby) { if (rnd(h) < KIN.infant) note(h, day, 'ลูกที่เพิ่งเกิดไม่รอดพ้นขวบปีแรก'); else note(h, day, `ได้ลูกคนใหม่ ตั้งชื่อว่า${kid(h, day, h.wife === 'royal' ? { royal: true } : {}).name}`); }
   const age = ageOf(h, day); if (rnd(h) >= KIN.sick + Math.max(0, age - KIN.old) * KIN.oldRate - (h.gen ? 0 : KIN.clean)) return false;
   const heir = heirOf(h), old = h.name; elder(h, day, heir); if (!heir) { h.dead = true; h.event = null; h.acts = 0; note(h, day, `${old}ล้มป่วยและสิ้นใจเมื่ออายุ ${age} ปี โดยไม่มีทายาท ตระกูลสิ้นสุดลงเพียงเท่านี้`); return true; }
   const noble = (h.rank || 0) >= KIN.noble; for (const k of Object.keys(h.rel)) if (h.rel[k] > 0) h.rel[k] = Math.round(h.rel[k] * KIN.rel); for (const k of Object.keys(h.trust || {})) if (h.trust[k] > 0) h.trust[k] = Math.round(h.trust[k] * KIN.rel);
-  Object.assign(h, { name: heir.name, born: Math.min(heir.born, day - KIN.adult * 360), money: Math.round(h.money * KIN.money), fame: Math.round(h.fame * KIN.fame) + (noble ? KIN.nobleFame : 0), rank: 0, patron: null, men: 0, post: null, wife: false, kids: [], gen: (h.gen || 0) + 1, event: null, acts: ACTS, blood: !!heir.royal, merit: 0 });
+  Object.assign(h, { name: heir.name, born: Math.min(heir.born, day - KIN.adult * 360), money: Math.round(h.money * estate(h)), fame: Math.round(h.fame * (KIN.fame + (heir.school ? HOME.school : 0))) + (noble ? KIN.nobleFame : 0), hands: 0, will: null, kept: false, told: (h.told || 0) + (heir.told ? 1 : 0), rank: 0, patron: null, men: 0, post: null, wife: false, kids: [], gen: (h.gen || 0) + 1, event: null, acts: ACTS, blood: !!heir.royal, merit: 0 });
   note(h, day, `${old}ล้มป่วยและสิ้นใจเมื่ออายุ ${age} ปี ${h.name}${heir.pupil ? 'ศิษย์เอก' : 'ผู้เป็นลูก'}รับช่วงต่อ (เงินเหลือ ${h.money} ชื่อเสียง ${h.fame}${noble ? ' รวมบารมีลูกขุนนาง' : ''})`); return true;
 }
 
@@ -368,7 +370,7 @@ export function skipMonth(h, policy, day) {
   if (policy !== 'hide') for (const k of Object.keys(h.rel)) if (!(policy === 'serve' && k === h.patron)) h.rel[k] -= Math.sign(h.rel[k]) * Math.min(SKIP.fade, Math.abs(h.rel[k]));
   if (policy === 'serve' && !ACTIONS.promote.can(h) && rnd(h) < SKIP.promote) { const r = h.rank || 0, [t, e] = ACTIONS.promote.run(h); if (h.rank > r) note(h, day, `${t} (${apply(h, e)})`); }
   if (policy === 'build' && !h.town?.live) apply(h, { folk: SKIP.folk + Math.round(h.fame / 10), rice: SKIP.rice });
-  if (kin(h, day)) h.m0 = h.money;
+  if (kin(h, day)) h.m0 = h.money; else { const n = hands(h, day); if (n) h.money += n * HOME.help; }
 }
 
 // ---------- ประวัติศาสตร์บิดเบี้ยว (เอกสารออกแบบ: เหตุการณ์ตายตัวและจุดเปลี่ยน · ความรู้อนาคต ค่าบิดเบี้ยว) ----------
@@ -381,7 +383,7 @@ export const LORE = [
   ['narai-chiangmai', dayAt(1661, 10, 1), 'สมเด็จพระนารายณ์จะยกทัพขึ้นตีเชียงใหม่'], ['voc', dayAt(1664, 1, 15), 'ดัตช์จะส่งเรือรบปิดปากน้ำเจ้าพระยา ของนอกจะแพง'], ['lopburi', dayAt(1666, 1, 1), 'จะมีการสร้างลพบุรีเป็นราชธานีที่สอง'],
   ['songkhla', dayAt(1679, 11, 1), 'กรุงศรีจะยกทัพไปปราบสุลต่านสงขลา'], ['phaulkon', dayAt(1683, 6, 1), 'ฟอลคอนชาวกรีกจะได้เป็นใหญ่ในราชสำนัก'], ['chaumont', dayAt(1685, 9, 22), 'คณะทูตฝรั่งเศสจะมาถึงลพบุรี'], ['makassar', dayAt(1686, 8, 1), 'ชาวมักกะสันจะก่อกบฏในกรุง'],
   ['mergui', dayAt(1687, 8, 11), 'จะเกิดเหตุนองเลือดที่มะริด แล้วกรุงศรีจะรบกับอังกฤษ'], ['desfarges', dayAt(1687, 10, 1), 'ทหารฝรั่งเศสจะเข้ามาตั้งที่ป้อมบางกอก'], ['revolution', dayAt(1688, 5, 18), 'สมเด็จพระนารายณ์จะประชวรหนัก และพระเพทราชาจะยึดอำนาจ']];
-export const sureness = h => clamp(100 - (h.warp || 0) - WARP.gen * (h.gen || 0), 0, 100);
+export const sureness = h => clamp(100 - (h.warp || 0) - WARP.gen * Math.max(0, (h.gen || 0) - (h.told || 0)), 0, 100);
 // เรื่องนี้ยังรู้อยู่ไหม: แต่ละเรื่องมีเกณฑ์ของตัวเองคงที่ (กระจาย 0-99 ตามลำดับในตาราง) ความแม่นต้องเกินเกณฑ์
 const knows = (h, id) => { const i = LORE.findIndex(l => l[0] === id); return i >= 0 && (i * 37 + 11) % 100 < sureness(h); };
 export const foresee = (st, h) => (st.year0 || st.era) !== 1657 ? [] : LORE.filter(([id, at]) => at > st.day && !(st.done || []).includes(id) && knows(h, id)).slice(0, WARP.ahead).map(([id, at, text]) => ({ id, at, text }));
@@ -560,4 +562,45 @@ export function uprise(st, geo, h) {
     st.truces = [...(st.truces || []), [by, TOWN.lord, st.day + RULES.truceDays]]; }
   if (st.provinces[prov].controller !== TOWN.lord) return no('การลุกฮือไม่สำเร็จ');
   delete h.free; h.freed = (h.freed || 0) + 1; return { ok: true, text: note(h, st.day, `ราษฎรลุกฮือทั่วกรุง ${name}ถอนตัวออกไป กรุงศรีอยุธยาเป็นไทอีกครั้ง (${apply(h, { fame: FREE.fame })})`) };
+}
+
+// ---------- สภาครอบครัวประจำปี ----------
+// ต้นปี (หลัง kin) ถ้ามีครอบครัว จะมีเรื่องหนึ่งเรื่องให้ตัดสิน (EVENTS home_<id>) ทุกทางเลือกต้องเสียบางอย่าง และบ้านจำไว้:
+// ความกลมเกลียว h.warm (−100..100) · ลูกที่ส่งเรียน (k.school: รับช่วงแล้วชื่อเสียงเหลือมากขึ้น) · ลูกที่ช่วยงาน (k.work) และญาติที่รับไว้ (h.hands) หาเงินให้บ้านปีละ HOME.help ต่อคน
+// พินัยกรรม h.will ('heir' ยกให้ทายาทคนเดียว · 'split' แบ่งเท่ากัน) และความกลมเกลียวกำหนดว่ามรดกถึงมือทายาทเท่าไร (estate) · ลูกที่รู้ความลับ (k.told) ทำให้ความรู้อนาคตไม่จางในรุ่นถัดไป
+// ponytail: เรื่องเลือกจากเงื่อนไขแล้วสุ่ม ไม่ใช่ AI แต่ง · ลูกยังไม่มีนิสัยรายคน · ญาติที่รับไว้เป็นแค่จำนวน
+export const HOME = { help: 12, workAge: 12, school: .2, schoolCost: 20, guest: 15, alms: 8, wed: 40, wedAge: 16, rite: 30, riteSmall: 8, will: .1, split: -.2, warm: 500, rumor: .2 };
+export const estate = h => clamp(KIN.money + (h.will === 'heir' ? HOME.will : h.will === 'split' ? HOME.split : 0) + (h.warm || 0) / HOME.warm, .3, 1);
+const young = (h, day) => (h.kids || []).find(k => !k.school && !k.work && !k.wed && ageOf(h, day, k) >= 10), grown = (h, day) => (h.kids || []).find(k => !k.wed && k !== heirOf(h) && ageOf(h, day, k) >= HOME.wedAge);
+const HOUSE = {
+  path: { when: young, title: 'สภาครอบครัว: อนาคตของลูก', text: (h, day) => `${young(h, day).name}โตพอจะเริ่มเรียนรู้งานแล้ว แม่อยากให้อยู่ช่วยบ้าน ส่วนพระอาจารย์พรหมรับเด็กเรียนหนังสือที่วัด`,
+    choices: [{ label: `ส่งไปเรียนที่วัด (${HOME.schoolCost} บาท)`, need: h => h.money < HOME.schoolCost && 'เงินไม่พอ', e: (st, geo, h) => { const k = young(h, h.now); k.school = true; return [`${k.name}ไปอยู่วัด เรียนหนังสือและเลข วันหน้าจะสืบชื่อเสียงของตระกูลได้ดีขึ้น`, { money: -HOME.schoolCost, rel: { monk: 3 } }]; } },
+      { label: `ให้ช่วยงานที่บ้าน (ได้ปีละ ${HOME.help} บาท)`, e: (st, geo, h) => { const k = young(h, h.now); k.work = true; return [`${k.name}เริ่มช่วยงานเต็มตัว บ้านมีรายได้เพิ่ม แต่ไม่ได้เรียนหนังสือ`, { warm: -2 }]; } },
+      { label: 'ยังเด็กอยู่ รออีกปี', e: ['เด็กได้วิ่งเล่นอีกปี คนในบ้านยิ้มได้', { warm: 3 }] }] },
+  guest: { title: 'สภาครอบครัว: ญาติตกยาก', text: 'ลูกพี่ลูกน้องจากหัวเมืองหอบลูกมาขออาศัย นาล่มสองปีติด ไม่มีที่ไปแล้ว',
+    choices: [{ label: `รับไว้ในบ้าน (${HOME.guest} บาท)`, need: h => h.money < HOME.guest && 'เงินไม่พอ', e: (st, geo, h) => { h.hands = (h.hands || 0) + 1; return ['บ้านแน่นขึ้น แต่มีมือช่วยงานเพิ่มอีกคน', { money: -HOME.guest, warm: 5, fame: 2 }]; } },
+      { label: `ให้เงินติดตัวแล้วส่งกลับ (${HOME.alms} บาท)`, need: h => h.money < HOME.alms && 'เงินไม่พอ', e: ['เขาไหว้ลาทั้งน้ำตา', { money: -HOME.alms }] },
+      { label: 'ปฏิเสธ บ้านเราก็ลำบาก', e: ['ข่าวว่าคุณไล่ญาติไปถึงหูคนทั้งย่าน', { warm: -6, fame: -2 }] }] },
+  wed: { when: grown, title: 'สภาครอบครัว: ลูกถึงวัยออกเรือน', text: (h, day) => `มีพ่อค้าที่ท่าเรือมาทาบทาม${grown(h, day).name}ไปเป็นเขยสะใภ้ สินสอดและงานแต่งต้องสมฐานะ`,
+    choices: [{ label: `จัดงานแต่ง ผูกดองกับตระกูลพ่อค้า (${HOME.wed} บาท)`, need: h => h.money < HOME.wed && 'เงินไม่พอ', e: (st, geo, h) => { const k = grown(h, h.now); k.wed = true; delete k.work; return [`${k.name}ออกเรือนไป ตระกูลได้ญาติเป็นพ่อค้า`, { money: -HOME.wed, fame: 5, warm: 3, rel: { chan: 8, voc: 4 } }]; } },
+      { label: 'ยังไม่ให้ไป บ้านยังต้องใช้คน', e: (st, geo, h) => { grown(h, h.now).work = true; return ['ลูกอยู่ช่วยงานต่อ แต่หน้าบึ้งไปหลายเดือน', { warm: -5 }]; } }] },
+  will: { when: h => (h.kids || []).length >= 2, title: 'สภาครอบครัว: เรื่องมรดก', text: 'ลูก ๆ เริ่มถามกันเองว่าวันหน้าเรือนและเงินจะเป็นของใคร เสียงเถียงดังถึงหน้าบ้าน',
+    choices: [{ label: 'ประกาศยกทุกอย่างให้ทายาทคนเดียว', e: (st, geo, h) => { h.will = 'heir'; return ['ตระกูลจะไม่แตกเป็นเสี่ยง แต่ลูกคนอื่นน้อยใจ', { warm: -6 }]; } },
+      { label: 'แบ่งเท่ากันทุกคน', e: (st, geo, h) => { h.will = 'split'; return ['ทุกคนพอใจ แต่ทายาทจะได้รับมรดกน้อยลง', { warm: 8 }]; } },
+      { label: 'ยังไม่ถึงเวลาพูดเรื่องนี้', e: ['เรื่องเงียบไปชั่วคราว แต่ไม่มีใครลืม', { warm: -3 }] }] },
+  rite: { title: 'สภาครอบครัว: ทำบุญบ้านประจำปี', text: 'ถึงเดือนทำบุญเรือน ผู้ใหญ่ในบ้านอยากนิมนต์พระเก้ารูปและเลี้ยงคนทั้งซอย',
+    choices: [{ label: `จัดใหญ่ เลี้ยงทั้งย่าน (${HOME.rite} บาท)`, need: h => h.money < HOME.rite && 'เงินไม่พอ', e: ['คนทั้งย่านมากินข้าวที่บ้านคุณ', { money: -HOME.rite, fame: 4, warm: 6, merit: 5, rel: { monk: 3 } }] },
+      { label: `จัดเล็ก ๆ ในบ้าน (${HOME.riteSmall} บาท)`, need: h => h.money < HOME.riteSmall && 'เงินไม่พอ', e: ['ใส่บาตรและกรวดน้ำกันในครอบครัว', { money: -HOME.riteSmall, warm: 2, merit: 1 }] },
+      { label: 'ปีนี้ข้ามไปก่อน', e: ['ผู้ใหญ่ในบ้านบ่นว่าผิดธรรมเนียม', { warm: -4 }] }] },
+  secret: { when: (h, day) => (h.kids || []).some(k => !k.told && ageOf(h, day, k) >= 12) && sureness(h) > 0 && !h.kept, title: 'สภาครอบครัว: ความลับของตระกูล', text: 'ลูกโตพอจะสังเกตว่าคุณรู้เรื่องที่ยังไม่เกิด คืนหนึ่งเขาถามตรง ๆ ว่ารู้ได้อย่างไร',
+    choices: [{ label: 'เล่าความจริงและสอนสิ่งที่จะเกิดขึ้น', e: (st, geo, h) => { for (const k of h.kids) if (ageOf(h, h.now, k) >= 12) k.told = true; return rnd(h) < HOME.rumor ? ['ลูกรับปากจะเก็บเป็นความลับ แต่มีคนแอบได้ยิน ข่าวลือเรื่องหมอดูแม่นเริ่มแพร่', { warm: 4, fame: -5 }] : ['ลูกนั่งฟังทั้งคืน ความรู้จะไม่ตายไปกับคุณ', { warm: 4 }]; } },
+      { label: 'บอกว่าเป็นแค่ลางสังหรณ์', e: (st, geo, h) => { h.kept = true; return ['ลูกพยักหน้าแต่ไม่เชื่อ ความรู้นี้จะจางไปเมื่อสิ้นคุณ', {}]; } }] },
+};
+for (const [id, T] of Object.entries(HOUSE)) EVENTS['home_' + id] = { auto: true, title: T.title, text: T.text, choices: T.choices };
+const hands = (h, day) => (h.kids || []).filter(k => k.work && !k.wed && ageOf(h, day, k) >= HOME.workAge).length + (h.hands || 0);
+// ต้นปี: รายได้จากคนในบ้าน แล้วตั้งเรื่องเข้าสภาครอบครัว (ไม่ซ้ำกับปีก่อน)
+function homeYear(h, day) {
+  h.now = day; if (h.dead || !(h.wife || h.kids?.length)) return;
+  const n = hands(h, day); if (n) note(h, day, `คนในบ้านช่วยกันหาเงินได้ทั้งปี (${apply(h, { money: n * HOME.help })})`);
+  if (h.event) return; const ids = Object.keys(HOUSE).filter(id => id !== h.lastHome && (!HOUSE[id].when || HOUSE[id].when(h, day))); if (ids.length) h.event = 'home_' + (h.lastHome = ids[int(h, 0, ids.length - 1)]);
 }
