@@ -1042,11 +1042,13 @@ function drawCity(s, a, alpha) {
     if (i % 3 === 0) al *= 1 - ruinK;
     if (al <= 0) continue;
     const x = x0 + h.dx * sc, y = y0 - h.dy * sc, w = hs * h.sz * (k < 1 ? ease(k) * 1.15 : 1);
+    const afloat = !landAt(lon + h.dx, lat + h.dy);
     let roof = s.kind === 'ruin' && i % 2 ? '#6d6a66' : h.sh < .5 ? '#b2442f' : '#c2553a';
     const bd = burning ? now - a.burnT0 - Math.hypot(h.dx - ig.dx, h.dy - ig.dy) / cityR(a.n) * 3000 : -1;
     if (bd > 0) { roof = (now / 90 + i) % 2 < 1 || RM.matches ? '#e8742a' : '#ffb347'; if (Math.random() < .02) emit(lon + h.dx, lat + h.dy, Math.random() < .4 ? 'ember' : 'black'); }
     if (ruinK > 0) { const from = a.fromBurn ? [232, 116, 42] : rgb(roof), t = ruinK; roof = `rgb(${lerp(from[0], 109, t)},${lerp(from[1], 106, t)},${lerp(from[2], 102, t)})`; }
     ctx.globalAlpha = alpha * al;
+    if (afloat) { ctx.fillStyle = '#6b4a2b'; ctx.fillRect(x - w * .8, y + w * .2, w * 1.6, w * .35); } // a house over water stands on a raft
     ctx.fillStyle = '#e9dcc0'; ctx.fillRect(x - w / 2, y - w * .3, w, w * .6);
     ctx.fillStyle = roof; ctx.fillRect(x - w * .6, y - w * .65, w * 1.2, w * .4);
     ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(x - w / 2, y + w * .3, w, Math.max(1, w * .1));
@@ -1445,6 +1447,8 @@ function frame(t) {
   ctx.fillStyle = '#1d2a33'; ctx.fillRect(0, 0, W, H);
   const s = cam.s, farA = 1 - sstep(18, 45, s), nearA = sstep(700, 1300, s), cloudA = .5 * (1 - sstep(14, 32, s));
   drawRaster(WR, WR.canvas, 1); drawRaster(IR, IR.canvas, 1);
+  // near zoom: the same rasters once more, bilinear, so land and rivers read as soft shapes instead of big squares
+  const softA = sstep(250, 600, s); if (softA > .01) { drawRaster(WR, WR.canvas, softA, true); drawRaster(IR, IR.canvas, softA, true); }
   drawRaster(WR, pol, farA * .8);
   const tA = sstep(900, 1400, s); drawTrees(IR, tA); drawTrees(WR, tA);
   drawWaves(sstep(500, 900, s)); drawRoads(sstep(45, 90, s)); drawSeaLabels();
