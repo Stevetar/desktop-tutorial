@@ -322,3 +322,10 @@ import { HOME, estate } from './hero.js';
   for (let d = 0; d <= 360; d++) step(st, geo); Object.assign(RULES, R);
   const w = st.wars.find(w => w.includes('ayutthaya') && w.some(x => FOREIGN.includes(x))); assert(w, 'ตะวันตกประกาศสงคราม'); const x = w.find(k => k !== 'ayutthaya');
   assert(st.armies.some(a => a.owner === x && armyMen(a) >= RULES.colonyMin * .3), 'มีทัพขึ้นบกในเขต'); console.log(`colonial ok: ${st.countries[x].name} ยกทัพมาขึ้นบก`); }
+
+// งานเมืองชุดสอง: คลอง กรมการ ส่วยแทนแรง
+{ const [st, g, h] = found('free', 99.6, 17.6), co = st.countries[TOWN.id]; h.money = 5000;
+  assert(rule(st, g, h, 'canal').ok && h.town.canal === 1 && !rule(st, g, h, 'canal').ok, 'คลองปีละสาย'); assert(rule(st, g, h, 'office').ok && h.town.office === 1);
+  h.town.rice = 1; co.treasury = 500; townMonth(st, g, h); assert(h.town.rice > 1 && co.treasury < 500, 'กรมการซื้อข้าวเอง');
+  assert(rule(st, g, h, 'suai').ok && h.town.suai); const t0 = co.treasury, m0 = co.manpower; townMonth(st, g, h); assert(co.manpower < m0 || co.treasury > t0, 'ส่วยแทนแรง');
+  console.log('town2 ok: คลอง กรมการ ส่วยแทนแรง'); }
