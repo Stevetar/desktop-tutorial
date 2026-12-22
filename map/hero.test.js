@@ -318,8 +318,8 @@ import { HOME, estate } from './hero.js';
 }
 
 // ยุคอาณานิคม: ตะวันตกที่เทคนำกรุงศรี 2 ขั้นและมีท่าในเขต ยกทัพมาขึ้นบกแล้วประกาศสงคราม (sim.js colonial)
-{ const st = mk(); chronicle(st, geo); const R = { ...RULES }; Object.assign(RULES, { colonyYear: 1657, colonyChance: 1 }); for (const x of FOREIGN) if (st.countries[x]) st.countries[x].tech.land = 6;
-  for (let d = 0; d <= 360; d++) step(st, geo); Object.assign(RULES, R);
+{ const st = mk(); chronicle(st, geo); const R = { ...RULES }; Object.assign(RULES, { colonyYear: 1657, colonyChance: 1, westTech: [[1657, 6]] }); for (const [k, c] of Object.entries(st.countries)) if (k !== 'ayutthaya') c.tech.land = 6;
+  for (let d = 0; d <= 360 && !st.wars.some(w => w.includes('ayutthaya') && w.some(x => FOREIGN.includes(x))); d++) { st.countries.ayutthaya.tech.land = 2; step(st, geo); } Object.assign(RULES, R);
   const w = st.wars.find(w => w.includes('ayutthaya') && w.some(x => FOREIGN.includes(x))); assert(w, 'ตะวันตกประกาศสงคราม'); const x = w.find(k => k !== 'ayutthaya');
   assert(st.armies.some(a => a.owner === x && armyMen(a) >= RULES.colonyMin * .3), 'มีทัพขึ้นบกในเขต'); console.log(`colonial ok: ${st.countries[x].name} ยกทัพมาขึ้นบก`); }
 
@@ -328,4 +328,7 @@ import { HOME, estate } from './hero.js';
   assert(rule(st, g, h, 'canal').ok && h.town.canal === 1 && !rule(st, g, h, 'canal').ok, 'คลองปีละสาย'); assert(rule(st, g, h, 'office').ok && h.town.office === 1);
   h.town.rice = 1; co.treasury = 500; townMonth(st, g, h); assert(h.town.rice > 1 && co.treasury < 500, 'กรมการซื้อข้าวเอง');
   assert(rule(st, g, h, 'suai').ok && h.town.suai); const t0 = co.treasury, m0 = co.manpower; townMonth(st, g, h); assert(co.manpower < m0 || co.treasury > t0, 'ส่วยแทนแรง');
-  console.log('town2 ok: คลอง กรมการ ส่วยแทนแรง'); }
+  // ก่อนมีเมือง แท็บเล็ตเลี้ยงตัวได้ · รุ่นแรกไม่มีทายาทเฉียดตายก่อน ไม่จบเกมทันที
+{ const h = gearUp(newHero('ก', 1, 3)), m = h.money; assert(act(h, 'future', null, 30, { countries: {} }).ok && h.money >= m + KIT.sell[0] && h.charge === 100 - KIT.use);
+  const s = KIN.sick; KIN.sick = 1; h.event = null; monthEnd(h, 360); assert(!h.dead && h.log.some(l => /เกือบไม่รอด/.test(l.text))); h.event = null; h.hp = 40; h.kit = []; monthEnd(h, 720); KIN.sick = s; assert(h.dead); }
+console.log('town2 ok: คลอง กรมการ ส่วยแทนแรง'); }

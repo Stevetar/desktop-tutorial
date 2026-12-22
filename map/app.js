@@ -176,11 +176,11 @@ const EURO = new Set(['dutch', 'britain', 'france', 'spain', 'portugal', 'denmar
 function simFleets() {
   const out = [];
   for (const [id, c] of Object.entries(sim.countries)) {
-    if (c.ships < 10) continue; const cap = geo.seats[c.capital], port = cap?.coast ? c.capital : sim.provinces.map((p, i) => i).filter(i => sim.provinces[i].owner === id && geo.seats[i].coast).sort((i, j) => Math.hypot(geo.seats[i].lon - cap.lon, geo.seats[i].lat - cap.lat) - Math.hypot(geo.seats[j].lon - cap.lon, geo.seats[j].lat - cap.lat))[0]; if (port == null) continue;
+    const home = c.ships - (c.squads || []).reduce((n, q) => n + q.n, 0); if (home < 10) continue; const cap = geo.seats[c.capital], port = cap?.coast ? c.capital : sim.provinces.map((p, i) => i).filter(i => sim.provinces[i].owner === id && geo.seats[i].coast).sort((i, j) => Math.hypot(geo.seats[i].lon - cap.lon, geo.seats[i].lat - cap.lat) - Math.hypot(geo.seats[j].lon - cap.lon, geo.seats[j].lat - cap.lat))[0]; if (port == null) continue;
     const s = geo.seats[port], loop = seaLoop[s.lon + "," + s.lat] ??= [.3, .5, .7].flatMap(r => [...Array(12)].map((_, k) => [s.lon + r * Math.cos(k * Math.PI / 6), s.lat + r * Math.sin(k * Math.PI / 6)])).filter(([lo, la]) => geo.provAt(lo, la) < 0).slice(0, 3); // ponytail: first sea points around the port
     if (loop.length < 2) continue;
-    out.push({ id: `nav-${id}-${port}`, owner: id, kind: EURO.has(id) ? 'dutch' : 'warfleet', count: c.ships, mode: c.blockade > sim.day ? 'idle' : 'patrol', path: loop,
-      note: `กองเรือ${c.name.replace(/\s*\(.*\)/, '')}`, desc: `เรือ ${c.ships.toLocaleString('en-US')} ลำ · ประจำ${s.name}${c.blockade > sim.day ? ' · ⚓ ถูกปิดอ่าว' : ''}` });
+    out.push({ id: `nav-${id}-${port}`, owner: id, kind: EURO.has(id) ? 'dutch' : 'warfleet', count: home, mode: c.blockade > sim.day ? 'idle' : 'patrol', path: loop,
+      note: `กองเรือ${c.name.replace(/\s*\(.*\)/, '')}`, desc: `เรือ ${home.toLocaleString('en-US')} ลำ · ประจำ${s.name}${c.blockade > sim.day ? ' · ⚓ ถูกปิดอ่าว' : ''}` });
   }
   // trade routes: merchant ships sail there and back along the sea lanes
   for (const [id, c] of Object.entries(sim.countries)) for (const r of c.routes || []) if (!r.land) out.push({ id: `trade-${id}-${r.from}-${r.to}`, owner: id, kind: EURO.has(id) ? 'eastindiaman' : 'junk', count: r.n, mode: 'transit', path: r.way,
@@ -408,7 +408,7 @@ function renderHero() {
   const row = (...kids) => { const r = el('div', null, 'row wrap'); r.append(...kids.filter(Boolean)); return r; };
   const doAct = (id, arg) => () => heroSay(heroAct(h, id, arg, sim.day, sim), id);
   const next = btn('⏭ จบเดือน', e => { e.stopPropagation(); heroSkip(); }, 'gold');
-  const stats = el('div', null, 'row'); stats.append(el('b', `💰 ${h.money}`), el('b', `⭐ ${h.fame}`), el('b', `👪 ${h.folk || 0}`), el('b', `🌾 ${h.rice || 0}`), el('b', `❤ ${h.hp ?? 100}`), el('b', `🔋 ${h.charge ?? 100}%`), el('small', `${heroMin ? '▸' : '▾'} ทำได้อีก ${h.acts}/${ACTS}`), el('span', null, 'sp'), next);
+  const stats = el('div', null, 'row wrap'); stats.append(el('b', `💰 ${h.money}`), el('b', `⭐ ${h.fame}`), el('b', `👪 ${h.folk || 0}`), el('b', `🌾 ${h.rice || 0}`), el('b', `❤ ${h.hp ?? 100}`), el('b', `🔋 ${h.charge ?? 100}%`), el('small', `${heroMin ? '▸' : '▾'} ทำได้อีก ${h.acts}/${ACTS}`), el('span', null, 'sp'), next);
   stats.title = `เงิน (บาท) · ชื่อเสียง · ครัวเรือนที่พร้อมตามไป · ข้าว (เดือน) · ค่ากินอยู่เดือนละ ${LIVING}`; stats.onclick = () => { heroMin = !heroMin; renderHero(); };
   const SVC = ['patron', 'promote', 'duty', 'muster', 'post', 'tend'], RES = ['aid', 'cell', 'arms', 'raid', 'rival'], acts = row(...Object.entries(ACTIONS).filter(([id]) => id !== 'befriend' && id !== 'envoy' && id !== 'marry' && id !== 'pupil' && !SVC.includes(id) && !RES.includes(id)).map(([id, a]) => { const b = btn(a.name, doAct(id), null, h.acts < 1 ? 'เดือนนี้ทำครบแล้ว' : a.can?.(h, null, sim) || ''); b.title ||= a.hint; return b; }));
   gearUp(h); const gear = row(el('small', `🎒 ${h.kit.map(k => KIT.items[k]).join(' · ') || 'ของจากอนาคตพังหมดแล้ว'} · 🤖 ${h.ai.name} ไว้ใจ ${h.ai.trust}${h.ai.trust < KIT.refuse ? ' (ไม่ยอมช่วย)' : ''}`));
@@ -435,7 +435,8 @@ function renderHero() {
     res.append(el('small', `🔥 ฝ่ายกู้เอกราช · ผู้ยึดครอง: ${cname(F.by).replace(/\s*\(.*\)/, '')} · แรงสนับสนุน ${F.support}/${N.support} · อาวุธ ${fmt(F.arms)}/${fmt(N.arms)} · เครือข่าย ${F.cells}/${FREE.cellMax} · ความสงสัย ${F.heat}${N.busy ? ' · ผู้ยึดครองติดศึกที่อื่น เกณฑ์ลดลง' : ''}`),
       row(...RES.map(id => { const b = btn(ACTIONS[id].name, doAct(id), h.acts < 1 || ACTIONS[id].can?.(h, null, sim) ? 'far' : null); b.title = ACTIONS[id].hint; return b; }),
         btn('🚩 ลุกฮือกู้กรุง', () => { const r = uprise(sim, geo, h); if (r.ok) { polSig = ''; toast(['🎉 ' + r.text]); } heroSay(r); }, ok ? 'gold' : 'far'))); }
-  if (!T?.live && !h.free) { const R = RANKS[h.rank || 0], soft = (id, arg, label) => btn(label || ACTIONS[id].name, doAct(id, arg), h.acts < 1 || ACTIONS[id].can?.(h, arg, sim) ? 'far' : null);
+  if (h.throne) svc = el('small', `👑 ท่านครอง${cname(h.throne).replace(/\s*\(.*\)/, '')} · แตะเมืองหรือทัพบนแผนที่เพื่อสั่งการทั้งอาณาจักร`);
+  else if (!T?.live && !h.free) { const R = RANKS[h.rank || 0], soft = (id, arg, label) => btn(label || ACTIONS[id].name, doAct(id, arg), h.acts < 1 || ACTIONS[id].can?.(h, arg, sim) ? 'far' : null);
     const arm = (label, fn) => btn(heroArm ? 'แตะอีกครั้งเพื่อยืนยัน' : label, () => { if (!heroArm) { heroArm = setTimeout(() => { heroArm = 0; renderHero(); }, 3000); return renderHero(); } clearTimeout(heroArm); heroArm = 0; fn(); });
     svc = el('details'); svc.open = !heroMin && (heroSvc ?? (!!h.rank || !!h.patron)); svc.ontoggle = () => { if (!heroMin) heroSvc = svc.open; };
     svc.append(el('summary', `🎖 ราชการ · ยศ${R.name} (ศักดินา ${fmt(R.sakdina)}) · ไพร่ ${fmt(h.men || 0)}/${fmt(R.men)}${h.patron ? ` · มูลนาย ${PEOPLE[h.patron].name}` : ''}${h.post ? ` · เจ้าเมือง${h.post.name} (ภักดี ${h.post.loyal})` : ''}${h.camp ? ' · ⚔ ออกศึกอยู่' : ''}`),
@@ -445,6 +446,7 @@ function renderHero() {
   }
   let town;
   if (heroPick) town = row(el('small', 'แตะแผนที่เพื่อดูภูมิประเทศตรงนั้น แล้วแตะซ้ำเพื่อตั้งเมือง (ต้องพ้นหมอก)'), btn('ยกเลิก', () => { heroPick = null; renderHero(); }));
+  else if (h.throne) town = '';
   else if (!T || T.lost) town = row(T?.lost && el('small', `🏚 เสีย${T.name}ไปแล้ว`), btn(T?.lost ? '🏘 ตั้งเมืองใหม่' : '🏘 ตั้งเมืองของตัวเอง', () => { heroAsk = true; renderHero(); }), el('small', `ต้องมี 💰 ${TOWN.money} · 👪 ${TOWN.folk} · 🌾 ${TOWN.rice}`));
   else if (T.due) town = row(el('small', `🏗 กำลังตั้ง${T.name} เสร็จ ${dTH(T.due)}`));
   else if (co) { // the ruler's layer: tax, corvée, levy, fort, treasury, recognition

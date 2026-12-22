@@ -4,7 +4,7 @@
 // ตัวละครแตะโลกทางเดียว: ตั้งเมืองของตัวเอง (ครึ่งล่างของไฟล์) ซึ่งทำให้เกิดฝ่ายใหม่ id 'hero' ที่ใช้ระบบรบ ล้อมเมือง และคำสั่งเดิมทั้งหมด
 import { migrate, removeRealm, addRealm, command, route, edge, like, opinion, atWar, armyMen, allies, RULES, landOf, monsoon } from './sim.js';
 
-export const MONTH = 30, ACTS = 2, LIVING = 4, TRADE_CAP = 300, RICE = 40;
+export const MONTH = 30, ACTS = 2, LIVING = 4, TRADE_CAP = 500, RICE = 40;
 // need = ชื่อเสียงขั้นต่ำที่จะเข้าหาได้
 export const PEOPLE = {
   chan: { name: 'ยายจัน', role: 'แม่ค้าตลาดน้ำ', need: 0 },
@@ -45,7 +45,7 @@ const note = (h, day, text) => { h.log.push({ day, text }); if (h.log.length > 4
 // ตัวละครพกของมาสี่ชิ้น ใช้แบตชิ้นละ KIT.use ต่อครั้ง แผงโซลาร์ชาร์จเดือนละ KIT.solar ใช้แล้วมีโอกาสพังถาวร KIT.wear
 // สหาย AI (h.ai) อยู่ในแท็บเล็ต: บอกโอกาสสำเร็จของทางเลือกเมื่อไว้ใจถึง KIT.advise ไม่ยอมคุมโดรนหรือเปิดคลังความรู้เมื่อไว้ใจต่ำกว่า KIT.refuse
 // ความไว้ใจลดเมื่อเราเลือกทางโหดร้าย (choice.harsh หรือการกระทำ HARSH) เพิ่มทีละน้อยเมื่อใช้ของช่วยคน
-export const KIT = { use: 20, solar: 8, wear: .04, trust0: 60, refuse: 30, advise: 50, harsh: -10, kind: 2, techCap: 7, techWarp: 5,
+export const KIT = { sell: [18, 32], use: 20, solar: 8, wear: .04, trust0: 60, refuse: 30, advise: 50, harsh: -10, kind: 2, techCap: 7, techWarp: 5,
   items: { med: 'ชุดแพทย์สนาม', drone: 'โดรนสอดแนม', tablet: 'แท็บเล็ตคลังความรู้', solar: 'แผงโซลาร์พับได้' } };
 const HARSH = ['raid', 'rival'];
 export const gearUp = h => { h.kit ??= Object.keys(KIT.items); h.charge ??= 100; h.ai ??= { name: 'ไอริส', trust: KIT.trust0 }; return h; };
@@ -76,9 +76,9 @@ export const ACTIONS = {
 };
 Object.assign(ACTIONS, {
   // ความรู้จากอนาคตเป็นทรัพยากร: เปิดคลังในแท็บเล็ตสอนช่างของอาณาจักรเรา เทคทัพบก +1 ปีละครั้ง ไม่เกิน KIT.techCap โลกเบี้ยวจากที่เรารู้ทีละ KIT.techWarp
-  future: { name: '🔋 เปิดคลังความรู้อนาคต', hint: `ใช้แบต ${KIT.use}% สอนช่างของอาณาจักรเรา เทค +1 ปีละครั้ง (ถึง ${KIT.techCap})`,
-    can: (h, arg, st) => { const co = st?.countries[h.throne || (h.town?.live && TOWN.id)]; return kitNeed(gearUp(h), 'tablet') || (!co ? 'ต้องมีเมืองหรืออาณาจักรของตัวเองก่อน' : co.tech.land >= KIT.techCap ? `เทคถึง ${KIT.techCap} แล้ว ที่เหลือยุคนี้ทำไม่ได้` : st.day - (h.taught ?? -1e9) < 360 && 'ช่างยังเรียนของเมื่อปีก่อนไม่จบ (ปีละครั้ง)'); },
-    run: (h, arg, st, day) => { const co = st.countries[h.throne || TOWN.id]; co.tech.land++; h.taught = st.day; useKit(h, 'tablet', day); h.warp = Math.min(100, (h.warp || 0) + KIT.techWarp); return [`${h.ai?.name || 'แท็บเล็ต'}ฉายแบบเขียนให้ช่างหลวงลอกตาม ${co.name}ขึ้นเป็นเทค ${co.tech.land}`, { fame: 10 }]; } },
+  future: { name: '🔋 เปิดคลังความรู้อนาคต', hint: `ใช้แบต ${KIT.use}% · ยังไม่มีเมือง: ขายความรู้เลี้ยงตัว ${KIT.sell.join('-')} บาท · มีเมืองแล้ว: สอนช่าง เทค +1 ปีละครั้ง (ถึง ${KIT.techCap})`,
+    can: (h, arg, st) => { const co = st?.countries[h.throne || (h.town?.live && TOWN.id)]; return kitNeed(gearUp(h), 'tablet') || (!co ? '' : co.tech.land >= KIT.techCap ? `เทคถึง ${KIT.techCap} แล้ว ที่เหลือยุคนี้ทำไม่ได้` : st.day - (h.taught ?? -1e9) < 360 && 'ช่างยังเรียนของเมื่อปีก่อนไม่จบ (ปีละครั้ง)'); },
+    run: (h, arg, st, day) => { const co = st?.countries[h.throne || (h.town?.live && TOWN.id)]; if (!co) { useKit(h, 'tablet', day); return ['เปิดแท็บเล็ตหาสูตรสบู่ ปูนตำรา และวิธีซ่อมหางเสือ แล้วขายวิธีทำให้พ่อค้าในตลาด', { money: int(h, ...KIT.sell), fame: 1 }]; } co.tech.land++; h.taught = st.day; useKit(h, 'tablet', day); h.warp = Math.min(100, (h.warp || 0) + KIT.techWarp); return [`${h.ai?.name || 'แท็บเล็ต'}ฉายแบบเขียนให้ช่างหลวงลอกตาม ${co.name}ขึ้นเป็นเทค ${co.tech.land}`, { fame: 10 }]; } },
   // อะไหล่: ของที่พังซ่อมได้เมื่ออาณาจักรของเรามีเหล็กและเทคถึง 5 (ช่างทำชิ้นส่วนแทนได้)
   fix: { name: '🔧 ซ่อมอุปกรณ์', hint: 'ต้องมีอาณาจักรที่มีเหล็กและเทค 5 ขึ้นไป ค่าช่าง 100', can: (h, arg, st) => { const co = st?.countries[h.throne || (h.town?.live && TOWN.id)], lost = Object.keys(KIT.items).filter(k => !gearUp(h).kit.includes(k));
       return !lost.length ? 'ของยังครบ' : !co ? 'ต้องมีเมืองหรืออาณาจักรของตัวเองก่อน' : !co.goods?.includes('iron') ? 'ต้องมีเหล็ก (คุมแหล่ง สำรวจ หรือค้า)' : co.tech.land < 5 ? 'ช่างต้องมีเทค 5' : h.money < 100 && 'ต้องมีเงิน 100'; },
@@ -276,7 +276,7 @@ export const RANKS = [['ไพร่', 20, 0, 0], ['พัน', 100, 50, 50], ['
   .map(([name, sakdina, men, fame]) => ({ name, sakdina, men, fame }));
 export const SERVE = { patron: 30, favor: 20, vacancy: .5, king: 5, govern: 3, loyal: 60, pay: 20, minMen: 50, win: 30, lose: 20 };
 export const PATRONS = ['lek', 'phet'];
-export const title = h => (h.rank ? `${RANKS[h.rank].name} ` : '') + h.name;
+export const title = h => h.throne ? `สมเด็จพระเจ้า${h.name}` : (h.rank ? `${RANKS[h.rank].name} ` : '') + h.name;
 Object.assign(ACTIONS, {
   // มูลนาย-ลูกน้อง: ทางเดียวที่สามัญชนจะได้ยศ
   patron: { name: '🙇 ฝากตัวเป็นลูกน้อง', hint: `ขุนนางที่สนิทถึง ${SERVE.patron} รับเป็นมูลนาย`, can: (h, who) => h.town?.live ? 'เจ้าเมืองอิสระไม่ขึ้นกับมูลนาย' : !PATRONS.includes(who) ? 'คนนี้รับลูกน้องไม่ได้' : h.patron === who ? 'เป็นมูลนายอยู่แล้ว' : h.rel[who] < SERVE.patron && `ต้องสนิทกับ${PEOPLE[who].name}ถึง ${SERVE.patron}`,
@@ -385,6 +385,8 @@ const elder = (h, day, heir) => { (h.tree ??= []).push({ name: h.name, born: h.b
 function kin(h, day, force = false) {
   if (h.wife && rnd(h) < KIN.baby) { if (rnd(h) < KIN.infant) note(h, day, 'ลูกที่เพิ่งเกิดไม่รอดพ้นขวบปีแรก'); else note(h, day, `ได้ลูกคนใหม่ ตั้งชื่อว่า${kid(h, day, h.wife === 'royal' ? { royal: true } : {}).name}`); }
   const age = ageOf(h, day); if (!force && rnd(h) >= KIN.sick + Math.max(0, age - KIN.old) * KIN.oldRate - (h.gen ? 0 : KIN.clean)) return false;
+  // ผู้บุกเบิกรุ่นแรกที่ยังหนุ่มและไม่มีทายาท: ถ้าสุขภาพเกิน 60 ไข้ประจำปีไม่ฆ่า แต่เหลือ 30 (ตายจริงผ่านสุขภาพหมด) เกมจึงไม่จบเพราะทอยเต๋าครั้งเดียว
+  if (!force && !h.gen && age < KIN.old && !h.kids?.length && (h.hp ?? 100) > 60) { h.hp = 30; note(h, day, 'ไข้ป่าเล่นงานหนักจนเกือบไม่รอด ร่างกายทรุดลงมาก พักและกินให้อิ่ม'); return false; }
   const heir = heirOf(h), old = h.name; elder(h, day, heir); if (!heir) { h.dead = true; h.event = null; h.acts = 0; note(h, day, `${old}ล้มป่วยและสิ้นใจเมื่ออายุ ${age} ปี โดยไม่มีทายาท ตระกูลสิ้นสุดลงเพียงเท่านี้`); return true; }
   const noble = (h.rank || 0) >= KIN.noble; for (const k of Object.keys(h.rel)) if (h.rel[k] > 0) h.rel[k] = Math.round(h.rel[k] * KIN.rel); for (const k of Object.keys(h.trust || {})) if (h.trust[k] > 0) h.trust[k] = Math.round(h.trust[k] * KIN.rel);
   Object.assign(h, { name: heir.name, born: Math.min(heir.born, day - KIN.adult * 360), money: Math.round(h.money * estate(h)), fame: Math.round(h.fame * (KIN.fame + (heir.school ? HOME.school : 0))) + (noble ? KIN.nobleFame : 0), hands: 0, will: null, kept: false, told: (h.told || 0) + (heir.told ? 1 : 0), rank: 0, patron: null, men: 0, post: null, wife: false, kids: [], gen: (h.gen || 0) + 1, event: null, acts: ACTS, blood: !!heir.royal, merit: 0 });
