@@ -8,7 +8,7 @@ for (const n of Object.values(REALM)) { assert(SPRITES[n], 'no sprite ' + n); na
 for (const n of landmarks('กรุงศรีอยุธยา')) { assert(SPRITES[n], 'no sprite ' + n); names.add(n); }
 assert.deepEqual([...names].sort(), Object.keys(SPRITES).sort(), 'a sprite nobody uses, or a name nobody drew');
 const draw = () => {}; for (const [n, [w, h, f]] of Object.entries(SPRITES)) { assert(w > 0 && h > 0, n); f({ px: draw, roof: draw, wall: draw, blob: draw }); }
-for (const [lo, la, o, c] of [[100.5, 14.3, 0, 'sea'], [2.3, 48.8, 0, 'west'], [-74, 40.7, 'dutch', 'west'], [-76, 43, 'iroquois', 'america'], [116, 40, 0, 'china'], [139, 35.7, 0, 'china'], [78, 28, 0, 'india'], [51, 32, 0, 'islam'], [29, 41, 0, 'islam'], [5.6, 6.3, 0, 'africa'], [107, 48, 0, 'steppe'], [37.6, 55.7, 0, 'west']])
+for (const [lo, la, o, c] of [[100.5, 14.3, 0, 'sea'], [2.3, 48.8, 0, 'west'], [-74, 40.7, 'dutch', 'west'], [-76, 43, 'iroquois', 'america'], [116, 40, 0, 'china'], [139, 35.7, 0, 'japan'], [129.9, 32.8, 0, 'japan'], [127.7, 26.2, 0, 'japan'], [127, 37.6, 0, 'korea'], [129, 35.1, 0, 'korea'], [121.5, 31.2, 0, 'china'], [78, 28, 0, 'india'], [51, 32, 0, 'islam'], [29, 41, 0, 'islam'], [5.6, 6.3, 0, 'africa'], [107, 48, 0, 'steppe'], [37.6, 55.7, 0, 'west']])
   assert.equal(cultureOf(lo, la, o), c, lo + ',' + la);
 assert.notEqual(kitOf(1657, 100.5, 14.3).house, kitOf(ERA.modern, 100.5, 14.3).house); assert.notEqual(kitOf(ERA.modern, 100.5, 14.3).house, kitOf(ERA.future, 100.5, 14.3).house);
 assert.equal(landmarks('เมืองอื่น').length, 0);
