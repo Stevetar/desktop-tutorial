@@ -41,6 +41,29 @@ export function apply(h, e = {}) {
 const note = (h, day, text) => { h.log.push({ day, text }); if (h.log.length > 40) h.log.shift(); return text; };
 
 // การกระทำรายเดือน: run คืน [ข้อความ, ผล] · can คืนเหตุผลที่ทำไม่ได้ (หรือ undefined)
+// ---------- อุปกรณ์จากอนาคตและสหาย AI (บทนักเดินทางข้ามเวลา) ----------
+// ตัวละครพกของมาสี่ชิ้น ใช้แบตชิ้นละ KIT.use ต่อครั้ง แผงโซลาร์ชาร์จเดือนละ KIT.solar ใช้แล้วมีโอกาสพังถาวร KIT.wear
+// สหาย AI (h.ai) อยู่ในแท็บเล็ต: บอกโอกาสสำเร็จของทางเลือกเมื่อไว้ใจถึง KIT.advise ไม่ยอมคุมโดรนหรือเปิดคลังความรู้เมื่อไว้ใจต่ำกว่า KIT.refuse
+// ความไว้ใจลดเมื่อเราเลือกทางโหดร้าย (choice.harsh หรือการกระทำ HARSH) เพิ่มทีละน้อยเมื่อใช้ของช่วยคน
+export const KIT = { use: 20, solar: 8, wear: .04, trust0: 60, refuse: 30, advise: 50, harsh: -10, kind: 2, techCap: 7, techWarp: 5,
+  items: { med: 'ชุดแพทย์สนาม', drone: 'โดรนสอดแนม', tablet: 'แท็บเล็ตคลังความรู้', solar: 'แผงโซลาร์พับได้' } };
+const HARSH = ['raid', 'rival'];
+export const gearUp = h => { h.kit ??= Object.keys(KIT.items); h.charge ??= 100; h.ai ??= { name: 'ไอริส', trust: KIT.trust0 }; return h; };
+export const kitNeed = (h, item) => !h.kit?.includes(item) ? `${KIT.items[item]}พังไปแล้ว` : h.charge < KIT.use ? `แบตไม่พอ (${h.charge}%)` : ['drone', 'tablet'].includes(item) && h.ai && h.ai.trust < KIT.refuse ? `${h.ai.name}ไม่ยอมช่วย (ไว้ใจ ${h.ai.trust})` : null;
+const useKit = (h, item, day) => { h.charge -= KIT.use; if (h.ai) h.ai.trust = Math.min(100, h.ai.trust + KIT.kind); if (rnd(h) < KIT.wear) { h.kit = h.kit.filter(x => x !== item); note(h, day, `${KIT.items[item]}พังถาวร ไม่มีอะไหล่ในยุคนี้`); } };
+export const kitChoice = (item, label, odds, win, lose) => ({ label: `🔋 ${label}`, kit: item, need: h => kitNeed(h, item), odds: [odds, win, lose], run: (st, geo, h) => useKit(h, item, st?.day || 0) });
+// เอาตัวรอด: สุขภาพ h.hp 0-100 · อดอยาก (เงินไม่พอกิน) −15 ต่อเดือน · ป่วย SURV.sick (คนจากอนาคตไม่มีภูมิ: รุ่นแรก SURV.sick0) −25 · กินอิ่ม +5
+// ต่ำกว่า SURV.patch และมีชุดแพทย์กับแบต: สหาย AI ปฐมพยาบาลให้ +40 · ถึง 0 ตาย (ทายาทรับช่วง)
+// สเกล: มีเมืองของตัวเองหรือครองราชย์แล้ว คนในเรือนดูแลเรื่องกินอยู่ ไม่อดอีก และมีหมอหลวง ป่วยน้อยลงครึ่งหนึ่ง เรื่องระดับตัวคนจางไป เหลือเรื่องเมืองและอาณาจักร
+export const SURV = { hunger: -15, sick: .03, sick0: .08, ill: -25, fed: 5, patch: 50, heal: 40 };
+function survive(h, day, hungry) {
+  const big = !!(h.town?.live || h.throne), was = h.hp ?? 100; let hp = was;
+  if (hungry && !big) hp += SURV.hunger; else hp += SURV.fed;
+  if (rnd(h) < (h.gen ? SURV.sick : SURV.sick0) * (big ? .5 : 1)) { hp += SURV.ill; note(h, day, 'ล้มป่วยด้วยไข้ของยุคนี้ที่ร่างกายไม่เคยเจอ'); }
+  if (hp < SURV.patch && !kitNeed(gearUp(h), 'med')) { useKit(h, 'med', day); hp += SURV.heal; note(h, day, `${h.ai?.name || 'ชุดแพทย์'}ปฐมพยาบาลด้วยชุดแพทย์สนาม (สุขภาพ +${SURV.heal})`); }
+  h.hp = Math.max(0, Math.min(100, hp)); return h.hp <= 0;
+}
+const trust = (h, d) => { if (h.ai) h.ai.trust = Math.max(0, Math.min(100, h.ai.trust + d)); };
 export const ACTIONS = {
   work: { name: '💪 รับจ้างที่ท่าเรือ', hint: 'ได้เงินแน่นอน 3-6', run: h => ['แบกสินค้าขึ้นลงสำเภาทั้งเดือน', { money: int(h, 3, 6) }] },
   // ลงทุนเท่าที่มี (ไม่เกิน TRADE_CAP ต่อเที่ยว): ขาดทุน 20% หรือกำไร 10-30% ตามเอกสารออกแบบ
@@ -52,6 +75,14 @@ export const ACTIONS = {
     run: (h, who) => [`นำของกำนัลไปเยี่ยม${PEOPLE[who].name}`, { money: -3, rel: { [who]: int(h, 4, 8) } }] },
 };
 Object.assign(ACTIONS, {
+  // ความรู้จากอนาคตเป็นทรัพยากร: เปิดคลังในแท็บเล็ตสอนช่างของอาณาจักรเรา เทคทัพบก +1 ปีละครั้ง ไม่เกิน KIT.techCap โลกเบี้ยวจากที่เรารู้ทีละ KIT.techWarp
+  future: { name: '🔋 เปิดคลังความรู้อนาคต', hint: `ใช้แบต ${KIT.use}% สอนช่างของอาณาจักรเรา เทค +1 ปีละครั้ง (ถึง ${KIT.techCap})`,
+    can: (h, arg, st) => { const co = st?.countries[h.throne || (h.town?.live && TOWN.id)]; return kitNeed(gearUp(h), 'tablet') || (!co ? 'ต้องมีเมืองหรืออาณาจักรของตัวเองก่อน' : co.tech.land >= KIT.techCap ? `เทคถึง ${KIT.techCap} แล้ว ที่เหลือยุคนี้ทำไม่ได้` : st.day - (h.taught ?? -1e9) < 360 && 'ช่างยังเรียนของเมื่อปีก่อนไม่จบ (ปีละครั้ง)'); },
+    run: (h, arg, st, day) => { const co = st.countries[h.throne || TOWN.id]; co.tech.land++; h.taught = st.day; useKit(h, 'tablet', day); h.warp = Math.min(100, (h.warp || 0) + KIT.techWarp); return [`${h.ai?.name || 'แท็บเล็ต'}ฉายแบบเขียนให้ช่างหลวงลอกตาม ${co.name}ขึ้นเป็นเทค ${co.tech.land}`, { fame: 10 }]; } },
+  // อะไหล่: ของที่พังซ่อมได้เมื่ออาณาจักรของเรามีเหล็กและเทคถึง 5 (ช่างทำชิ้นส่วนแทนได้)
+  fix: { name: '🔧 ซ่อมอุปกรณ์', hint: 'ต้องมีอาณาจักรที่มีเหล็กและเทค 5 ขึ้นไป ค่าช่าง 100', can: (h, arg, st) => { const co = st?.countries[h.throne || (h.town?.live && TOWN.id)], lost = Object.keys(KIT.items).filter(k => !gearUp(h).kit.includes(k));
+      return !lost.length ? 'ของยังครบ' : !co ? 'ต้องมีเมืองหรืออาณาจักรของตัวเองก่อน' : !co.goods?.includes('iron') ? 'ต้องมีเหล็ก (คุมแหล่ง สำรวจ หรือค้า)' : co.tech.land < 5 ? 'ช่างต้องมีเทค 5' : h.money < 100 && 'ต้องมีเงิน 100'; },
+    run: h => { const k = Object.keys(KIT.items).find(k => !h.kit.includes(k)); h.kit.push(k); return [`ช่างหลวงหล่อชิ้นส่วนใหม่ ${KIT.items[k]}กลับมาใช้ได้`, { money: -100 }]; } },
   scout: { name: '🧭 ออกสำรวจ', hint: 'เสีย 5 เปิดหมอกออกไปอีกชั้น (ทางบกและทางเรือ)', can: h => h.money < 5 && 'ต้องมีเงิน 5', run: () => ['ออกเดินทางไปดูบ้านเมืองรอบนอก', { money: -5 }] },
   rally: { name: '📣 ชักชวนผู้คน', hint: 'หาครัวเรือนที่ยอมตามไปตั้งเมือง ยิ่งมีชื่อเสียงยิ่งได้มาก', can: h => h.fame < 10 && 'ต้องมีชื่อเสียง 10 คนจึงจะยอมตาม',
     run: h => ['ชวนชาวบ้านที่ศรัทธาให้ตามไปตั้งถิ่นฐานใหม่', { folk: int(h, Math.ceil(h.fame / 4), Math.ceil(h.fame / 2)) }] },
@@ -62,7 +93,7 @@ export function act(h, id, arg, day = 0, st = null) {
   if (h.event) return { ok: false, reason: 'ต้องตัดสินใจเรื่องตรงหน้าก่อน' };
   if (h.acts < 1) return { ok: false, reason: 'เดือนนี้ทำครบแล้ว รอเดือนหน้า' };
   const no = A.can?.(h, arg, st); if (no) return { ok: false, reason: no };
-  const [text, e] = A.run(h, arg, st, day); h.acts--;
+  const [text, e] = A.run(h, arg, st, day); h.acts--; if (HARSH.includes(id)) trust(h, KIT.harsh);
   return { ok: true, text: note(h, day, `${text} (${apply(h, e)})`) };
 }
 
@@ -82,7 +113,7 @@ export const EVENTS = {
   drought: { title: 'ฝนแล้ง ข้าวแพง', text: 'คุณจำได้จากหนังสือว่าปีนี้น้ำน้อย ราคาข้าวจะขึ้นอีกเท่าตัว และคุณมีข้าวที่ซื้อเก็บไว้',
     when: h => h.money >= 6,
     choices: [
-      { label: 'กักไว้ขายตอนแพงสุด', e: ['ได้กำไรงาม แต่คนทั้งตลาดจำหน้าคุณได้', { money: 12, fame: -4, rel: { chan: -5 } }] },
+      { label: 'กักไว้ขายตอนแพงสุด', harsh: true, e: ['ได้กำไรงาม แต่คนทั้งตลาดจำหน้าคุณได้', { money: 12, fame: -4, rel: { chan: -5 } }] },
       { label: 'แจกข้าวที่วัด', e: ['พระอาจารย์พรหมเอ่ยชื่อคุณกลางศาลา', { money: -6, fame: 6, rel: { monk: 5 } }] }] },
   robber: { title: 'โจรดักปล้น', text: 'ขากลับจากท่าเรือ ชายสองคนถือมีดขวางทางในตรอก',
     when: h => h.money >= 8,
@@ -114,8 +145,9 @@ export function monthEnd(h, day = 0) {
   // รายได้สุทธิเฉลี่ยต่อเดือน (ถ่วง 12 เดือน) ใช้ตอนข้ามยุค
   h.avg = +(((h.avg ?? 0) * 11 + h.money - (h.m0 ?? h.money)) / 12).toFixed(2); h.m0 = h.money;
   debts(h, day); if (day > 0 && day % 360 === 0) { if (kin(h, day)) return null; homeYear(h, day); if (h.event) { h.acts = ACTS; return h.event; } }
-  if (h.money >= LIVING) h.money -= LIVING; else { h.money = 0; apply(h, { fame: -2 }); note(h, day, 'เงินไม่พอกิน ต้องขอข้าววัด (ชื่อเสียง -2)'); }
-  h.acts = ACTS;
+  const hungry = h.money < LIVING; if (!hungry) h.money -= LIVING; else { h.money = 0; apply(h, { fame: -2 }); note(h, day, 'เงินไม่พอกิน ต้องขอข้าววัด (ชื่อเสียง -2)'); }
+  if (survive(h, day, hungry)) { h.hp = 60; kin(h, day, true); if (h.dead) return null; }
+  h.acts = ACTS; gearUp(h); if (h.kit.includes('solar')) h.charge = Math.min(100, h.charge + KIT.solar);
   if (rnd(h) < .4) { const ids = Object.keys(EVENTS).filter(id => open(h, id) && id !== h.last); if (ids.length) h.event = h.last = ids[int(h, 0, ids.length - 1)]; }
   return h.event;
 }
@@ -123,7 +155,7 @@ export function choose(h, k, day = 0, st = null, geo = null) {
   const E = EVENTS[h.event], c = E?.choices[k]; if (!c) return { ok: false, reason: 'ไม่มีตัวเลือกนี้' };
   const no = c.need?.(h); if (no) return { ok: false, reason: no };
   const [text, e] = c.odds ? c.odds[rnd(h) < c.odds[0] ? 1 : 2] : typeof c.e === 'function' ? c.e(st, geo, h) : c.e, id = h.event;
-  h.event = null; c.run?.(st, geo, h); if (e.bend && st) bend(st, h, e.bend); h.done.push(id); if (h.done.length > 60) h.done.shift();
+  h.event = null; c.run?.(st, geo, h); if (c.harsh) trust(h, KIT.harsh); if (e.bend && st) bend(st, h, e.bend); h.done.push(id); if (h.done.length > 60) h.done.shift();
   const d = apply(h, e); return { ok: true, title: E.title, said: text, changes: d ? d.split(' · ') : [], text: note(h, day, `${E.title}: ${text}${d ? ` (${d})` : ''}`) };
 }
 
@@ -341,9 +373,9 @@ Object.assign(ACTIONS, {
 // ผังตระกูล: ผู้นำที่ตายไปแต่ละรุ่นเก็บใน h.tree (ชื่อ ปีเกิด ปีตาย คู่ครอง ลูกและศิษย์ คนที่รับช่วง = heir) · ponytail: เก็บ 30 รุ่นล่าสุด ไม่เก็บหลานสายรอง
 const elder = (h, day, heir) => { (h.tree ??= []).push({ name: h.name, born: h.born ?? -KIN.age0 * 360, died: day, wife: h.wife || false, kids: (h.kids || []).map(k => ({ name: k.name, born: k.born, ...(k.pupil ? { pupil: true } : {}), ...(k.royal ? { royal: true } : {}), ...(k.school ? { school: true } : {}), ...(k.wed ? { wed: true } : {}), ...(k === heir ? { heir: true } : {}) })) }); if (h.tree.length > 30) h.tree.shift(); };
 // ต้นปี: คืน true ถ้าตัวละครตาย (ไม่ว่าจะมีทายาทหรือไม่)
-function kin(h, day) {
+function kin(h, day, force = false) {
   if (h.wife && rnd(h) < KIN.baby) { if (rnd(h) < KIN.infant) note(h, day, 'ลูกที่เพิ่งเกิดไม่รอดพ้นขวบปีแรก'); else note(h, day, `ได้ลูกคนใหม่ ตั้งชื่อว่า${kid(h, day, h.wife === 'royal' ? { royal: true } : {}).name}`); }
-  const age = ageOf(h, day); if (rnd(h) >= KIN.sick + Math.max(0, age - KIN.old) * KIN.oldRate - (h.gen ? 0 : KIN.clean)) return false;
+  const age = ageOf(h, day); if (!force && rnd(h) >= KIN.sick + Math.max(0, age - KIN.old) * KIN.oldRate - (h.gen ? 0 : KIN.clean)) return false;
   const heir = heirOf(h), old = h.name; elder(h, day, heir); if (!heir) { h.dead = true; h.event = null; h.acts = 0; note(h, day, `${old}ล้มป่วยและสิ้นใจเมื่ออายุ ${age} ปี โดยไม่มีทายาท ตระกูลสิ้นสุดลงเพียงเท่านี้`); return true; }
   const noble = (h.rank || 0) >= KIN.noble; for (const k of Object.keys(h.rel)) if (h.rel[k] > 0) h.rel[k] = Math.round(h.rel[k] * KIN.rel); for (const k of Object.keys(h.trust || {})) if (h.trust[k] > 0) h.trust[k] = Math.round(h.trust[k] * KIN.rel);
   Object.assign(h, { name: heir.name, born: Math.min(heir.born, day - KIN.adult * 360), money: Math.round(h.money * estate(h)), fame: Math.round(h.fame * (KIN.fame + (heir.school ? HOME.school : 0))) + (noble ? KIN.nobleFame : 0), hands: 0, will: null, kept: false, told: (h.told || 0) + (heir.told ? 1 : 0), rank: 0, patron: null, men: 0, post: null, wife: false, kids: [], gen: (h.gen || 0) + 1, event: null, acts: ACTS, blood: !!heir.royal, merit: 0 });
@@ -401,11 +433,34 @@ export const TURNS = {
     choices: [{ label: 'ถวายการรักษาด้วยความรู้แพทย์จากอนาคต', need: h => h.rel.narai < 40 && 'ต้องเข้าถึงองค์ได้ก่อน (พระนารายณ์ 40)', odds: [.6, ['พระอาการทุเลา แผ่นดินยังเป็นของสมเด็จพระนารายณ์ ทุกอย่างหลังจากนี้ไม่มีในหนังสือเล่มไหนแล้ว', { fame: 100, rel: { narai: 20, phet: -40 }, bend: 'revolution' }], ['พระอาการไม่ดีขึ้น และพระเพทราชาจำได้ว่าคุณอยู่ข้างไหน', { fame: -10, rel: { phet: -20 } }]] },
       { label: 'เข้ากับพระเพทราชา', need: h => h.rel.phet < 30 && 'ออกพระเพทราชายังไม่ไว้ใจ (ต้อง 30)', e: ['คุณอยู่ข้างผู้ชนะตั้งแต่ก่อนใครรู้ว่าใครจะชนะ', { fame: 10, rel: { phet: 20 } }] }, stay] },
 };
+// จุดเปลี่ยนเพิ่ม (ชุดสอง): ทุกเรื่องมีทางใช้ของจากอนาคต (kitChoice) ซึ่งได้ผลดีกว่าแต่กินแบตและเสี่ยงของพัง
+Object.assign(TURNS, {
+  'narai-chiangmai': { warp: 8, title: 'ทัพหลวงจะขึ้นเหนือ', text: 'คุณรู้ว่าทัพจะยกไปตีเชียงใหม่ในหน้าแล้ง ไพร่จะล้มตายระหว่างทางมากกว่าในสนามรบ',
+    choices: [kitChoice('drone', 'บินโดรนสำรวจทางทัพถวาย', .7, ['แผนที่จากฟ้าทำให้ทรงเห็นว่าทางนี้ไม่คุ้ม ทัพหลวงไม่ยกไป', { fame: 30, rel: { narai: 10 }, bend: 'narai-chiangmai' }], ['โดรนตกในป่า ทัพยกไปตามเดิม', {}]),
+      { label: 'ทูลทัดทานว่าหน้าแล้งนี้ข้าวไม่พอ', need: h => (h.rank || 0) < 3 && 'ต้องมียศขุนขึ้นไป', odds: [.4, ['ทรงเลื่อนทัพไปก่อน', { fame: 15, bend: 'narai-chiangmai' }], ['ทรงกริ้วที่ขุนนางเล็ก ๆ บังอาจ', { rel: { narai: -10 } }]] }, stay] },
+  voc: { warp: 8, title: 'เรือดัตช์ใกล้ปากน้ำ', text: 'คุณรู้ว่าบริษัทฮอลันดาจะเอาเรือรบมาปิดปากน้ำ บีบให้กรุงศรีเซ็นสัญญาผูกขาดหนังสัตว์',
+    choices: [kitChoice('tablet', 'ให้สหาย AI ค้นข้อตกลงที่ดัตช์ยอมรับได้', .6, ['นายห้างอ่านร่างแล้วยอมเจรจาโดยไม่ต้องปิดปากน้ำ', { fame: 25, rel: { voc: 15 }, bend: 'voc' }], ['ร่างข้อตกลงไม่มีใครเชื่อ', {}]),
+      { label: 'ส่งข่าวให้นายห้างว่ากรุงศรียอมคุยก่อน', need: h => h.rel.voc < 20 && 'นายห้างยังไม่ไว้ใจ (ต้อง 20)', odds: [.5, ['ดัตช์ถอนเรือไปรอที่ปัตตาเวีย', { rel: { voc: 10 }, bend: 'voc' }], ['ดัตช์คิดว่ากรุงศรีกลัว ยิ่งรุกหนัก', { fame: -5 }]] }, stay] },
+  songkhla: { warp: 6, title: 'สุลต่านสงขลาแข็งเมือง', text: 'คุณรู้ว่าทัพกรุงศรีจะลงไปปราบ และเมืองจะถูกรื้อป้อมจนราบ',
+    choices: [{ label: 'อาสาไปเจรจาให้สุลต่านกลับมาส่งส่วย', need: h => (h.rank || 0) < 4 && 'ต้องมียศหลวงขึ้นไป', odds: [.5, ['สุลต่านยอมส่งต้นไม้ทองเงิน ไม่ต้องรบ', { fame: 30, bend: 'songkhla' }], ['สุลต่านจับคณะของคุณขังไว้หลายเดือน', { money: -50, fame: -5 }]] },
+      { label: 'ขอนำทัพเองและให้ทหารชาวเมืองยอมแพ้', harsh: true, need: h => (h.rank || 0) < 4 && 'ต้องมียศหลวงขึ้นไป', e: ['เมืองแตกตามประวัติศาสตร์ แต่คุณได้ส่วนแบ่งของที่ยึด', { money: 100, fame: 10 }] }, stay] },
+  chaumont: { warp: 6, title: 'คณะทูตฝรั่งเศสจะมา', text: 'คุณรู้ว่าทูตโชมงต์มาเพื่อชวนพระนารายณ์เข้ารีต และราชสำนักจะแตกเป็นสองฝ่ายนับแต่นั้น',
+    choices: [kitChoice('tablet', 'ให้สหาย AI ร่างพระราชสาส์นตอบที่ไม่ปิดประตูแต่ไม่รับคำ', .6, ['ทูตกลับไปพร้อมสัญญาการค้า ไม่มีเรื่องศาสนาค้างคา', { fame: 20, bend: 'chaumont' }], ['ฟอลคอนแปลสาส์นเป็นอย่างอื่น', {}]),
+      { label: 'ค้านการรับทูตในที่ประชุม', need: h => (h.rank || 0) < 5 && 'ต้องมียศพระขึ้นไป', odds: [.4, ['ทูตได้แค่เข้าเฝ้าสั้น ๆ', { rel: { phet: 10 }, bend: 'chaumont' }], ['ทรงเห็นว่าคุณขัดพระราชไมตรี', { rel: { narai: -10 } }]] }, stay] },
+  makassar: { warp: 10, title: 'ชาวมักกะสันซ่องสุมกำลัง', text: 'คุณรู้ว่าชาวมักกะสันในกรุงจะลุกขึ้นในไม่กี่สัปดาห์ และการปราบจะนองเลือดทั้งสองฝ่าย',
+    choices: [kitChoice('drone', 'บินโดรนตามดูที่ประชุมลับ แล้วเตือนทางการ', .7, ['แกนนำถูกจับก่อนลงมือ ไม่มีการรบในกรุง', { fame: 25, rel: { narai: 5 }, bend: 'makassar' }], ['โดรนถูกเห็น ข่าวลือเรื่องผีบินได้ลือไปทั่วย่าน', { fame: -5 }]),
+      { label: 'ไปพูดกับผู้นำชาวมักกะสันเอง', need: h => h.fame < 60 && 'ต้องมีชื่อเสียง 60', odds: [.4, ['เขายอมพาคนออกจากกรุงไปอยู่หัวเมือง', { fame: 20, bend: 'makassar' }], ['เขาไม่ฟัง และเริ่มสงสัยคุณ', { fame: -5 }]] }, stay] },
+});
 for (const [id, T] of Object.entries(TURNS)) EVENTS['turn_' + id] = { auto: true, title: T.title, text: T.text, choices: T.choices };
+// ผลของค่าบิดเบี้ยวต่อโลก (ครั้งเดียวเมื่อข้ามแต่ละขั้น): 30 ข่าวลือเรื่องผู้รู้อนาคตถึงหูต่างชาติ · 60 วิชาจากอนาคตรั่ว กรุงศรีเทค +1 · 85 ไทม์ไลน์ขาด เหตุการณ์ในหนังสือที่เหลือไม่เกิดอีก
+export const WARPS = [[30, (st, h) => { for (const f of FOREIGN) if (st.countries[f] && st.countries[TOWN.lord]) like(st, f, TOWN.lord, 10); return 'ข่าวลือเรื่องผู้รู้อนาคตในกรุงศรีไปถึงหูพ่อค้าต่างชาติ พวกเขาอยากมาค้าที่นี่มากขึ้น'; }],
+  [60, (st, h) => { const co = st.countries[TOWN.lord]; if (co) co.tech.land++; return 'วิชาที่คุณสอนรั่วออกไปทั่วกรุง ช่างหลวงทำของที่ยุคนี้ยังไม่ควรมี (กรุงศรีเทค +1)'; }],
+  [85, (st, h) => { for (const [id] of LORE) (st.done ??= []).includes(id) || st.done.push(id); return 'ไทม์ไลน์ขาดออกจากที่คุณรู้ หนังสือประวัติศาสตร์ในหัวคุณใช้ไม่ได้อีกแล้ว'; }]];
+function warpWorld(st, h) { for (const [at, fx] of WARPS) if ((h.warp || 0) >= at && !(h.warped ??= []).includes(at)) { h.warped.push(at); note(h, st.day, `🌀 ${fx(st, h)}`); } }
 // เรียกทุกต้นเดือนหลัง monthEnd หรือ skipMonth: ค่าบิดเบี้ยวจางรายปี และเสนอจุดเปลี่ยนที่ใกล้ถึง (เฉพาะเรื่องที่ตัวละครยังรู้)
 export function fateMonth(st, h) {
   if (h.dead || (st.year0 || st.era) !== 1657) return; if (st.day % 360 === 0 && h.warp) h.warp = Math.max(0, h.warp - WARP.fade);
-  courtMonth(st, h); if (h.event) return; const t = LORE.find(([id, at]) => TURNS[id] && st.day >= at - WARP.lead && st.day < at && !(st.done || []).includes(id) && !h.done.includes('turn_' + id) && knows(h, id));
+  warpWorld(st, h); courtMonth(st, h); if (h.event) return; const t = LORE.find(([id, at]) => TURNS[id] && st.day >= at - WARP.lead && st.day < at && !(st.done || []).includes(id) && !h.done.includes('turn_' + id) && knows(h, id));
   if (t) h.event = 'turn_' + t[0];
 }
 

@@ -25,7 +25,7 @@ assert.deepEqual(invariants(s2, geo), []); const hero = s2.hero; delete s2.hero;
 console.log(`hero ok: 20 ปี ${evs} เหตุการณ์ เงิน ${a.money} ชื่อเสียง ${a.fame} · โลก 2 ปี player=null ผ่าน (ตัวละคร เงิน ${hero.money})`);
 
 // ---------- เมืองของตัวเอง ----------
-import { townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, TOWN, CARE, KIN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, TURNS, legit, voice, COURT, throneOdds, MOTIONS } from './hero.js';
+import { townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, TOWN, CARE, KIN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, TURNS, legit, voice, COURT, throneOdds, gearUp, kitNeed, KIT, LORE, MOTIONS } from './hero.js';
 import { atWar, opinion, command, armyMen } from './sim.js';
 const command0 = (st, by, target) => command(st, geo, { type: 'declare', by, target }).ok;
 const R = landRaster(LAND), ready = (x, o = {}) => Object.assign(x, { money: 1500, folk: 250, rice: 6, fame: 40 }, o);
@@ -295,4 +295,24 @@ import { HOME, estate } from './hero.js';
   KIN.sick = 1; const die = kid => { const x = mkF({ kids: [{ name: 'ทายาท', born: -20 * Y, ...kid }], lastHome: 'x' }); monthEnd(x, Y); assert(x.gen === 1 && x.name === 'ทายาท'); return x; };
   const plain = die({}), school = die({ school: true }), told = die({ told: true }); assert(school.fame > plain.fame, 'ส่งเรียนแล้วชื่อเสียงตกทอดมากขึ้น'); assert(sureness(told) === 100 && sureness(plain) === 90, 'บอกความลับแล้วความรู้ไม่จาง');
   Object.assign(KIN, { sick, oldRate: old, baby }); console.log(`home ok: 40 ปีเจอ ${seen.size} เรื่อง · มรดก ยกให้คนเดียว ${estate(mkF({ will: 'heir' }))} ปกติ ${estate(mkF())} แบ่ง ${estate(mkF({ will: 'split' }))}`);
+}
+
+// บทนักเดินทางข้ามเวลา: อุปกรณ์ แบต สหาย AI เอาตัวรอด ความรู้อนาคต จุดเปลี่ยนชุดสอง และผลของค่าบิดเบี้ยว
+{
+  const H = o => Object.assign(gearUp(newHero('กล้า', 0, 9)), o);
+  // อดอยากทุกเดือน สุขภาพลดจนชุดแพทย์ช่วย แบตลด
+  { const h = H({ money: 0 }); for (let m = 1; m <= 5; m++) monthEnd(h, m * 30); assert(h.hp < 100 || h.charge < 100, `${h.hp} ${h.charge}`);
+    const k = Object.assign(gearUp(newHero('ก', 0, 1)), { money: 0, hp: 10, charge: 0, kit: [] }); KIN.oldRate = KIN.oldRate; monthEnd(k, 30); assert(k.dead || k.hp === 60, 'สุขภาพหมดแล้วตาย (หรือทายาทรับช่วง)'); }
+  // มีเมืองแล้วไม่อด
+  { const h = H({ money: 0, town: { live: true } }); monthEnd(h, 30); assert((h.hp ?? 100) >= 95 || h.log.some(l => /ป่วย/.test(l.text))); }
+  // สหาย AI: ทางโหดร้ายทำให้ไว้ใจลด ต่ำกว่าเกณฑ์ไม่ยอมคุมโดรน
+  { const h = H({ ai: { name: 'ไอริส', trust: 35 } }); assert(!kitNeed(h, 'drone')); h.event = 'drought'; const i = EVENTS.drought.choices.findIndex(c => c.harsh); if (i >= 0) { choose(h, i, 30); assert.equal(h.ai.trust, 25); assert.match(kitNeed(h, 'drone'), /ไม่ยอม/); } }
+  // ความรู้อนาคต: เทคอาณาจักรเรา +1 ปีละครั้ง
+  { const st = mk(); chronicle(st, geo); const h = st.hero = H({ throne: 'ayutthaya', acts: 2 }), t0 = st.countries.ayutthaya.tech.land; let r = act(h, 'future', null, st.day, st); assert(r.ok, r.reason); assert.equal(st.countries.ayutthaya.tech.land, t0 + 1); assert.equal(h.charge, 100 - KIT.use);
+    r = act(h, 'future', null, st.day, st); assert(!r.ok && /ปีละครั้ง/.test(r.reason)); }
+  // จุดเปลี่ยนชุดสองเสนอได้ และผลค่าบิดเบี้ยวขั้น 60 ให้กรุงศรีเทค +1 ครั้งเดียว ขั้น 85 ปิดเหตุการณ์ที่เหลือ
+  { assert(['narai-chiangmai', 'voc', 'songkhla', 'chaumont', 'makassar'].every(id => EVENTS['turn_' + id]?.choices.length >= 2));
+    const st = mk(); chronicle(st, geo); const h = st.hero = H({ warp: 61 }), t0 = st.countries.ayutthaya.tech.land; st.day = 30; fateMonth(st, h); fateMonth(st, h); assert.equal(st.countries.ayutthaya.tech.land, t0 + 1); assert.deepEqual(h.warped, [30, 60]);
+    h.warp = 90; fateMonth(st, h); assert(LORE.every(([id]) => st.done.includes(id))); }
+  console.log('traveller ok: อุปกรณ์ แบต สหาย AI เอาตัวรอด ความรู้อนาคต จุดเปลี่ยน 10 เรื่อง ค่าบิดเบี้ยวมีผลกับโลก');
 }
