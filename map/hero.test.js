@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import { newHero, act, monthEnd, choose, EVENTS, PEOPLE, ACTS } from './hero.js';
 import { SEED, LAND } from './world.js';
-import { landRaster, buildGeo, newGame, step, invariants } from './sim.js';
+import { landRaster, buildGeo, newGame, step, invariants, RULES } from './sim.js';
 import { eraWorld } from './era.js';
 import { chronicle } from './history.js';
 
@@ -25,7 +25,7 @@ assert.deepEqual(invariants(s2, geo), []); const hero = s2.hero; delete s2.hero;
 console.log(`hero ok: 20 ปี ${evs} เหตุการณ์ เงิน ${a.money} ชื่อเสียง ${a.fame} · โลก 2 ปี player=null ผ่าน (ตัวละคร เงิน ${hero.money})`);
 
 // ---------- เมืองของตัวเอง ----------
-import { townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, TOWN, CARE, KIN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, TURNS, legit, voice, COURT, throneOdds, gearUp, kitNeed, KIT, LORE, MOTIONS } from './hero.js';
+import { townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, TOWN, CARE, KIN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, TURNS, legit, voice, COURT, throneOdds, gearUp, kitNeed, KIT, LORE, FOREIGN, MOTIONS } from './hero.js';
 import { atWar, opinion, command, armyMen } from './sim.js';
 const command0 = (st, by, target) => command(st, geo, { type: 'declare', by, target }).ok;
 const R = landRaster(LAND), ready = (x, o = {}) => Object.assign(x, { money: 1500, folk: 250, rice: 6, fame: 40 }, o);
@@ -316,3 +316,9 @@ import { HOME, estate } from './hero.js';
     h.warp = 90; fateMonth(st, h); assert(LORE.every(([id]) => st.done.includes(id))); }
   console.log('traveller ok: อุปกรณ์ แบต สหาย AI เอาตัวรอด ความรู้อนาคต จุดเปลี่ยน 10 เรื่อง ค่าบิดเบี้ยวมีผลกับโลก');
 }
+
+// ยุคอาณานิคม: ตะวันตกที่เทคนำกรุงศรี 2 ขั้นและมีท่าในเขต ยกทัพมาขึ้นบกแล้วประกาศสงคราม (sim.js colonial)
+{ const st = mk(); chronicle(st, geo); const R = { ...RULES }; Object.assign(RULES, { colonyYear: 1657, colonyChance: 1 }); for (const x of FOREIGN) if (st.countries[x]) st.countries[x].tech.land = 6;
+  for (let d = 0; d <= 360; d++) step(st, geo); Object.assign(RULES, R);
+  const w = st.wars.find(w => w.includes('ayutthaya') && w.some(x => FOREIGN.includes(x))); assert(w, 'ตะวันตกประกาศสงคราม'); const x = w.find(k => k !== 'ayutthaya');
+  assert(st.armies.some(a => a.owner === x && armyMen(a) >= RULES.colonyMin * .3), 'มีทัพขึ้นบกในเขต'); console.log(`colonial ok: ${st.countries[x].name} ยกทัพมาขึ้นบก`); }

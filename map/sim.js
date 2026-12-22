@@ -209,7 +209,7 @@ export const RULES = { truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays:
   factoryGold: 4, factoryChance: .05, gunsDiscount: .2, chinaDays: 360, chinaShips: 3, chinaWreck: .15, chinaProfit: 120,
   // caravans: a land route costs caravanCost a caravan (caravanCap at most), pays caravanRate of what a ship would, and loses a caravan to bandits banditRisk per 1000 km a month (half with our army at home)
   caravanCost: 10, caravanCap: 5, caravanRate: .8, banditRisk: .03,
-  aiDeals: .08, aiDealKm: 1500, aiBuild: 400, warChance: .03, warMinDays: 180, offerDays: 60, vassalTax: .1, generalCost: 20, aiRecruit: 3000, harvest: .02, plague: .003,
+  colonyYear: 1820, colonyGap: 2, colonyChance: .2, colonyForce: 2.5, colonyMin: 8000, aiDeals: .08, aiDealKm: 1500, aiBuild: 400, warChance: .03, warMinDays: 180, offerDays: 60, vassalTax: .1, generalCost: 20, aiRecruit: 3000, harvest: .02, plague: .003,
   // disease (monthly): an outbreak lasts sickMonths in a province, kills sickToll of its people a month and may jump to each neighbour (land: spreadLand, port to port by sea: spreadSea; ×2 from or to a city);
   // a recovered province is immune for immuneDays. Armies in a sick province, or besieging longer than siegeSickDays, lose sickArmy a month
   prospectCost: 40, prospectDays: 60, prospectOdds: .2, plotCost: 50, plotWorks: .7, plotCaught: .4, loreCost: 150, loreDays: 180, strainCost: 30, strainLeak: .2, strainDays: 730,
@@ -793,7 +793,7 @@ export function step(st, geo) {
       if (co.treasury < 0) { co.treasury = 0; ev.push({ t: 'bankrupt', by: id }); for (const a of st.armies) if (a.owner === id) for (const u in a.units) a.units[u] = Math.max(1, Math.round(a.units[u] * .97)); } // unpaid troops desert 3% a month
     }
   }
-  if (st.day % RULES.monthDays === 0) { colonize(st, geo); fleets(st, geo, ev); ai(st, geo, ev); envoy(st, geo, ev); letters(st, geo, ev); events(st, ev); disease(st, geo, ev); rulers(st, ev);
+  if (st.day % RULES.monthDays === 0) { colonize(st, geo); fleets(st, geo, ev); ai(st, geo, ev); if (st.day % 360 === 0) colonial(st, geo, ev); envoy(st, geo, ev); letters(st, geo, ev); events(st, ev); disease(st, geo, ev); rulers(st, ev);
     for (const k in st.rel) st.rel[k] -= Math.sign(st.rel[k]); st.offers = (st.offers || []).filter(o => st.day - o.day <= RULES.offerDays && atWar(st, o.by, o.to)); }
   else if (st.day % RULES.marchDays === 0) for (const [id, co] of Object.entries(st.countries)) if (co.auto !== false) march(st, geo, id);
   record(st, ev.filter(e => LOGGED.has(e.t)));
@@ -901,6 +901,19 @@ function ai(st, geo, ev) {
 }
 // AI realms in peace, one act a month at most: get to know a neighbour, then a trade pact, then ships or caravans on it; a fat treasury builds.
 // ponytail: first fit wins, no plans; the AI sends only what missionScore already passes, and never to the player (the player's offers come as letters)
+// the colonial age: from colonyYear a Western realm with a port in the region and a lead of colonyGap in tech may land an expedition beside a lagging Ayutthaya
+// (twice its army, at least colonyMin) and go to war; the player as the target gets the demand first. History's Siam kept up and stayed free; a warped one may not.
+// ponytail: Ayutthaya only, one expedition at a time; the war engine does the rest
+function colonial(st, geo, ev) {
+  const T = 'ayutthaya', t = st.countries[T]; if (!t || (st.year0 || 1764) + st.day / 365 < RULES.colonyYear || st.wars.some(w => w.includes(T) && w.some(x => WEST.has(x))) || rnd(st) > RULES.colonyChance) return;
+  const cap = geo.seats[t.capital]; if (!cap) return;
+  const w = [...WEST].filter(x => st.countries[x] && st.countries[x].tech.land >= t.tech.land + RULES.colonyGap && !allies(st, T).includes(x)).map(x => [x, st.provinces.findIndex((p, i) => p.controller === x && provIn(geo, i) && geo.seats[i].coast)]).filter(([, i]) => i >= 0)
+    .sort((a, b) => dist(cap, geo.seats[a[1]]) - dist(cap, geo.seats[b[1]]))[0]; if (!w) return;
+  const [x, port] = w, co = st.countries[x], unit = ['armor', 'infantry', 'rifles', 'musket'].find(u => UNIT_TYPES[u].tech <= co.tech.land) || 'levy';
+  st.armies.push({ id: st.nextId++, owner: x, prov: port, units: { [unit]: Math.max(RULES.colonyMin, Math.round(st.armies.reduce((n, a) => n + (a.owner === T ? armyMen(a) : 0), 0) * RULES.colonyForce)) }, morale: 1, path: null, km: 0 });
+  if (T === st.player) return post(st, ev, { kind: 'threat', by: x });
+  if (command(st, geo, { type: 'declare', by: x, target: T }).ok) ev.push({ t: 'war', by: x, target: T });
+}
 function aiDeals(st, geo, id, co, held) {
   if (rnd(st) > RULES.aiDeals) return; const home = geo.seats[co.capital]; if (!home) return;
   const town = st.settlements.filter(t => st.provinces[t.prov].controller === id).sort((a, b) => b.pop - a.pop)[0];
