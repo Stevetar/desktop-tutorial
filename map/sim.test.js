@@ -1,7 +1,7 @@
 // node map/sim.test.js — headless checks for the simulation core: geography, routing, a 10-year soak, determinism
 import assert from 'node:assert/strict';
 import { SEED, LAND } from './world.js';
-import { landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor, addRealm, orderGuide, applyOrders, unitOf, resolveProv, canPass, truce, opinion, supplyOf, outbreak, aiPerk, tradeGain, pirateOdds, maxLv, BUILDINGS, goodsBook, landlord, envoyScore, GOODS, might, missionScore, missionDays, MAIL, perksOf, perkK, factionBook, matsFor, honor, pactWith, capOf, REGION, provIn } from './sim.js';
+import { landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor, addRealm, orderGuide, applyOrders, unitOf, resolveProv, canPass, truce, opinion, supplyOf, outbreak, aiPerk, freeShips, lairOdds, seaWay, migrate, tradeGain, pirateOdds, maxLv, BUILDINGS, goodsBook, landlord, envoyScore, GOODS, might, missionScore, missionDays, MAIL, perksOf, perkK, factionBook, matsFor, honor, pactWith, capOf, REGION, provIn } from './sim.js';
 
 const t0 = Date.now(), geo = buildGeo(SEED.sites, landRaster(LAND));
 const N = geo.seats.length, P = id => geo.index[id];
@@ -417,4 +417,16 @@ for (const odds of [RULES.prospectOdds, 9]) { const o0 = RULES.prospectOdds; RUL
   if (p.mine) assert.ok(g.countries.fort.goods.includes(p.mine) && goodsBook(g, geo, 'fort').find(x => x.g === p.mine).have === 'own', 'a find counts as our own source');
   assert.ok(!command(g, geo, { type: 'prospect', by: 'fort', prov: home }).ok, 'no second try');
   RULES.prospectOdds = o0; console.log(`prospect ok: โอกาส ${Math.round(r.odds * 100)}% · ${p.mine ? 'เจอ ' + p.mine : 'ไม่เจอ'}`); }
+// squadrons and pirate lairs
+{ const g = newGame(geo, SEED.factions, { player: 'fort' }), fo = g.countries.fort; fo.ships = 20; const port = g.provinces.findIndex((p, i) => p.controller === 'fort' && geo.seats[i].coast), go = c => command(g, geo, { by: 'fort', ...c });
+  const r = go({ type: 'squad', prov: port, n: 12 }); assert.ok(r.ok && freeShips(fo) === 8); assert.ok(!go({ type: 'squad', prov: port, n: 9 }).ok, 'only free ships');
+  const lairAt = geo.seats.findIndex((s, i) => s.coast && provIn(geo, i) && !g.provinces[i].controller && i !== port && seaWay(geo, port, i)); g.lairs = [{ prov: lairAt, n: 1 }]; const gold = fo.treasury, sail = go({ type: 'sail', squad: r.squad, to: lairAt }); assert.ok(sail.ok, sail.reason); assert.ok(!go({ type: 'sail', squad: r.squad, to: port }).ok && !go({ type: 'disband', squad: r.squad }).ok, 'at sea');
+  for (let d = 0; d <= sail.days; d++) step(g, geo); assert.ok(!g.lairs.some(l => l.prov === lairAt), '12 ships beat a lair of 1'); assert.ok(g.log.some(e => e.t === 'lair' && e.won)); assert.equal(fo.squads[0].at, lairAt);
+  fo.ships = 5; step(g, geo); assert.ok(fo.squads.reduce((n, q) => n + q.n, 0) <= 5, 'lost ships leave the squadron'); assert.ok(go({ type: 'disband', squad: r.squad }).ok);
+  const route = { km: 1000, n: 5, way: [[geo.seats[lairAt].lon, geo.seats[lairAt].lat]] }, co = { ships: 5, routes: [route] }; assert.ok(pirateOdds(co, route, { lairs: [{ prov: lairAt, n: 3 }] }, geo) > pirateOdds(co, route)); assert.ok(lairOdds(4, 4) === .5);
+  // the steward builds; a pact offer can be taken; routes and squadrons survive a map rebuild
+  g.countries.fort.treasury = 5000; go({ type: 'steward', on: true }); const q0 = g.queue.length; for (let d = 0; d < 31; d++) step(g, geo); assert.ok(g.queue.length > q0 || g.settlements.some(t => g.provinces[t.prov].controller === 'fort' && Object.keys(t.b).length), 'the steward builds');
+  g.mail = [{ id: 9e6, kind: 'offer', by: 'sin', day: g.day }]; if (g.countries.sin && !g.wars.some(w => w.includes('sin') && w.includes('fort'))) { assert.ok(go({ type: 'reply', id: 9e6, pick: 'accept' }).ok); assert.ok(fo.pacts.includes('sin')); }
+  const extra = [{ id: 'zz-new', name: 'ใหม่', lon: 101.9, lat: 15.9, owner: 'neutral', pop: 1000, walls: 0, reach: 1 }], g2 = buildGeo([extra[0], ...SEED.sites], landRaster(LAND)); fo.squads = [{ id: 1, n: 1, at: port }]; fo.routes = [{ from: port, to: lairAt, n: 1, way: [], km: 1 }]; migrate(g, geo, g2, SEED.factions);
+  assert.equal(g2.seats[fo.squads[0].at].id, geo.seats[port].id); assert.equal(g2.seats[fo.routes[0].from].id, geo.seats[port].id); console.log('squadrons and lairs ok'); }
 console.log('ok');

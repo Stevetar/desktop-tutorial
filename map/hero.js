@@ -2,7 +2,7 @@
 // pure: ไม่มี DOM ไม่แตะ state ของ sim เลย ตัวละครเก็บใน sim.hero (JSON ล้วน) และมี RNG ของตัวเอง
 // โลก (รบ ล้อมเมือง ทัพเรือ) จึงเดินเหมือนเดิมทุกประการไม่ว่าผู้เล่นจะทำอะไร
 // ตัวละครแตะโลกทางเดียว: ตั้งเมืองของตัวเอง (ครึ่งล่างของไฟล์) ซึ่งทำให้เกิดฝ่ายใหม่ id 'hero' ที่ใช้ระบบรบ ล้อมเมือง และคำสั่งเดิมทั้งหมด
-import { migrate, addRealm, command, route, edge, like, opinion, atWar, armyMen, allies, RULES, landOf, monsoon } from './sim.js';
+import { migrate, removeRealm, addRealm, command, route, edge, like, opinion, atWar, armyMen, allies, RULES, landOf, monsoon } from './sim.js';
 
 export const MONTH = 30, ACTS = 2, LIVING = 4, TRADE_CAP = 300, RICE = 40;
 // need = ชื่อเสียงขั้นต่ำที่จะเข้าหาได้
@@ -247,6 +247,7 @@ export function townMonth(st, geo, h) {
   // เมืองหลวงถูกยึดครบ TOWN.fall เดือน: ผู้ยึดผนวกเมือง (สันติภาพแบบผนวกของ sim) แล้วรอบถัดไปจะเข้าเงื่อนไขเสียเมืองข้างบน
   const occ = st.provinces[co.capital].controller; T.held = occ && occ !== TOWN.id ? (T.held || 0) + 1 : 0;
   if (T.held >= TOWN.fall) { const r = command(st, geo, { type: 'peace', by: occ, target: TOWN.id, annex: true }); if (r.ok) return note(h, st.day, `${T.name}ถูก${st.countries[occ]?.name || 'ข้าศึก'}ยึดไว้นานเกินไป ผู้คนยอมสวามิภักดิ์ต่อผู้ยึด`); }
+  if (T.mode === 'free' && co.overlord === TOWN.lord) { T.mode = 'vassal'; T.asked = true; } // submitted by letter or treaty
   if (T.mode === 'vassal' && !co.overlord) { T.mode = 'free'; T.known = T.asked = true; delete co.tribute; }
   const tax = Object.values(TAX).find(t => t[0] === co.taxRate) || TAX.mid, levy = LEVY[co.levy] || LEVY[6], f = 1 + tax[2] + levy[1];
   if (f !== 1) for (const t of st.settlements) if (st.provinces[t.prov].controller === TOWN.id) t.pop = Math.max(50, Math.round(t.pop * f));
@@ -509,15 +510,26 @@ for (const [id, M] of Object.entries(MOTIONS)) EVENTS['council_' + id] = { auto:
 // ชิงราชย์: โอกาส = 10% + ความชอบธรรม ÷ 200 + ความไม่พอใจของขุนนาง ÷ 100 + เสียงในสภา ÷ 50 (สูงสุด 90%) · พลาดแล้วถูกถอดยศ ชื่อเสียงหาย และนับว่าเคยกบฏ
 export const THRONE = { legit: 30, base: .1, max: .9, fame: 100 };
 export const throneOdds = h => Math.min(THRONE.max, THRONE.base + legit(h) / 200 + (h.court || 0) / 100 + voice(h) / 50);
+// ขึ้นครองราชย์ทั้งที่มีเมืองของตัวเอง: เมืองเดิมกับทัพรวมเข้ากรุงศรี
+function mergeTown(st, h) {
+  if (!h.town?.live || !st.countries[TOWN.id]) return; const a = st.countries[TOWN.id], b = st.countries[TOWN.lord];
+  for (const p of st.provinces) for (const k of ['owner', 'controller']) if (p[k] === TOWN.id) p[k] = TOWN.lord;
+  for (const x of st.armies) if (x.owner === TOWN.id) x.owner = TOWN.lord;
+  b.treasury += Math.max(0, a.treasury); b.manpower += a.manpower; b.ships += a.ships; removeRealm(st, TOWN.id); h.town.live = false; h.town.lost = true;
+}
 EVENTS.throne = { auto: true, title: 'โอกาสชิงราชบัลลังก์', text: 'ขุนนางกลุ่มหนึ่งลอบมาหาในยามวิกาล ว่าถ้าท่านลุกขึ้นตอนนี้ กรมกองในพระนครจะเปิดประตูให้',
   choices: [{ label: 'ชิงราชย์', e: (st, geo, h) => { const co = st.countries[TOWN.lord], ok = co && rnd(h) < throneOdds(h);
-    if (ok) { Object.assign(co, { ruler: h.name, name: `กรุงศรีอยุธยา (${h.name})` }); h.throne = TOWN.lord; h.rank = RANKS.length - 1; return ['ประตูพระนครเปิด ขุนนางเข้าเฝ้าถวายบังคม ท่านขึ้นครองกรุงศรีอยุธยา', { fame: THRONE.fame }]; }
+    if (ok) { Object.assign(co, { ruler: h.name, name: `กรุงศรีอยุธยา (${h.name})` }); h.throne = TOWN.lord; co.scripted = true; h.rank = RANKS.length - 1; mergeTown(st, h); return ['ประตูพระนครเปิด ขุนนางเข้าเฝ้าถวายบังคม ท่านขึ้นครองกรุงศรีอยุธยา', { fame: THRONE.fame }]; }
     h.rank = 0; h.rebel = true; h.court = 0; return ['แผนรั่วไหล ทหารรักษาพระองค์ล้อมจับคนของท่าน ท่านรอดมาได้แต่ถูกถอดยศเป็นไพร่', { fame: -THRONE.fame }]; } },
     { label: 'ยังไม่ถึงเวลา', e: ['ท่านส่งพวกเขากลับไปเงียบ ๆ', {}] }] };
 
 // เรียกจาก fateMonth: กลางปีมีญัตติเข้าสภาถ้าเรามีที่นั่ง · ต้นปีพระเพทราชาอาจยึดอำนาจถ้าขุนนางไม่พอใจมากและเราเคยช่วยพระนารายณ์ไว้
 function courtMonth(st, h) {
-  const co = st.countries[TOWN.lord]; if (!co || h.throne) return;
+  const co = st.countries[TOWN.lord];
+  if (h.throne) { // ทายาทรับช่วงบัลลังก์ (ชื่อตามตัวละคร) · แผ่นดินหมดแล้วกลับเป็นสามัญชน
+    if (co && st.provinces.some(p => p.owner === h.throne)) Object.assign(co, { ruler: h.name, name: `กรุงศรีอยุธยา (${h.name})` });
+    else { if (st.player === h.throne) st.player = null; delete h.throne; h.rank = 0; note(h, st.day, 'แผ่นดินสิ้นไปแล้ว คุณหนีออกมาได้ในชุดชาวบ้าน'); } return; }
+  if (!co) return;
   if (st.day % 360 === 90 && !h.event && (h.rank || 0) >= COURT.seat && legit(h) >= THRONE.legit && !h.done.slice(-3).includes('throne')) { h.event = 'throne'; return; }
   if (st.day % 360 === 0 && h.bent?.includes('revolution') && !h.coup && (h.court || 0) >= COURT.coup && /นารายณ์/.test(co.ruler || '') && rnd(h) < COURT.coupOdds) {
     Object.assign(co, { name: 'กรุงศรีอยุธยา (สมเด็จพระเพทราชา)', ruler: 'สมเด็จพระเพทราชา', born: 1632 }); h.coup = true; note(h, st.day, 'ขุนนางที่ไม่พอใจมานานหนุนพระเพทราชายึดอำนาจ ประวัติศาสตร์วกกลับมาทางเดิมช้าไปไม่กี่ปี'); }
