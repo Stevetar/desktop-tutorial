@@ -209,7 +209,7 @@ export const RULES = { truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays:
   factoryGold: 4, factoryChance: .05, gunsDiscount: .2, chinaDays: 360, chinaShips: 3, chinaWreck: .15, chinaProfit: 120,
   // caravans: a land route costs caravanCost a caravan (caravanCap at most), pays caravanRate of what a ship would, and loses a caravan to bandits banditRisk per 1000 km a month (half with our army at home)
   caravanCost: 10, caravanCap: 5, caravanRate: .8, banditRisk: .03,
-  warChance: .03, warMinDays: 180, offerDays: 60, vassalTax: .1, generalCost: 20, aiRecruit: 3000, harvest: .02, plague: .003,
+  aiDeals: .08, aiDealKm: 1500, aiBuild: 400, warChance: .03, warMinDays: 180, offerDays: 60, vassalTax: .1, generalCost: 20, aiRecruit: 3000, harvest: .02, plague: .003,
   // disease (monthly): an outbreak lasts sickMonths in a province, kills sickToll of its people a month and may jump to each neighbour (land: spreadLand, port to port by sea: spreadSea; ×2 from or to a city);
   // a recovered province is immune for immuneDays. Armies in a sick province, or besieging longer than siegeSickDays, lose sickArmy a month
   prospectCost: 40, prospectDays: 60, prospectOdds: .2, plotCost: 50, plotWorks: .7, plotCaught: .4, loreCost: 150, loreDays: 180, strainCost: 30, strainLeak: .2, strainDays: 730,
@@ -716,7 +716,7 @@ export function step(st, geo) {
       const s = { id: st.nextId++, name: q.name, prov: q.prov, lon: q.lon, lat: q.lat, pop: RULES.settlers, b: {} }; st.settlements.push(s); ev.push({ t: 'founded', by: q.by, settlement: s.id });
     }
     if (q.kind === 'project') { (st.units ??= {})[q.id] = { name: q.name, tech: q.tech, cost: Math.round(10 * 1.6 ** (q.tech - 2)), by: q.by }; const co = st.countries[q.by]; co.tech.land = Math.max(co.tech.land, q.tech); ev.push({ t: 'project', by: q.by, unit: q.id }); }
-    if (q.kind === 'mission' && st.countries[q.by]) { const co = st.countries[q.by], t = st.countries[q.target], say = (ok, text, x = {}) => ev.push({ t: 'mission', by: q.by, target: q.target, ask: q.ask, ok, text, ...x });
+    if (q.kind === 'mission' && st.countries[q.by]) { const co = st.countries[q.by], t = st.countries[q.target], say = (ok, text, x = {}) => [q.by, q.target].includes(st.player) && ev.push({ t: 'mission', by: q.by, target: q.target, ask: q.ask, ok, text, ...x }); // realms among themselves: no news
       if (!t) { co.ships += q.ships || 0; say(false, 'อาณาจักรนั้นไม่อยู่แล้ว คณะทูตกลับมามือเปล่า'); continue; }
       if (q.ask === 'china') { if (rnd(st) < RULES.chinaWreck) { say(false, `เรือบรรณาการ ${q.ships} ลำอับปางกลางทะเลจีน ของและคนหายหมด`); continue; } const g = Math.round(RULES.chinaProfit * (1 + Math.min(1, q.gift / 50))); co.ships += q.ships; co.treasury += g; co.seal = st.day + RULES.tributeDays; honor(co, 2); like(st, q.by, q.target, 10); (co.known ??= []).includes(q.target) || co.known.push(q.target);
         say(true, `ทูตบรรณาการกลับจากจีน ได้กำไรการค้า ${g}฿ และตราตั้งรับรองฐานะ (ใช้ได้ ${RULES.tributeDays / 360} ปี)`); continue; }
@@ -895,8 +895,25 @@ function ai(st, geo, ev) {
     co.fleet = Math.max(co.fleet || 0, co.ships); // the biggest fleet it ever had is what it rebuilds to, 20 hulls at a time
     const lost = co.fleet - co.ships - st.queue.reduce((n, q) => n + (q.kind === 'ships' && q.by === id ? q.n : 0), 0), port = held.find(i => geo.seats[i].coast && !st.provinces[i].siege);
     if (lost > 0 && port != null && co.treasury > 100) command(st, geo, { type: 'ships', by: id, prov: port, n: Math.min(20, lost) });
+    if (id !== st.player && !foes().length) aiDeals(st, geo, id, co, held);
     march(st, geo, id);
   }
+}
+// AI realms in peace, one act a month at most: get to know a neighbour, then a trade pact, then ships or caravans on it; a fat treasury builds.
+// ponytail: first fit wins, no plans; the AI sends only what missionScore already passes, and never to the player (the player's offers come as letters)
+function aiDeals(st, geo, id, co, held) {
+  if (rnd(st) > RULES.aiDeals) return; const home = geo.seats[co.capital]; if (!home) return;
+  const town = st.settlements.filter(t => st.provinces[t.prov].controller === id).sort((a, b) => b.pop - a.pop)[0];
+  if (town && co.treasury > RULES.aiBuild) { const k = Object.keys(BUILDINGS).find(k => k !== 'fort' && (town.b[k] || 0) < maxLv(co, k) && command(st, geo, { type: 'build', by: id, settlement: town.id, building: k }).ok); if (k) return; }
+  const near = Object.keys(st.countries).filter(n => n !== id && n !== st.player && st.countries[n].capital != null && !atWar(st, id, n) && dist(home, geo.seats[st.countries[n].capital]) < RULES.aiDealKm)
+    .sort((a, b) => dist(home, geo.seats[st.countries[a].capital]) - dist(home, geo.seats[st.countries[b].capital]));
+  if (!st.queue.some(q => q.kind === 'mission' && q.by === id)) for (const n of near) { const ask = !co.known?.includes(n) ? 'greet' : !pactWith(st, id, n) ? 'pact' : null;
+    const gift = RULES.missionGift * (ask === 'pact' ? 3 : 1); if (ask && co.treasury > gift * 3 && missionScore(st, geo, id, n, ask, { gift }).ok && command(st, geo, { type: 'mission', by: id, target: n, ask, gift }).ok) return; }
+  const rs = co.routes ??= [], partners = near.filter(n => pactWith(st, id, n)); if (!partners.length || rs.length >= 3) return;
+  const port = held.find(i => geo.seats[i].coast), free = co.ships - rs.reduce((k, r) => k + (r.land ? 0 : r.n), 0);
+  const ends = st.provinces.flatMap((p, i) => partners.includes(p.controller) && !rs.some(r => r.to === i) ? [i] : []).sort((a, b) => dist(home, geo.seats[a]) - dist(home, geo.seats[b]));
+  const sea = port != null && free >= RULES.tradeCap && ends.find(i => geo.seats[i].coast); if (sea != null && sea !== false && command(st, geo, { type: 'trade', by: id, prov: port, to: sea }).ok) return;
+  const land = ends.find(i => !geo.seats[i].coast); if (land != null && co.treasury > RULES.caravanCost * 6) command(st, geo, { type: 'trade', by: id, prov: co.capital, to: land, land: true, n: 3 });
 }
 // war marching, every few days for every realm with auto on: drive invaders out of our land first, then go after enemy armies or enemy land.
 // AI realms drop a march to answer an invasion; the player's armies only move when idle. ponytail: no strength check, a small army still answers the call

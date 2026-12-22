@@ -25,7 +25,7 @@ assert.deepEqual(invariants(s2, geo), []); const hero = s2.hero; delete s2.hero;
 console.log(`hero ok: 20 ปี ${evs} เหตุการณ์ เงิน ${a.money} ชื่อเสียง ${a.fame} · โลก 2 ปี player=null ผ่าน (ตัวละคร เงิน ${hero.money})`);
 
 // ---------- เมืองของตัวเอง ----------
-import { townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, TOWN, CARE, KIN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, TURNS, legit, voice, COURT, MOTIONS } from './hero.js';
+import { townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, TOWN, CARE, KIN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, TURNS, legit, voice, COURT, throneOdds, MOTIONS } from './hero.js';
 import { atWar, opinion, command, armyMen } from './sim.js';
 const command0 = (st, by, target) => command(st, geo, { type: 'declare', by, target }).ok;
 const R = landRaster(LAND), ready = (x, o = {}) => Object.assign(x, { money: 1500, folk: 250, rice: 6, fame: 40 }, o);
@@ -172,6 +172,11 @@ console.log('town ok');
   // ความชอบธรรมลดเกณฑ์การยอมรับเมืองอิสระ
   { const [s3, g3, h3] = found('free', 99.6, 17.6); h3.town.known = true; h3.town.demand = 1e9; h3.money = 5000; for (let k = 0; k < 13; k++) { h3.acts = 1; act(h3, 'envoy', 'ayutthaya', s3.day, s3); } const rc = recog(s3, 'ayutthaya'); assert(rc >= 50 && rc < 80, String(rc));
     townMonth(s3, g3, h3); assert(!/ยอมรับ/.test(h3.log.at(-1).text)); h3.blood = true; assert.equal(legit(h3), 40); townMonth(s3, g3, h3); assert(h3.town.asked && /ยอมรับ/.test(h3.log.at(-1).text), h3.log.at(-1).text); }
+  // มติมีผลจริง: ญัตติ temples ผ่าน กรุงศรีได้ไพร่ 2,000 · ชิงราชย์: เกิดต้นปีเมื่อมีที่นั่งและความชอบธรรมถึง สำเร็จแล้วครองกรุงศรี พลาดแล้วถูกถอดยศ
+  { const s4 = mk(); chronicle(s4, geo); const m0 = s4.countries.ayutthaya.manpower; let x, k = 0; do { x = mkH({ rank: 7, fame: 8000, rng: ++k }); x.event = 'council_temples'; choose(x, 0, 0, s4, geo); } while (s4.countries.ayutthaya.manpower === m0 && k < 20); assert.equal(s4.countries.ayutthaya.manpower, m0 + 2000);
+    const y = s4.hero = mkH({ rank: 5, blood: true }); s4.day = 90; fateMonth(s4, y); assert.equal(y.event, 'throne'); assert(throneOdds(y) > .3);
+    let won = 0, lost = 0; for (let i = 1; i <= 40; i++) { const s5 = mk(); chronicle(s5, geo); const z = mkH({ rank: 5, blood: true, rng: i }); z.event = 'throne'; choose(z, 0, 0, s5, geo); if (z.throne) { won++; assert.equal(s5.countries.ayutthaya.ruler, z.name); } else { lost++; assert(z.rank === 0 && z.rebel); } }
+    assert(won && lost, `${won}/${lost}`); console.log(`throne ok: ชิงราชย์ 40 ครั้ง สำเร็จ ${won}`); }
   console.log(`court ok: ญัตติที่เราชี้ขาด 60 ครั้ง ทรงค้านมติ ${over} ครั้ง`);
 }
 

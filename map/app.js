@@ -357,6 +357,7 @@ function heroDay() {
   // the trail of homes: when the family's town changes, the old place joins h.trail (20 at most)
   { const c = hprov(), at = [c.lon, c.lat]; if (h.at && (h.at[0] !== at[0] || h.at[1] !== at[1])) { (h.trail ??= []).push(h.at); if (h.trail.length > 20) h.trail.shift(); } h.at = at; }
   if (h.town?.due <= sim.day) heroSettle();
+  if (h.throne && sim.player !== h.throne && sim.countries[h.throne]) { sim.player = PLAYER = h.throne; showRealm(); toast([`👑 ท่านครอง${sim.countries[h.throne].name}แล้ว การ์ดเมืองและทัพของอาณาจักรสั่งได้ทั้งหมด`]); } // the throne won: the realm is ours to command
   if (sim.day % SR.monthDays) return false;
   const gen = h.gen, name = h.name; monthEnd(h, sim.day); fateMonth(sim, h); const news = [freeMonth(sim, geo, h), serviceMonth(sim, geo, h), townMonth(sim, geo, h)].filter(Boolean); if (news.length) toast(news); PLAYER = sim.player || P0;
   // the character died this month: the heir takes over (or the line ends); stop the clock so the player reads it
@@ -1034,7 +1035,7 @@ function armyInfo(a) {
     ...(a.units || []).map(u => el('p', `· ${u.label} ${fmt(u.count)} (เทค ${u.tech}) = ${fmt(u.power)}`, 'dim')),
     ...(SIM && a.owner !== PLAYER ? realmLines(a.owner) : []),
     ...mods.map(m => el('p', `${m.pct > 0 ? '▲ +' : '▼ '}${m.pct}% ${m.label}`, m.pct > 0 ? 'adv' : 'dis')),
-    ...(SIM && a.owner === sim.player && !sim.hero ? [armyActs(a)] : []), ...(a.owner === PLAYER || (sample && !SIM) ? [order] : []));
+    ...(SIM && a.owner === sim.player && (!sim.hero || sim.hero.throne) ? [armyActs(a)] : []), ...(a.owner === PLAYER || (sample && !SIM) ? [order] : []));
   info.hidden = false;
 }
 function tap(x, y) {
@@ -1062,7 +1063,7 @@ function placeInfo(t, o) {
     ...(t === 's' && o.buildings?.length ? [el('p', 'สิ่งก่อสร้าง: ' + o.buildings.map(b => SIM && SB[b]?.name || BUILD_TH[b] || b).join(', '))] : []),
     ...(t === 's' && o.land ? [el('p', 'ภูมิประเทศ: ' + landTxt(o.land))] : []),
     ...(t === 's' && o.good ? [el('p', `ทรัพยากร: ${GOODS[o.good][1]} ${GOODS[o.good][0]} · ${goodEffect(o.good)}${o.deep ? ` · ใต้ดิน: ${GOODS[o.deep][1]} ${GOODS[o.deep][0]} (${goodEffect(o.deep)})` : ''}`)] : []),
-    ...(t === 's' && o.note ? [el('p', o.note, 'dim')] : []), ...(t === 's' && SIM ? realmLines(o.owner) : []), ...(t === 's' && SIM && o.owner === sim.player && !sim.hero ? townActs(o) : []), ...(t === 's' && SIM && sim.player && !sim.hero && o.owner !== sim.player && sim.countries[o.owner] ? [talkActs(o.owner)] : []));
+    ...(t === 's' && o.note ? [el('p', o.note, 'dim')] : []), ...(t === 's' && SIM ? realmLines(o.owner) : []), ...(t === 's' && SIM && o.owner === sim.player && (!sim.hero || sim.hero.throne) ? townActs(o) : []), ...(t === 's' && SIM && sim.player && !sim.hero && o.owner !== sim.player && sim.countries[o.owner] ? [talkActs(o.owner)] : []));
   info.hidden = false;
 }
 

@@ -414,32 +414,48 @@ export function fateMonth(st, h) {
 // กษัตริย์ไม่ต้องทำตามสภา: ถ้ามติสภาขัดพระราชประสงค์ มีโอกาสครึ่งหนึ่งที่จะทรงค้านมติ ทุกครั้งที่ค้าน ความไม่พอใจของขุนนาง (h.court) +5
 // ผล: ถ้าเราช่วยพระนารายณ์ไว้ได้ในปี 2231 แต่ความไม่พอใจถึง 30 พระเพทราชายังยึดอำนาจได้ในปีถัด ๆ ไป (โอกาส 20% ต่อปี)
 // ความชอบธรรม legit(h): เลือดกษัตริย์ +40 (ลูกที่เกิดจากเจ้านายฝ่ายใน) แต่งงานเข้าราชวงศ์ +20 พระสงฆ์หนุน +20 บุญบารมีเกิน 50 +10 พึ่งต่างชาติ −20 เคยกบฏ −10 · ตอนนี้ใช้ลดเกณฑ์ที่กรุงศรียอมรับเมืองอิสระของเรา
-// ponytail: ญัตติมีผลต่อความสัมพันธ์ ชื่อเสียง และความไม่พอใจเท่านั้น ยังไม่สั่งให้โลกทำสงครามหรือทำสัญญาจริง · ยังไม่มีวังหน้า และการชิงราชย์เอง (โหมดกษัตริย์)
+// มติที่ผ่าน (หรือที่กษัตริย์ทรงให้ทำ) มีผลกับโลกจริงผ่าน MOTIONS[..].run · ชิงราชย์: EVENTS.throne ต้นปีเมื่อเรามีที่นั่งและความชอบธรรมถึง THRONE.legit สำเร็จแล้ว h.throne = กรุงศรี แอปให้ผู้เล่นคุมอาณาจักร
+// ponytail: ยังไม่มีวังหน้า
 export const COURT = { seat: 5, sway: 5, king: 3, win: 2, override: .5, strain: 5, coup: 30, coupOdds: .2, merit: 5, npc: { phet: 6, lek: 8, rest: 6 } };
 export const LEGIT = { blood: 40, royal: 20, monk: 20, monkRel: 50, merit: 10, meritMin: 50, foreign: -20, rebel: -10, royalRank: 6, royalRel: 60 };
 export const legit = h => (h.blood ? LEGIT.blood : 0) + (h.wife === 'royal' ? LEGIT.royal : 0) + (h.rel.monk >= LEGIT.monkRel ? LEGIT.monk : 0) + ((h.merit || 0) > LEGIT.meritMin ? LEGIT.merit : 0) + (h.rel.voc >= TOWN.protect ? LEGIT.foreign : 0) + (h.rebel ? LEGIT.rebel : 0);
 export const voice = h => +(RANKS[h.rank || 0].sakdina / 1000 + h.fame / 500).toFixed(1);
 // ญัตติ: king = พระราชประสงค์ (true = อยากให้ผ่าน) · phet, lek = เสียงของออกพระเพทราชาและขุนเหล็ก
 export const MOTIONS = {
-  french: { text: 'ฟอลคอนเสนอให้ทำสัญญาการค้าและรับทหารช่างจากฝรั่งเศส', king: true, phet: false, lek: false },
-  lopburi: { text: 'เกณฑ์แรงงานหัวเมืองเพิ่มเพื่อสร้างวังและป้อมที่ลพบุรี', king: true, phet: false, lek: true },
-  north: { text: 'ยกทัพขึ้นเหนือไปตีเชียงใหม่อีกครั้งในหน้าแล้งนี้', king: true, phet: true, lek: true },
-  hides: { text: 'ยกเลิกสิทธิ์ผูกขาดหนังสัตว์ของฮอลันดา', king: false, phet: true, lek: true },
-  temples: { text: 'ลดคนวัดและข้าพระเพื่อเอาคนเข้ากรมกอง', king: true, phet: false, lek: true },
+  french: { text: 'ฟอลคอนเสนอให้ทำสัญญาการค้าและรับทหารช่างจากฝรั่งเศส', king: true, phet: false, lek: false,
+    run: (st, geo, co) => { if (!st.countries.france) return; (co.pacts ??= []).includes('france') || co.pacts.push('france'); like(st, TOWN.lord, 'france', 20); return 'กรุงศรีทำสัญญาการค้ากับฝรั่งเศส'; } },
+  lopburi: { text: 'เกณฑ์แรงงานหัวเมืองเพิ่มเพื่อสร้างวังและป้อมที่ลพบุรี', king: true, phet: false, lek: true,
+    run: (st, geo, co) => { const i = geo.index.lopburi, p = st.provinces[i]; if (p?.controller !== TOWN.lord) return; p.fort = Math.max(p.fort || 0, 3); co.treasury -= 50; return 'ป้อมลพบุรีขึ้นเป็นชั้น 3 (คลัง −50)'; } },
+  north: { text: 'ยกทัพขึ้นเหนือไปตีเชียงใหม่อีกครั้งในหน้าแล้งนี้', king: true, phet: true, lek: true,
+    run: (st, geo, co) => { const f = st.provinces[geo.index.chiangmai]?.controller; if (!f || f === TOWN.lord || atWar(st, TOWN.lord, f) || allies(st, TOWN.lord).includes(f)) return; return command(st, geo, { type: 'declare', by: TOWN.lord, target: f }).ok ? `กรุงศรีประกาศสงครามกับ${st.countries[f].name}` : undefined; } },
+  hides: { text: 'ยกเลิกสิทธิ์ผูกขาดหนังสัตว์ของฮอลันดา', king: false, phet: true, lek: true,
+    run: (st, geo, co) => { if (!st.countries.dutch) return; like(st, TOWN.lord, 'dutch', -20); co.pacts = (co.pacts || []).filter(x => x !== 'dutch'); return 'ฮอลันดาไม่พอใจ สัญญาการค้ากับกรุงศรีสิ้นสุด'; } },
+  temples: { text: 'ลดคนวัดและข้าพระเพื่อเอาคนเข้ากรมกอง', king: true, phet: false, lek: true,
+    run: (st, geo, co, h) => { co.manpower += 2000; h.rel.monk = (h.rel.monk || 0) - 10; return 'กรุงศรีได้ไพร่เข้ากรมกอง 2,000 คน วัดไม่พอใจ'; } },
 };
 // ลงคะแนน: side = true เห็นด้วย, false ค้าน, null งดออกเสียง คืน [ข้อความ, ผล] แบบเดียวกับตัวเลือกเหตุการณ์
-function vote(h, id, side) {
+function vote(st, geo, h, id, side) {
   const M = MOTIONS[id], N = COURT.npc, rest = rnd(h) < .5, mine = voice(h); let yes = (M.phet ? N.phet : 0) + (M.lek ? N.lek : 0) + (rest ? N.rest : 0), no = N.phet + N.lek + N.rest - yes;
   if (side === true) yes += mine; if (side === false) no += mine; const pass = yes > no, over = pass !== M.king && rnd(h) < COURT.override, done = over ? M.king : pass, rel = {};
   if (side != null) { rel.phet = M.phet === side ? COURT.sway : -COURT.sway; rel.lek = M.lek === side ? COURT.sway : -COURT.sway; rel.narai = M.king === side ? COURT.king : -COURT.king; }
-  if (over) h.court = (h.court || 0) + COURT.strain;
-  return [`สภาลงมติ${pass ? 'เห็นชอบ' : 'ไม่เห็นชอบ'} (${yes.toFixed(1)} ต่อ ${no.toFixed(1)} เสียงของคุณ ${mine})${over ? ` แต่สมเด็จพระนารายณ์ทรงค้านมติสภาและให้${done ? 'ทำ' : 'ระงับ'}ตามพระราชประสงค์ ขุนนางไม่พอใจมากขึ้น (เป็น ${h.court})` : ''}`, { rel, fame: side != null && side === pass && !over ? COURT.win : 0 }];
+  if (over) h.court = (h.court || 0) + COURT.strain; const co = st?.countries[TOWN.lord], fx = done && co && M.run(st, geo, co, h);
+  return [`สภาลงมติ${pass ? 'เห็นชอบ' : 'ไม่เห็นชอบ'} (${yes.toFixed(1)} ต่อ ${no.toFixed(1)} เสียงของคุณ ${mine})${over ? ` แต่สมเด็จพระนารายณ์ทรงค้านมติสภาและให้${done ? 'ทำ' : 'ระงับ'}ตามพระราชประสงค์ ขุนนางไม่พอใจมากขึ้น (เป็น ${h.court})` : ''}${fx ? ' · ' + fx : ''}`, { rel, fame: side != null && side === pass && !over ? COURT.win : 0 }];
 }
 for (const [id, M] of Object.entries(MOTIONS)) EVENTS['council_' + id] = { auto: true, title: 'ประชุมสภาขุนนาง', text: `ญัตติ: ${M.text} · พระราชประสงค์คือ${M.king ? 'ให้ผ่าน' : 'ไม่ให้ผ่าน'} · ออกพระเพทราชา${M.phet ? 'เห็นด้วย' : 'ค้าน'} ขุนเหล็ก${M.lek ? 'เห็นด้วย' : 'ค้าน'}`,
-  choices: [{ label: 'เห็นด้วย', e: (st, geo, h) => vote(h, id, true) }, { label: 'ค้าน', e: (st, geo, h) => vote(h, id, false) }, { label: 'งดออกเสียง', e: (st, geo, h) => vote(h, id, null) }] };
+  choices: [{ label: 'เห็นด้วย', e: (st, geo, h) => vote(st, geo, h, id, true) }, { label: 'ค้าน', e: (st, geo, h) => vote(st, geo, h, id, false) }, { label: 'งดออกเสียง', e: (st, geo, h) => vote(st, geo, h, id, null) }] };
+// ชิงราชย์: โอกาส = 10% + ความชอบธรรม ÷ 200 + ความไม่พอใจของขุนนาง ÷ 100 + เสียงในสภา ÷ 50 (สูงสุด 90%) · พลาดแล้วถูกถอดยศ ชื่อเสียงหาย และนับว่าเคยกบฏ
+export const THRONE = { legit: 30, base: .1, max: .9, fame: 100 };
+export const throneOdds = h => Math.min(THRONE.max, THRONE.base + legit(h) / 200 + (h.court || 0) / 100 + voice(h) / 50);
+EVENTS.throne = { auto: true, title: 'โอกาสชิงราชบัลลังก์', text: 'ขุนนางกลุ่มหนึ่งลอบมาหาในยามวิกาล ว่าถ้าท่านลุกขึ้นตอนนี้ กรมกองในพระนครจะเปิดประตูให้',
+  choices: [{ label: 'ชิงราชย์', e: (st, geo, h) => { const co = st.countries[TOWN.lord], ok = co && rnd(h) < throneOdds(h);
+    if (ok) { Object.assign(co, { ruler: h.name, name: `กรุงศรีอยุธยา (${h.name})` }); h.throne = TOWN.lord; h.rank = RANKS.length - 1; return ['ประตูพระนครเปิด ขุนนางเข้าเฝ้าถวายบังคม ท่านขึ้นครองกรุงศรีอยุธยา', { fame: THRONE.fame }]; }
+    h.rank = 0; h.rebel = true; h.court = 0; return ['แผนรั่วไหล ทหารรักษาพระองค์ล้อมจับคนของท่าน ท่านรอดมาได้แต่ถูกถอดยศเป็นไพร่', { fame: -THRONE.fame }]; } },
+    { label: 'ยังไม่ถึงเวลา', e: ['ท่านส่งพวกเขากลับไปเงียบ ๆ', {}] }] };
+
 // เรียกจาก fateMonth: กลางปีมีญัตติเข้าสภาถ้าเรามีที่นั่ง · ต้นปีพระเพทราชาอาจยึดอำนาจถ้าขุนนางไม่พอใจมากและเราเคยช่วยพระนารายณ์ไว้
 function courtMonth(st, h) {
-  const co = st.countries[TOWN.lord]; if (!co) return;
+  const co = st.countries[TOWN.lord]; if (!co || h.throne) return;
+  if (st.day % 360 === 90 && !h.event && (h.rank || 0) >= COURT.seat && legit(h) >= THRONE.legit && !h.done.slice(-3).includes('throne')) { h.event = 'throne'; return; }
   if (st.day % 360 === 0 && h.bent?.includes('revolution') && !h.coup && (h.court || 0) >= COURT.coup && /นารายณ์/.test(co.ruler || '') && rnd(h) < COURT.coupOdds) {
     Object.assign(co, { name: 'กรุงศรีอยุธยา (สมเด็จพระเพทราชา)', ruler: 'สมเด็จพระเพทราชา', born: 1632 }); h.coup = true; note(h, st.day, 'ขุนนางที่ไม่พอใจมานานหนุนพระเพทราชายึดอำนาจ ประวัติศาสตร์วกกลับมาทางเดิมช้าไปไม่กี่ปี'); }
   if (st.day % 360 === 180 && !h.event && (h.rank || 0) >= COURT.seat && /นารายณ์/.test(co.ruler || '')) { const ids = Object.keys(MOTIONS).filter(id => 'council_' + id !== h.last); h.event = h.last = 'council_' + ids[int(h, 0, ids.length - 1)]; }
