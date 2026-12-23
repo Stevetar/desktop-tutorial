@@ -3,8 +3,8 @@ import { eraWorld, ERAS, LAYOUT } from './era.js';
 import { chronicle } from './history.js';
 import { newHero, act as heroAct, monthEnd, choose, ACTIONS, EVENTS as HEV, KIT, gearUp, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, REST, IN_TOWN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise } from './hero.js';
 const CARE_BTN = { census: `📜 สักเลก ${CARE.census.cost}฿`, patrol: '🗡 ปราบโจร', temple: `🛕 บูรณะวัด ${CARE.temple.cost}฿`, grain: `🌾 ซื้อข้าว ${CARE.grain.cost}฿`, canal: `🚣 ขุดคลอง ${CARE.canal.cost}฿`, office: `🏛 ตั้งกรมการ ${CARE.office.cost}฿` };
-import { command, PRICE, maxLv, seaWay, landWay, tradeGain, pirateOdds, campOf, UNIT_TYPES, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, goodsBook, envoyScore, ENVOY, REGION, inRegion, missionScore, ASKS, PLEDGE, TRAITS, MAIL, factionBook, pactWith, matsFor, honor as simHonor, migrate, TERRAIN, oreOdds, freeShips, lairOdds } from './sim.js';
-import { TREK, BANDS, seek, target, fightOdds, place, goTo, halt, trekDay, goHome, wages, claimOre } from './trek.js';
+import { command, PRICE, maxLv, seaWay, landWay, tradeGain, pirateOdds, campOf, UNIT_TYPES, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, armyCost, marchSpeed, pathDays, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, goodsBook, envoyScore, ENVOY, REGION, inRegion, missionScore, ASKS, PLEDGE, TRAITS, MAIL, factionBook, pactWith, matsFor, honor as simHonor, migrate, TERRAIN, oreOdds, freeShips, lairOdds } from './sim.js';
+import { TREK, BANDS, bandSpeed, seek, target, fightOdds, place, goTo, halt, trekDay, goHome, heroSpeed, wages, claimOre } from './trek.js';
 import { sprite, kitOf, landmarks, ERA, REALM, UNIT } from './sprites.js';
 import { h2, fbm, inBox, DES, STP, elevAt, isPlain, wetAt, terrainAt } from './terrain.js';
 const landTxt = k => TERRAIN[k] ? `${TERRAIN[k].icon} ${TERRAIN[k].name}: ${TERRAIN[k].note}` : '';
@@ -211,10 +211,10 @@ function simStacks() {
     const s = geo.seats[a.prov], nx = a.path && geo.seats[a.path[0]], leg = nx && edge(geo, a.prov, a.path[0]), f = leg ? Math.min(1, a.km / leg[1]) : 0;
     const [[lon, lat], ahead] = nx ? wayCut(legWay(a.prov, a.path[0]), f) : [[s.lon, s.lat], []], men = armyMen(a);
     const units = Object.entries(a.units).map(([u, c]) => { const t = unitOf(sim, u); return { label: t?.name || u, count: c, tech: t?.tech || 2, power: Math.round(c * 1.3 ** ((t?.tech || 2) - 2)) }; });
-    const tech = Math.max(2, ...units.map(u => u.tech)), km = a.path ? a.path.reduce((n, v, i) => n + edge(geo, i ? a.path[i - 1] : a.prov, v)[1], 0) - a.km : 0;
+    const tech = Math.max(2, ...units.map(u => u.tech));
     return { id: a.id, owner: a.owner, label: `กองทัพ ${a.id}${a.retreat ? ' (กำลังถอย)' : ''}`, general: a.general, lon, lat, men, tech, stars: tech >= 8 ? 3 : tech >= 5 ? 2 : tech >= 3 ? 1 : 0, morale: Math.round(a.morale * 100),
       power: units.reduce((n, u) => n + u.power, 0), units, battle: !a.retreat && sim.armies.some(o => o.prov === a.prov && !o.retreat && atWar(sim, a.owner, o.owner)),
-      ...(a.path ? { via: [...new Set([a.prov, ...a.path].map(i => TERRAIN[geo.seats[i].terrain]).filter(t => t?.march > 1).map(t => t.icon + ' ' + t.name))], path: [[lon, lat], ...ahead, ...a.path.slice(1).flatMap((v, i) => legWay(a.path[i], v).slice(1))], dep: sim.day, days: Math.max(1, km / SR.armySpeed) } : {}) };
+      ...(a.path ? { via: [...new Set([a.prov, ...a.path].map(i => TERRAIN[geo.seats[i].terrain]).filter(t => t?.march > 1).map(t => t.icon + ' ' + t.name))], path: [[lon, lat], ...ahead, ...a.path.slice(1).flatMap((v, i) => legWay(a.path[i], v).slice(1))], dep: sim.day, days: Math.max(1, pathDays(geo, a, a.path) - a.km / marchSpeed(a)) } : {}) };
   });
 }
 // a realm at a glance from where we stand: ruler, strength against ours, relations
@@ -667,7 +667,8 @@ if (SIM) {
   state = simView();
 }
 // ---------- real-time clock: the page owns game time; patches carry it in a `clock` op so replays and other devices agree ----------
-const SPEEDS = [1, 2, 5], DAY_SEC = 1.5; // 1× = one game day per 1.5 s
+const daySec = () => SIM && sim?.hero && !sim.hero.dead ? WALK_SEC : DAY_SEC;
+const SPEEDS = [1, 2, 5], DAY_SEC = 1.5, WALK_SEC = 2.5; // 1× = one game day per 1.5 s, or 2.5 s when playing a character, so people on the map walk instead of dart
 let simDay = state.clock?.day ?? 0, speed = 1, running = false, anT = 0, shownDay = -1, clockSaved = 0, reports = [];
 if (!SIM) try { simDay = Math.max(simDay, +localStorage.getItem(KEY + '.day') || 0); reports = JSON.parse(localStorage.getItem(KEY + '.reports') || '[]'); } catch {}
 const stuck = new Set(); // tasks whose completion patch was refused, so the loop doesn't retry every frame
@@ -860,7 +861,7 @@ function completeTask(t) { // a due task becomes an ordinary patch: its `then` o
 function tickSim(dt) {
   if (SIM) {
     if (!sim.player && !sim.hero || sim.hero?.event) return setRunning(false);
-    simDay += dt * speed / DAY_SEC; anT += dt * 1000 * speed;
+    simDay += dt * speed / daySec(); anT += dt * 1000 * speed;
     let moved = false, big = null; for (let k = 0; k < 10 && sim.day < Math.floor(simDay); k++) { step(sim, geo); big = chronicle(sim, geo).find(e => e.id) || big; moved = true; campDay(); if (heroDay()) break; }
     if (sim.hero) big = sim.hero.event;
     if (big || sim.log.at(-1)?.day === sim.day && ['offer', 'envoy', 'mail'].includes(sim.log.at(-1).t) && sim.log.at(-1).target === sim.player) { setRunning(false); if (sim.envoy || sim.mail?.length) openEnvoy(true); } // history and peace offers stop the clock so the player can answer
@@ -868,7 +869,7 @@ function tickSim(dt) {
     if (moved) { commitSim(true); if (sim.day - simSaved >= SR.monthDays) saveSim(); }
     return;
   }
-  simDay += dt * speed / DAY_SEC; anT += dt * 1000 * speed;
+  simDay += dt * speed / daySec(); anT += dt * 1000 * speed;
   if (Math.floor(simDay) !== shownDay) renderClock();
   const due = (state.tasks || []).filter(t => taskDue(t) <= simDay && !stuck.has(t.id)).sort((a, b) => taskDue(a) - taskDue(b))[0];
   if (due) completeTask(due);
@@ -1085,14 +1086,16 @@ function bandInfo(id) {
   const h = sim.hero, b = target(sim, geo, h, id), B = BANDS[b?.k], info = $('info'); if (!b) return; const foe0 = h.foe; h.foe = id; const p = fightOdds(h); h.foe = foe0;
   const go = el('button', b.fight ? '🏃 รีบเข้าไปที่วงต่อสู้' : B.foe ? '⚔ ไล่ตามไปสู้' : '🚶 เข้าไปหา', 'gold'); go.onclick = () => heroSeek(id);
   info.replaceChildren(...[el('h3', `${B.name} ${b.n} คน`), b.by && el('p', cname(b.by), 'dim'), b.fight ? el('p', '⚔ กำลังสู้กันอยู่') : b.way && b.to != null ? el('p', `กำลังไป${geo.seats[b.to].name}`) : !B.foe && el('p', B.local ? 'คนแถวนี้' : 'กำลังหยุดพัก'),
-    b.hunt && el('p', 'กำลังไล่ตามคุณ', 'dis'), h.ai?.trust >= KIT.advise && el('p', `${h.ai.name}: ถ้าสู้กันเรามีโอกาสชนะ ${Math.round(p * 100)}%`, p >= .5 ? 'adv' : 'dis'), h.ride?.id === id ? el('p', 'คุณกำลังเดินไปกับเขา', 'adv') : go].filter(Boolean)); info.hidden = false;
+    !b.army && el('p', `🥾 เดินวันละ ${Math.round(bandSpeed(b))} กม. · เราเดินวันละ ${Math.round(heroSpeed(h))} กม.`, 'dim'), b.hunt && el('p', 'กำลังไล่ตามคุณ', 'dis'), h.ai?.trust >= KIT.advise && el('p', `${h.ai.name}: ถ้าสู้กันเรามีโอกาสชนะ ${Math.round(p * 100)}%`, p >= .5 ? 'adv' : 'dis'), h.ride?.id === id ? el('p', 'คุณกำลังเดินไปกับเขา', 'adv') : go].filter(Boolean)); info.hidden = false;
 }
+// how the army's size weighs on the road: its pace and what it eats (1 kg of rice a man a day)
+function armyRoad(id) { const a = sim.armies.find(x => x.id === id); return a ? el('p', `🥾 เดินวันละ ${Math.round(marchSpeed(a))} กม. · 🌾 กินข้าววันละ ${(armyMen(a) / 1000).toFixed(1)} ตัน · ค่าบำรุงเดือนละ ${armyCost(a, a.abroad > 0).toFixed(1)}฿${a.path ? ' (กำลังเดินทัพ แพงขึ้น)' : ''}`, 'dim') : ''; }
 function armyInfo(a) {
   const fac = state.factions[a.owner], info = $('info'), [alon, alat] = marchPos(a, simDay), near = state.sites.filter(s => !fogged(s.lon, s.lat)).sort((p, q) => Math.hypot(p.lon - alon, p.lat - alat) - Math.hypot(q.lon - alon, q.lat - alat))[0];
   const mods = modifiers(state, a.owner).filter(m => ['land', 'all'].includes(m.type));
   const order = el('button', 'สั่งการหน่วยนี้ทางแชท', 'gold'); order.onclick = () => { $('chatIn').value = `สั่ง${a.label}${a.owner === PLAYER ? '' : ' (' + fac.name + ')'}: `; grow(); openDock(true); $('chatIn').focus(); };
   info.replaceChildren(el('h3', `${'★'.repeat(a.stars || 0)} ${a.label}`), el('p', fac?.name || a.owner, 'dim'),
-    el('p', `กำลังพล ${fmt(a.men)} นาย · กำลังรบ ${fmt(a.power)}`), el('p', `เทค ${a.tech} · ${LAND_TECH[a.tech] || ''}`), el('p', `ขวัญกำลังใจ ${Math.round(a.morale)}%${a.battle ? ' · ⚔ กำลังรบ' : ''}`),
+    el('p', `กำลังพล ${fmt(a.men)} นาย · กำลังรบ ${fmt(a.power)}`), ...(SIM ? [armyRoad(a.id)] : []), el('p', `เทค ${a.tech} · ${LAND_TECH[a.tech] || ''}`), el('p', `ขวัญกำลังใจ ${Math.round(a.morale)}%${a.battle ? ' · ⚔ กำลังรบ' : ''}`),
     ...(near ? [el('p', `ใกล้ ${near.name}`, 'dim')] : []),
     ...(a.path ? (() => { const end = a.path.at(-1), dest = state.sites.find(s => Math.hypot(s.lon - end[0], s.lat - end[1]) < .3); return [el('p', `🚩 กำลังเดินทัพ${dest ? 'ไป ' + dest.name : ''} · ถึงในอีก ${Math.max(0, Math.ceil(a.dep + a.days - simDay))} วัน${a.via?.length ? ' · ทางช้าเพราะผ่าน ' + a.via.join(' ') : ''}`)]; })() : []),
     ...(a.general ? [el('p', `แม่ทัพ: ${a.general.name} · ฝีมือ ${'★'.repeat(a.general.skill) || '-'} (+${a.general.skill * 10}%)`)] : []),

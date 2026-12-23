@@ -1,7 +1,7 @@
 // node map/sim.test.js — headless checks for the simulation core: geography, routing, a 10-year soak, determinism
 import assert from 'node:assert/strict';
 import { SEED, LAND } from './world.js';
-import { landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor, addRealm, orderGuide, applyOrders, unitOf, resolveProv, canPass, truce, opinion, supplyOf, outbreak, aiPerk, freeShips, lairOdds, seaWay, migrate, tradeGain, pirateOdds, maxLv, BUILDINGS, goodsBook, landlord, envoyScore, GOODS, might, missionScore, missionDays, MAIL, perksOf, perkK, factionBook, matsFor, honor, pactWith, capOf, REGION, provIn } from './sim.js';
+import { pathDays, marchSpeed, armyCost, landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor, addRealm, orderGuide, applyOrders, unitOf, resolveProv, canPass, truce, opinion, supplyOf, outbreak, aiPerk, freeShips, lairOdds, seaWay, migrate, tradeGain, pirateOdds, maxLv, BUILDINGS, goodsBook, landlord, envoyScore, GOODS, might, missionScore, missionDays, MAIL, perksOf, perkK, factionBook, matsFor, honor, pactWith, capOf, REGION, provIn } from './sim.js';
 
 const t0 = Date.now(), geo = buildGeo(SEED.sites, landRaster(LAND));
 const N = geo.seats.length, P = id => geo.index[id];
@@ -430,3 +430,8 @@ for (const odds of [RULES.prospectOdds, 9]) { const o0 = RULES.prospectOdds; RUL
   const extra = [{ id: 'zz-new', name: 'ใหม่', lon: 101.9, lat: 15.9, owner: 'neutral', pop: 1000, walls: 0, reach: 1 }], g2 = buildGeo([extra[0], ...SEED.sites], landRaster(LAND)); fo.squads = [{ id: 1, n: 1, at: port }]; fo.routes = [{ from: port, to: lairAt, n: 1, way: [], km: 1 }]; migrate(g, geo, g2, SEED.factions);
   assert.equal(g2.seats[fo.squads[0].at].id, geo.seats[port].id); assert.equal(g2.seats[fo.routes[0].from].id, geo.seats[port].id); console.log('squadrons and lairs ok'); }
 console.log('ok');
+// weight on the road: a big army is slower and dearer on the march, by land only
+{ const st = newGame(geo, SEED.factions), a = st.armies.find(x => x.owner === 'ava'), u = Object.keys(a.units)[0], to = geo.adj[a.prov].map(e => e[0]).find(j => command(structuredClone(st), geo, { type: 'move', army: a.id, to: j, by: 'ava' }).ok);
+  const run = men => { const g = structuredClone(st), x = g.armies.find(y => y.id === a.id); x.units = { [u]: men }; x.km = 0; x.path = [to]; step(g, geo); return [x.km, armyCost(x), marchSpeed(x)]; }, s = run(1000), b = run(10000);
+  assert.equal(s[2], RULES.armySpeed); assert.equal(b[2], RULES.armySpeed * .75); assert.ok(s[0] > b[0] && b[0] > 0); assert.ok(armyCost({ units: { x: 1000 }, road: 30 }) === 1.5 * armyCost({ units: { x: 1000 } })); assert.ok(pathDays(geo, { ...a, units: { [u]: 1e5 } }, [to]) > pathDays(geo, { ...a, units: { [u]: 500 } }, [to]));
+  console.log('march weight ok'); }

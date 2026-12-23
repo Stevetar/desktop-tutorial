@@ -4,21 +4,23 @@
 // h.seek = กองที่เรากำลังตามไปหา · h.ride = กองที่เราเดินไปด้วย {id, pay} · id เป็นเลข = กองใน h.bands, 'a12' = กองทัพ 12 ของ sim
 // กติกาทั้งหมดเป็นสูตร ไม่มี AI ตัดสิน · ponytail: มีเฉพาะกองรอบตัวผู้เล่น (TREK.max กอง) ไม่ได้จำลองทั้งโลก
 import { EVENTS, ACTIONS, KIT, TOWN, kitNeed, kitChoice, gearUp, note, rnd, int, REST, ACTS } from './hero.js';
-import { dist, landWay, seaWay, inRegion, RULES, armyMen, TERRAIN, ORE, GOODS } from './sim.js';
+import { dist, landWay, seaWay, inRegion, RULES, armyMen, load, TERRAIN, ORE, GOODS } from './sim.js';
 import { terrainAt } from './terrain.js';
-export const TREK = { speed: 38, slow: .3, slowMen: 200, steps: 6, sail: 110, fare: 5, farePer: 100, // กม. ต่อวัน · คนยิ่งมากยิ่งช้า · ค่าเรือ 5 + 1 ต่อ 100 กม.
+export const TREK = { speed: 30, free: 10, hear: 1200, food: .3, steps: 6, sail: 110, fare: 5, farePer: 100, // กม. ต่อวัน · เกิน free คนเริ่มช้า (สูตร load ใน sim.js ใช้ร่วมกับกองทัพ) · hear = ได้ยินข่าวศึกในรัศมีนี้ · food = ค่าเสบียงคนคุ้มกันต่อคนต่อเดือนที่อยู่บนทาง · ค่าเรือ 5 + 1 ต่อ 100 กม.
   town: 14, sight: 80, drone: 160, chase: 45, touch: 6, max: 16, local: 32, foes: 4, spawn: .22, near: 40, far: 110, wild: 22, life: 60, lost: 300,
   range: 200, prey: 35, fight: 4, news: 90, calm: 40, peace: 5, // town = ระยะที่นับว่าอยู่ในเมือง · calm = วันที่กองเดิมไม่กลับมายุ่ง · peace = วันพักหลังปะทะที่ยังไม่มีกองใหม่ไล่ · local = คนท้องถิ่น (นอกโควตา max) อยู่ในรัศมีนี้รอบตัวเรา ให้เห็นคนเดินตอนซูมใกล้ · wild = โจรไม่ตั้งซุ่มใกล้เมืองกว่านี้
   hire: 5, hirePay: 10, wage: .2, guard0: 10, guardFame: 5, guardMax: 200, find: .3 };
 export const BANDS = { // w = ความถี่ที่เจอ · speed = กม. ต่อวันตอนรีบ (เดินทางปกติ 80%)
-  forest: { name: 'โจรป่า', icon: 'bandit', n: [3, 7], speed: 33, foe: true, w: 5 }, desert: { name: 'ทหารหนีทัพ', icon: 'bandit', n: [7, 14], speed: 28, foe: true, w: 2 }, rider: { name: 'โจรม้า', icon: 'rider', n: [3, 5], speed: 44, foe: true, w: 1 },
-  trader: { name: 'กองคาราวาน', icon: 'trader', n: [6, 14], speed: 26, w: 5, meet: 'meetTrader' }, patrol: { name: 'กองลาดตระเวน', icon: 'patrol', n: [15, 40], speed: 36, w: 4, meet: 'meetPatrol' }, folk: { name: 'ชาวบ้านอพยพ', icon: 'folk', n: [4, 12], speed: 20, w: 2, meet: 'meetFolk' },
-  monk: { name: 'พระธุดงค์', icon: 'monk', n: [1, 3], speed: 22, w: 1, meet: 'meetMonk' }, noble: { name: 'ขบวนขุนนาง', icon: 'noble', n: [12, 25], speed: 24, w: 1, meet: 'meetNoble' },
-  farmer: { name: 'ชาวนาต้อนควาย', icon: 'farmer', n: [1, 4], speed: 9, w: 4, local: true, meet: 'meetLocal' }, peddler: { name: 'หาบเร่', icon: 'peddler', n: [1, 2], speed: 12, w: 3, local: true, meet: 'meetLocal' },
+  forest: { name: 'โจรป่า', icon: 'bandit', n: [3, 7], speed: 24, foe: true, w: 5 }, desert: { name: 'ทหารหนีทัพ', icon: 'bandit', n: [7, 14], speed: 22, foe: true, w: 2 }, rider: { name: 'โจรม้า', icon: 'rider', n: [3, 5], speed: 35, foe: true, w: 1 },
+  trader: { name: 'กองคาราวาน', icon: 'trader', n: [6, 14], speed: 20, w: 5, meet: 'meetTrader' }, patrol: { name: 'กองลาดตระเวน', icon: 'patrol', n: [15, 40], speed: 32, w: 4, meet: 'meetPatrol' }, folk: { name: 'ชาวบ้านอพยพ', icon: 'folk', n: [4, 12], speed: 15, w: 2, meet: 'meetFolk' },
+  monk: { name: 'พระธุดงค์', icon: 'monk', n: [1, 3], speed: 18, w: 1, meet: 'meetMonk' }, noble: { name: 'ขบวนขุนนาง', icon: 'noble', n: [12, 25], speed: 18, w: 1, meet: 'meetNoble' },
+  farmer: { name: 'ชาวนาต้อนควาย', icon: 'farmer', n: [1, 4], speed: 7, w: 4, local: true, meet: 'meetLocal' }, peddler: { name: 'หาบเร่', icon: 'peddler', n: [1, 2], speed: 10, w: 3, local: true, meet: 'meetLocal' },
 };
 const P = a => ({ lon: a[0], lat: a[1] }), km = (a, b) => dist(P(a), P(b)), lerp = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
 export const guardCap = h => Math.min(TREK.guardMax, TREK.guard0 + Math.floor(h.fame / TREK.guardFame));
-export const heroSpeed = h => TREK.speed * (1 - TREK.slow * Math.min(1, (h.guards || 0) / TREK.slowMen));
+export const heroSpeed = h => TREK.speed * load(1 + (h.guards || 0), TREK.free);
+// กองใหญ่กว่าขนาดเล็กสุดของพวกตัวเองเดินช้าลงด้วยสูตรเดียวกัน
+export const bandSpeed = b => BANDS[b.k].speed * load(b.n, BANDS[b.k].n[0]);
 export const townAt = (st, geo, pos) => { let best = null, bd = TREK.town; for (const t of st.settlements) if (t.seat) { const d = km(pos, [geo.seats[t.prov].lon, geo.seats[t.prov].lat]); if (d < bd) { bd = d; best = t.prov; } } return best; };
 // เซฟเก่าและเกมใหม่: เริ่มยืนที่เมืองที่อาศัย
 export function place(st, geo, h) { if (!h.pos) { const s = geo.seats[h.prov]; h.pos = h.was = [s.lon, s.lat]; h.way = null; } h.trod ??= [h.prov]; if (h.bv !== 2) { h.bv = 2; h.bands = []; for (let i = 0; i < TREK.max; i++) spawn(st, geo, h, true); locals(st, geo, h); } h.inTown = townAt(st, geo, h.pos); return h; }
@@ -82,7 +84,7 @@ const toward = (geo, b, to, d) => { const L = km(b.pos, to), p = L <= d ? [...to
 const away = (geo, b, from, d) => toward(geo, b, lerp(from, b.pos, 1 + 300 / Math.max(1, km(from, b.pos))), d);
 // หนึ่งวัน: ทุกกองและตัวเราขยับพร้อมกันเป็นช่วงย่อย เจอกันเมื่อไหร่เวลาหยุดให้ตัดสินใจ คืนรายการข่าว (ถ้ามี)
 export function trekDay(st, geo, h) {
-  place(st, geo, h); if (h.dead || h.event) return; if (st.day % REST === 0 && st.day % RULES.monthDays) h.acts = Math.min(ACTS, h.acts + 1); const day = st.day, from = h.inTown, moving = !!(h.way || h.seek), say = []; h.was = h.pos; for (const b of h.bands) b.was = b.pos;
+  place(st, geo, h); if (h.dead || h.event) return; if (st.day % REST === 0 && st.day % RULES.monthDays) h.acts = Math.min(ACTS, h.acts + 1); const day = st.day, from = h.inTown, moving = !!(h.way || h.seek), say = []; if (moving && !h.sail) h.road = (h.road || 0) + 1; h.was = h.pos; for (const b of h.bands) b.was = b.pos;
   h.bands = h.bands.filter(b => (!BANDS[b.k].foe || day - b.born < TREK.life) && km(b.pos, h.pos) < (BANDS[b.k].local ? TREK.local * 2 : TREK.lost) && b.n > 0); if (h.sail) h.bands = []; locals(st, geo, h);
   if (!h.sail && rnd(h) < TREK.spawn) spawn(st, geo, h);
   const peace = day < (h.peace || 0), mine = (h.sail ? TREK.sail : heroSpeed(h) * pace(h.pos)) / TREK.steps, power = might(h), S = TREK.steps;
@@ -96,7 +98,7 @@ export function trekDay(st, geo, h) {
     else if (h.way) walk(h, mine);
     if (h.sail) continue; const safe = townAt(st, geo, h.pos) != null, guarded = h.ride && (typeof h.ride.id === 'string' || h.bands.find(b => b.id === h.ride.id)?.k === 'patrol');
     for (const b of h.bands) {
-      if (b.fight) continue; const B = BANDS[b.k], v = B.speed * pace(b.pos) / S, d = km(b.pos, h.pos); b.hunt = false;
+      if (b.fight) continue; const B = BANDS[b.k], v = bandSpeed(b) * pace(b.pos) / S, d = km(b.pos, h.pos); b.hunt = false;
       if (!B.foe) { const foe = b.k === 'patrol' && nearest(h, b, TREK.chase, x => BANDS[x.k].foe && !x.fight); if (foe && !(h.ride?.id === b.id)) toward(geo, b, foe.pos, v); else if (b.way) { walk(b, v * .8); if (!b.way) b.rest = day + int(h, 1, 4); } if (foe && km(b.pos, foe.pos) < TREK.touch) clash(foe, b, day); continue; }
       const cop = nearest(h, b, TREK.prey, x => x.k === 'patrol'), scared = d < TREK.prey && power > 2 * b.n && !safe && h.seek !== b.id ? h : d < TREK.prey && h.seek === b.id && power > 1.3 * b.n ? h : null, run = cop || scared;
       const prey = nearest(h, b, TREK.prey, x => (x.k === 'trader' || x.k === 'folk') && !x.fight && x.n < b.n * 3); b.hunt = !run && !safe && !guarded && d < TREK.chase && !peace && day >= (b.calm || 0);
@@ -125,12 +127,17 @@ const ally = h => { const b = h.ride && h.bands?.find(b => b.id === h.ride.id); 
 export const might = h => 1 + ally(h) + (h.guards || 0) + (h.hp ?? 100) / 100 + (kitNeed(gearUp(h), 'drone') ? 0 : 1.5) + h.kit.length / 4;
 const cl = (v, a, b) => Math.max(a, Math.min(b, v));
 export const fightOdds = h => { const n = foe(h)?.n || 1, m = might(h); return cl(m ** 1.5 / (m ** 1.5 + n ** 1.5), .05, .95); };
-export const fleeOdds = h => { const b = foe(h); return b ? cl(.5 + (heroSpeed(h) - BANDS[b.k].speed) / 30 - (h.guards || 0) / 200, .1, .9) : 1; };
+export const fleeOdds = h => { const b = foe(h); return b ? cl(.5 + (heroSpeed(h) - bandSpeed(b)) / 30 - (h.guards || 0) / 200, .1, .9) : 1; };
 const nearFoe = h => h.bands ? nearest(h, { pos: h.pos }, 150, b => BANDS[b.k].foe && !b.fight) : null;
 const duel = h => { const a = foe(h), b = a?.fight && h.bands.find(x => x.id === a.fight.with); return a && b ? BANDS[a.k].foe ? [a, b] : [b, a] : []; };
 const helpOdds = h => { const [f, v] = duel(h); if (!f || !v) return 1; const m = might(h) + v.n * (v.k === 'patrol' ? 1 : .4); return cl(m ** 1.5 / (m ** 1.5 + f.n ** 1.5), .05, .95); };
 const compass = (a, b) => ['ตะวันออก', 'ตะวันออกเฉียงเหนือ', 'เหนือ', 'ตะวันตกเฉียงเหนือ', 'ตะวันตก', 'ตะวันตกเฉียงใต้', 'ใต้', 'ตะวันออกเฉียงใต้'][Math.round(Math.atan2(b[1] - a[1], b[0] - a[0]) / (Math.PI / 4) + 8) % 8];
-const newsOf = (st, id) => { const c = st.countries[id], w = (st.wars || []).filter(w => w.includes(id)).map(w => st.countries[w[0] === id ? w[1] : w[0]]?.name).filter(Boolean), all = (st.wars || []).slice(-3).map(w => w.slice(0, 2).map(x => st.countries[x]?.name || x).join(' รบกับ ')); return w.length ? `${c.name}กำลังรบกับ${w.join(' และ')}` : all.length ? `บ้านเราสงบอยู่ แต่ได้ยินว่า${all.join(' และ')}` : 'ช่วงนี้ไม่มีศึกที่ไหนเลย'; };
+// ข่าวเดินทางได้ไกลเท่าคนเดินทาง: ศึกที่ทั้งสองฝ่ายมีแผ่นดินในรัศมี hear เท่านั้น
+export function newsOf(st, geo, h, id) {
+  const near = new Set(st.provinces.filter((p, i) => p.owner && km(seatOf(geo, i), h.pos) < TREK.hear).map(p => p.owner)), name = x => st.countries[x]?.name || x, wars = (st.wars || []).filter(w => near.has(w[0]) && near.has(w[1]));
+  const own = wars.filter(w => w.includes(id)).map(w => name(w[0] === id ? w[1] : w[0])), rest = wars.filter(w => !w.includes(id)).slice(-2).map(w => `${name(w[0])}รบกับ${name(w[1])}`), f = nearFoe(h);
+  return [own.length ? `${name(id)}กำลังรบกับ${own.join(' และ')}` : !rest.length && 'แถวนี้ยังสงบ ไม่มีศึก', rest.length && `ได้ยินว่า${rest.join(' และ')}`, f && `ระวัง${BANDS[f.k].name} ${f.n} คนทาง${compass(h.pos, f.pos)} ราว ${Math.round(km(h.pos, f.pos))} กม.`].filter(Boolean).join(' ');
+}
 const ownArmy = (h, st) => { const a = st?.armies?.find(a => 'a' + a.id === h.foe); return !a || !st.player || a.owner !== st.player ? 'ไม่ใช่กองทัพของเรา' : armyMen(a) < 100 && 'ทหารเหลือน้อยเกินไป'; };
 const toll = h => Math.min(h.money, 5 + (foe(h)?.n || 0) * 2);
 // แพ้: เสียเงินครึ่งหนึ่ง คนคุ้มกันล้มหาย บาดเจ็บ แล้วมีคนหามไปส่งเมืองที่ใกล้ที่สุด (ไม่ตายคาสนาม)
@@ -164,7 +171,7 @@ Object.assign(EVENTS, {
     choices: [
       { label: 'บอกที่ซุ่มของโจร', need: h => !nearFoe(h) && 'ยังไม่เห็นโจรแถวนี้', e: (st, geo, h) => { const x = nearFoe(h), b = foe(h); if (x && b) { x.pos = x.was = lerp(x.pos, b.pos, .9); clash(x, b, st.day); } return ['นายกองพาทหารบุกไปทันที แล้วแบ่งเงินรางวัลนำจับให้คุณ', { money: 8, fame: 2 }]; } },
       { label: 'ขอเดินทางไปด้วย (โจรไม่กล้าเข้าใกล้)', need: h => !foe(h)?.way && 'เขาหยุดพักอยู่', e: (st, geo, h) => { const b = foe(h); h.ride = { id: b.id }; h.way = null; return [`นายกองพยักหน้าให้เดินท้ายแถวไปจนถึง${geo.seats[b.to].name}`, {}]; } },
-      { label: 'ถามทางและข่าวบ้านเมือง', e: (st, geo, h) => [newsOf(st, foe(h)?.by), {}] },
+      { label: 'ถามทางและข่าวบ้านเมือง', e: (st, geo, h) => [newsOf(st, geo, h, foe(h)?.by), {}] },
       { label: 'โจมตีทหาร', harsh: true, tip: h => fightOdds(h), e: (st, geo, h) => { const b = foe(h), n = b?.n || 20, own = b?.by === 'ayutthaya' ? { rel: { narai: -20, phet: -10 } } : {}, win = rnd(h) < fightOdds(h); if (!win) return ['ทหารรุมจับคุณมัดมือ ริบเงิน แล้วโยนไว้หน้าประตูเมือง', { ...beaten(st, geo, h), fame: -5, ...own }]; gone(h); return ['ทหารแตกทัพ คุณได้อาวุธและเงินเดือนของทั้งกอง และได้ค่าหัวติดตัวด้วย', { money: n * 2, fame: -15, guard: -int(h, 0, Math.floor((h.guards || 0) * .4)), ...own }]; } }] },
   meetLocal: { auto: true, title: 'คนแถวนี้', text: h => foe(h)?.k === 'peddler' ? 'หาบเร่วางหาบลง เช็ดเหงื่อแล้วเปิดกระจาดให้ดู มีข้าวเหนียว ปลาแห้ง และข่าวจากทุกตลาด' : 'ชาวนาหยุดควายแล้วยกมือไหว้ เขามองรองเท้าของคุณไม่วางตา',
     choices: [
@@ -192,7 +199,7 @@ Object.assign(EVENTS, {
   meetArmy: { auto: true, title: 'ค่ายกองทัพ', text: h => 'ธงปลิวเหนือกระโจมนับร้อย ยามไขว้หอกกั้นแล้วถามว่ามาธุระอะไร',
     choices: [
       { label: 'ขายเสบียงให้กองทัพ (ข้าว 1 ได้ 45 บาท)', need: h => (h.rice || 0) < 1 && 'ไม่มีข้าวจะขาย', e: ['นายกองพลาธิการจ่ายเงินสดทันที', { rice: -1, money: 45, fame: 1 }] },
-      { label: 'ถามข่าวศึก', e: (st, geo, h) => [newsOf(st, st.armies.find(a => 'a' + a.id === h.foe)?.owner), {}] },
+      { label: 'ถามข่าวศึก', e: (st, geo, h) => [newsOf(st, geo, h, st.armies.find(a => 'a' + a.id === h.foe)?.owner), {}] },
       { label: 'เดินทัพไปด้วย', e: (st, geo, h) => { const a = st.armies.find(a => 'a' + a.id === h.foe); if (!a?.path?.length) return ['กองทัพตั้งค่ายอยู่ ยังไม่มีคำสั่งให้เดิน', {}]; h.ride = { id: h.foe }; h.way = null; return [`คุณเดินท้ายขบวนไปทาง${geo.seats[a.path.at(-1)].name}`, {}]; } },
       { label: 'ขอทหารมาคุ้มกัน 20 นาย (เฉพาะทัพของเรา)', need: (h, st) => ownArmy(h, st), e: (st, geo, h) => { const a = st.armies.find(a => 'a' + a.id === h.foe), k = Object.keys(a.units).sort((x, y) => a.units[y] - a.units[x])[0], n = Math.min(20, a.units[k], Math.max(0, guardCap(h) - (h.guards || 0))); a.units[k] -= n; return n ? ['ทหารก้าวออกจากแถวมายืนข้างคุณ', { guard: n }] : ['คุณคุมคนเพิ่มไม่ไหวแล้ว', {}]; } },
       { label: 'ลากลับ', e: ['ยามเปิดทางให้', {}] }] },
@@ -214,11 +221,11 @@ export const FINDS = {
     choices: [{ label: '⛏ ปักหมุดไว้ (ตั้งเมืองในระยะ 60 กม. จะได้แร่นี้)', e: (st, geo, h) => { const g = ORE[int(h, 0, ORE.length - 1)]; h.ore = { pos: h.pos, g }; return [`แร่${GOODS[g][0]} คุณจดตำแหน่งไว้ในแท็บเล็ต`, {}]; } }, { label: 'ขายข่าวให้พ่อค้า', e: ['พ่อค้าจีนจ่ายเงินทันทีโดยไม่ถามมาก', { money: 25 }] }] },
 };
 for (const [k, F] of Object.entries(FINDS)) EVENTS[k] = { auto: true, ...F };
-ACTIONS.guard = { name: '🛡 จ้างคนคุ้มกัน', hint: `${TREK.hirePay} บาทได้ ${TREK.hire} คน ค่าจ้างเดือนละ ${TREK.wage} บาทต่อคน`, can: h => (h.guards || 0) >= guardCap(h) ? `คุมได้ไม่เกิน ${guardCap(h)} คน (ชื่อเสียงมากขึ้นคุมได้มากขึ้น)` : h.money < TREK.hirePay && `ต้องมีเงิน ${TREK.hirePay}`,
+ACTIONS.guard = { name: '🛡 จ้างคนคุ้มกัน', hint: `${TREK.hirePay} บาทได้ ${TREK.hire} คน ค่าจ้างเดือนละ ${TREK.wage} บาทต่อคน ค่าเสบียงอีก ${TREK.food} ถ้าเดินทางทั้งเดือน`, can: h => (h.guards || 0) >= guardCap(h) ? `คุมได้ไม่เกิน ${guardCap(h)} คน (ชื่อเสียงมากขึ้นคุมได้มากขึ้น)` : h.money < TREK.hirePay && `ต้องมีเงิน ${TREK.hirePay}`,
   run: h => ['นักเลงท่าน้ำรับเงินมัดจำแล้วคว้าดาบตามมา', { money: -TREK.hirePay, guard: Math.min(TREK.hire, guardCap(h) - (h.guards || 0)) }] };
 // กลับบ้าน: ข้ามเวลาหลายปี หรือทายาทรับช่วง
 export const goHome = (st, geo, h) => { h.pos = null; h.sail = false; h.bv = 0; h.seek = h.ride = null; place(st, geo, h); };
 // สิ้นเดือน: จ่ายค่าจ้างคนคุ้มกัน จ่ายไม่ไหวก็แยกย้าย
-export function wages(h, day) { const g = h.guards || 0; if (!g) return; const w = Math.ceil(g * TREK.wage); if (h.money >= w) h.money -= w; else { h.guards = Math.floor(g / 2); return note(h, day, 'ไม่มีเงินจ่ายค่าจ้าง คนคุ้มกันครึ่งหนึ่งแยกย้ายไป'); } }
+export function wages(h, day) { const g = h.guards || 0, road = Math.min(1, (h.road || 0) / 30); h.road = 0; if (!g) return; const w = Math.ceil(g * (TREK.wage + TREK.food * road)); if (h.money >= w) h.money -= w; else { h.guards = Math.floor(g / 2); return note(h, day, 'ไม่มีเงินจ่ายค่าจ้างและเสบียง คนคุ้มกันครึ่งหนึ่งแยกย้ายไป'); } }
 // สายแร่ที่ปักหมุดไว้กลายเป็นแหล่งแร่ของเมืองเรา เมื่อเมืองที่เพิ่งตั้งอยู่ในระยะ
 export function claimOre(st, geo, h) { const s = geo.seats[h.prov]; if (!h.ore || km(h.ore.pos, [s.lon, s.lat]) > 60) return; const g = h.ore.g; if (s.res !== g) st.provinces[h.prov].mine = g; h.ore = null; return `⛏ สายแร่${GOODS[g][0]}ที่ปักหมุดไว้เป็นของเมืองเราแล้ว`; }

@@ -180,7 +180,8 @@ export const supplyOf = (st, a) => Math.min(...Object.keys(a.units).map(u => { c
 export const monsoon = (st, seat) => { const m = new Date(Date.UTC(st.year0 || 1764, 0, 1) + st.day * 864e5).getUTCMonth(); return m >= 4 && m <= 9 && seat.lon > 60 && seat.lon < 150 && seat.lat > -10 && seat.lat < 30; };
 // a coastal army is fed from the sea while its realm has ships for it and no blockade
 const seaFed = (st, geo, a) => { const co = st.countries[a.owner]; return geo.seats[a.prov].coast && !(co.blockade > st.day) && co.ships * RULES.shipMen >= armyMen(a); };
-export const RULES = { truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays: 5, taxPerPop: .0003, court: .03, manpowerPerPop: .0005, manpowerCapPerPop: .05, popGrowth: .001, upkeepPer1000: .3, recruitDays: 30,
+// weight on the road: up to marchFree men walk armySpeed km a day, every tenfold more loses marchDrag of it (10,000 = 15 km, 100,000 = 10 km); ships carry any army at full speed. A month spent marching costs roadUpkeep more upkeep (carts, rice, buffaloes)
+export const RULES = { truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays: 5, marchFree: 1000, marchDrag: .25, roadUpkeep: .5, taxPerPop: .0003, court: .03, manpowerPerPop: .0005, manpowerCapPerPop: .05, popGrowth: .001, upkeepPer1000: .3, recruitDays: 30,
   // projects: cost = projectCost × (tech−1), days = projectDays × (tech−1); a project may reach at most one tech level above the realm's
   projectCost: 100, projectDays: 60, aiSpeed: .5, aiTax: 1.5, aiGold: 3, logMax: 500,
   campPop: 5000, campSpeed: 10, campInsult: 20, rural: 2000, settlers: 200, foundCost: 20, foundDays: 60, spacingKm: 15, villageCap: 3000, maxLevel: 3, techPerLevel: 2, techBuild: .15, townGrowth: .02, settleChance: .06,
@@ -284,6 +285,11 @@ export function newGame(geo, factions, { seed = 1771, player = 'fort' } = {}) {
   return st;
 }
 export const armyMen = a => Object.values(a.units).reduce((n, v) => n + v, 0);
+export const load = (n, free) => Math.max(.4, 1 - RULES.marchDrag * Math.log10(Math.max(1, n / free)));
+export const marchSpeed = a => RULES.armySpeed * load(armyMen(a), RULES.marchFree);
+const byLand = (geo, i, j) => geo.adj[i].some(e => e[0] === j), paceOf = (geo, a) => byLand(geo, a.prov, a.path[0]) ? marchSpeed(a) : RULES.armySpeed;
+// what an army costs a month, in treasury
+export const armyCost = (a, away) => armyMen(a) / 1000 * RULES.upkeepPer1000 * (away ? 2 : 1) * (1 + RULES.roadUpkeep * Math.min(1, (a.road || 0) / RULES.monthDays));
 // a save made on an older map layout (og) carried onto the new one (geo): provinces match by seat id, everything else by position;
 // places the old map lacked start as a fresh world would have them, with their realms if those never existed in this save
 export function migrate(st, og, geo, factions) {
@@ -436,7 +442,7 @@ export function accepts(st, who, from, kind, n = 0) {
 }
 // map colour: fill by controller, stripe by owner when occupied
 export const mapColor = (st, i) => { const p = st.provinces[i], c = st.countries[p.controller]?.color ?? null, o = st.countries[p.owner]?.color ?? null; return { fill: c, stripe: o !== c ? o : null }; };
-const pathDays = (geo, from, path) => Math.ceil(path.reduce((s, v, i) => s + edge(geo, i ? path[i - 1] : from, v)[1], 0) / RULES.armySpeed);
+export const pathDays = (geo, a, path) => Math.ceil(path.reduce((s, v, i) => { const u = i ? path[i - 1] : a.prov; return s + edge(geo, u, v)[1] / (byLand(geo, u, v) ? marchSpeed(a) : RULES.armySpeed); }, 0));
 // retreat to the nearest province we control with no enemy army in it; false = nowhere to go
 function fallBack(st, geo, a) {
   const safe = i => i !== a.prov && st.provinces[i].controller === a.owner && !st.armies.some(o => o.prov === i && atWar(st, a.owner, o.owner));
@@ -468,13 +474,13 @@ export function command(st, geo, c) {
       if (!p) { const need = Math.ceil(armyMen(a) / RULES.shipMen), sail = st.countries[a.owner].ships >= need; p = sail && route(geo, a.prov, c.to, true, pass);
         if (!p) { const q = pass && route(geo, a.prov, c.to, sail), shut = q ? [...new Set(q.filter(i => !pass(i)).map(i => st.provinces[i].controller))] : [];
           return no(shut.length ? `ต้องขอสิทธิ์ผ่านแดนจาก ${shut.map(x => st.countries[x].name).join(', ')} ก่อน (access)` : sail ? 'ไปไม่ถึงทั้งทางบกและทางทะเล' : `ไม่มีเส้นทางบก ต้องใช้เรือ ${need} ลำ`); } }
-      a.path = p.length > 1 ? p.slice(1) : null; a.km = 0; return { ok: true, days: pathDays(geo, a.prov, p.slice(1)) };
+      a.path = p.length > 1 ? p.slice(1) : null; a.km = 0; return { ok: true, days: pathDays(geo, a, p.slice(1)) };
     }
     case 'retreat': { // { army, by } leave a battle toward the nearest safe province of ours; can't be caught on the way
       const a = st.armies.find(x => x.id === c.army); if (!a) return no('ไม่พบกองทัพ');
       if (c.by && a.owner !== c.by) return no('ไม่ใช่กองทัพของฝ่ายนี้');
       if (!engaged(st, a)) return no('ไม่ได้อยู่ในการรบ');
-      return fallBack(st, geo, a) ? { ok: true, days: pathDays(geo, a.prov, a.path) } : no('ไม่มีที่ให้ถอย');
+      return fallBack(st, geo, a) ? { ok: true, days: pathDays(geo, a, a.path) } : no('ไม่มีที่ให้ถอย');
     }
     case 'declare': { // { by, target } the target's allies, overlord and vassals join it; our vassals join us. Declaring on our overlord is a war of independence
       const co = st.countries[c.by]; if (!co || !st.countries[c.target] || c.by === c.target) return no('ไม่พบฝ่ายคู่สงคราม');
@@ -733,12 +739,12 @@ export function step(st, geo) {
   for (const a of st.armies) { // enemies marching at each other on the same road meet on it instead of swapping provinces (a retreat slips past)
     if (!a.path || a.retreat) continue;
     const b = st.armies.find(o => o !== a && o.path && !o.retreat && o.prov === a.path[0] && o.path[0] === a.prov && atWar(st, a.owner, o.owner)), leg = b && edge(geo, a.prov, b.prov);
-    if (!leg || a.km + b.km + 2 * RULES.armySpeed < leg[1]) continue;
+    if (!leg || a.km + b.km + paceOf(geo, a) + paceOf(geo, b) < leg[1]) continue;
     const at = a.km >= b.km ? b.prov : a.prov; for (const x of [a, b]) { x.prov = at; x.path = null; x.km = 0; } ev.push({ t: 'engage', army: a.id, prov: at });
   }
   for (const a of st.armies) { // movement along the planned route
     if (!a.path) continue;
-    a.km += RULES.armySpeed;
+    a.km += paceOf(geo, a); if (a.goal == null && byLand(geo, a.prov, a.path[0])) a.road = (a.road || 0) + 1;
     for (;;) {
       const leg = edge(geo, a.prov, a.path[0]); if (!leg || a.km < leg[1]) break; a.km -= leg[1]; const from = a.prov; a.prov = a.path.shift();
       if (!geo.adj[from].some(e => e[0] === a.prov)) intercept(st, geo, a, ev);
@@ -783,7 +789,7 @@ export function step(st, geo) {
       a.abroad = away ? (a.abroad || 0) + 1 : 0; const co = st.countries[a.owner];
       if (away && a.abroad > supplyOf(st, a) && !seaFed(st, geo, a)) { const cut = !geo.adj[a.prov].some(([j]) => home(a.owner, j)), dry = a.units.armor && !co.goods?.includes('oil');
         const f = 1 - RULES.attrition * (cut ? 2 : 1) * (monsoon(st, geo.seats[a.prov]) ? 2 : 1) * (dry ? 2 : 1) * (co.goods?.some(g => GOODS[g][2] === 'food') ? .5 : 1); for (const u in a.units) a.units[u] = Math.max(1, Math.round(a.units[u] * f)); }
-      men[a.owner] = (men[a.owner] || 0) + armyMen(a) * (away ? 2 : 1); }
+      men[a.owner] = (men[a.owner] || 0) + armyCost(a, away); delete a.road; }
     for (const p of st.provinces) p.pop = Math.round(p.pop * (1 + RULES.popGrowth));
     for (let i = st.settlements.length - 1; i >= 0; i--) { // towns grow toward their cap (farms, markets raise it), shrink when the realm is broke, die out under 50
       const s = st.settlements[i], L = landOf(geo, s.prov), o = st.provinces[s.prov].controller, broke = o && st.countries[o].treasury <= 0;
@@ -826,7 +832,7 @@ export function step(st, geo) {
       co.routes = co.routes.filter(r => r.n > 0);
     }
     for (const [id, co] of Object.entries(st.countries)) {
-      const P = pop[id] || { pop: 0, tax: 0, mp: 0 }; co.treasury += (P.tax * RULES.taxPerPop * (co.taxRate ?? 1) * (1 + (RULES.aiTax - 1) * perkK(co)) * perksOf(co).tax + (trade[id] || 0) * perksOf(co).trade + RULES.aiGold * perkK(co)) * (co.blockade > st.day ? RULES.blockadeTax : 1) - (men[id] || 0) / 1000 * RULES.upkeepPer1000;
+      const P = pop[id] || { pop: 0, tax: 0, mp: 0 }; co.treasury += (P.tax * RULES.taxPerPop * (co.taxRate ?? 1) * (1 + (RULES.aiTax - 1) * perkK(co)) * perksOf(co).tax + (trade[id] || 0) * perksOf(co).trade + RULES.aiGold * perkK(co)) * (co.blockade > st.day ? RULES.blockadeTax : 1) - (men[id] || 0);
       co.manpower = Math.min(Math.max(Math.round(P.mp * RULES.manpowerCapPerPop), co.manpower), co.manpower + Math.round(P.mp * RULES.manpowerPerPop * (co.levy ?? 6) / 6)); // ponytail: above the cap it just stops growing, so a fresh realm keeps its starting draft
       for (const L of [co.overlord, co.lord2]) if (L && st.countries[L]) { const t = P.tax * RULES.taxPerPop * (co.tribute ?? RULES.vassalTax); if (id === st.player) { const T = (co.trib ??= {})[L] ??= { owed: 0 }; T.owed += t; T.month = t; T.due ??= st.day + RULES.tributeDays; } else { co.treasury -= t; st.countries[L].treasury += t; } } // the player's tribute adds up and is asked for by letter when the round ends
       if (co.tie?.k === 'tenant' && st.countries[co.tie.to]) { const t = P.tax * RULES.taxPerPop * RULES.rentTax; co.treasury -= t; st.countries[co.tie.to].treasury += t; }
@@ -1012,7 +1018,7 @@ function march(st, geo, id) {
     if (!a.path && incoming.has(a.prov)) continue; // hold and meet them here; two armies chasing each other just swap provinces. ponytail: armies crossing mid-road don't fight
     if (a.path && (id === st.player || !invaded.length || invaded.includes(a.path.at(-1)))) continue;
     const ok = i => canPass(st, id, i), p = (invaded.length && route(geo, a.prov, i => invaded.includes(i), false, ok)) || route(geo, a.prov, i => foeAt.has(i) || fs.includes(st.provinces[i].controller), false, ok);
-    if (id === st.player && p && pathDays(geo, a.prov, p.slice(1)) > RULES.autoDays) continue; // the player's automation stays near home; a far campaign is the player's own order
+    if (id === st.player && p && pathDays(geo, a, p.slice(1)) > RULES.autoDays) continue; // the player's automation stays near home; a far campaign is the player's own order
     if (p && p.length > 1 && p.at(-1) !== a.path?.at(-1)) command(st, geo, { type: 'move', army: a.id, to: p.at(-1), by: id });
   }
 }
@@ -1156,6 +1162,7 @@ export function orderGuide(st, geo) {
     'ตีความตัวเลขไทย (หมื่น = 10000 · สองพัน = 2000 · ครึ่งหนึ่ง/ทั้งหมด = คำนวณจากที่มี) · "ทัพหลวง/ทัพใหญ่" = กองทัพเราที่ใหญ่สุด · ประโยคเดียวสั่งได้หลายคำสั่ง ให้ใส่ครบทุกข้อ · ถ้ากำกวมจริงหรือไม่มีคำสั่งรองรับ ให้ถามกลับหรือบอกตรงๆ ว่าทำไม่ได้ อย่าแต่งว่าทำให้แล้ว',
     `วัน ${st.day} · กำลังทัพเรา ${Math.round(might(st, me))} · เงิน ${Math.floor(co.treasury)} · กำลังพล ${co.manpower} · เรือ ${co.ships} · เทค ${co.tech.land} · สงคราม: ${st.wars.filter(w => w.includes(me)).map(w => w[0] === me ? w[1] : w[0]).map(f => `${f} (เรือ ${st.countries[f].ships} · เรายึดเขา ${st.provinces.filter(p => p.owner === f && p.controller === me).length} เขายึดเรา ${st.provinces.filter(p => p.owner === me && p.controller === f).length} จังหวัด)`).join(', ') || '-'}${co.blockade > st.day ? ' · ⚓ ถูกปิดอ่าว ภาษีลด' : ''}`,
     'ทัพเรือ: ข้ามทะเลขณะศัตรูมีเรือมากกว่าและมีท่าในระยะ จะถูกสกัดจมทหารได้ถึง 30% · กองเรือของคู่สงครามที่อยู่ในระยะรบกันทุกเดือน ฝ่ายแพ้ถูกปิดอ่าว (ต่อเรือเพิ่มด้วย ships) · เส้นทางค้า (trade): เรือแล่นระหว่างเมืองท่า ได้เงินทุกเดือน ยิ่งไกลและสินค้าต่างกันยิ่งได้มาก หยุดจ่ายเมื่อถูกปิดอ่าวหรือรบกับปลายทาง · โจรสลัดปล้นเรือค้าได้ทุกเดือน (เส้นทางไกลเสี่ยงกว่า) เรือที่ไม่ได้ออกค้าคือเรือคุ้มกัน มีเท่าจำนวนเรือค้าก็ปลอดภัย',
+    `น้ำหนักทัพ: ทัพไม่เกิน ${RULES.marchFree} นายเดินวันละ ${RULES.armySpeed} กม. ทุก 10 เท่าช้าลง ${RULES.marchDrag * 100}% (หมื่นนาย 15 กม. แสนนาย 10 กม.) ช่วงเดินทัพค่าบำรุงแพงขึ้นสูงสุด ${RULES.roadUpkeep * 100}%`,
     `เสบียง: ทัพนอกแดนเรา/พันธมิตร ค่าบำรุง 2 เท่า · อยู่ได้โดยไม่เสียคน ไพร่ 1 เดือน ปืนคาบศิลา 2 ไรเฟิล 3 ทหารราบ/ยานเกราะ 4 (ทัพผสมนับหน่วยที่แย่สุด) เลยจากนั้นล้มตายเดือนละ ${RULES.attrition * 100}% (×2 ไม่มีแดนเราติดกัน · ×2 หน้าฝน พ.ค.–ต.ค. ในเอเชีย · ×2 ยานเกราะไม่มีน้ำมัน · ×½ มีแหล่งอาหาร) · ทัพริมทะเลไม่เสียคนถ้าเรือเราพอขนทั้งทัพและไม่ถูกปิดอ่าว · ${monsoon(st, geo.seats[co.capital]) ? '🌧 ตอนนี้หน้าฝน ไม่ควรยกทัพลึก' : 'ตอนนี้หน้าแล้ง'} · ทัพเรานอกแดน: ${st.armies.filter(a => a.owner === me && a.abroad).map(a => `${a.id} ${a.abroad}/${supplyOf(st, a)} เดือน`).join(', ') || '-'} · ระบบอัตโนมัติจะไม่ยกทัพไปไกลเกิน ${RULES.autoDays} วันเดิน ศึกไกลต้องสั่ง move เอง`,
     'วัสดุก่อสร้าง (ไม่มีในแดน = ต้องนำเข้า ราคา ×' + RULES.importCost + '): ' + Object.entries(BUILD_NEEDS).map(([k, g]) => `${BUILDINGS[k]?.name || 'เรือ'} ใช้${GOODS[g]?.[0] || (g === 'food' ? 'แหล่งอาหาร' : 'สินค้าการค้า')}${dear(co, k) > 1 ? ' ✗' : ' ✓'}`).join(' · '),
     ...(aiPerk(co) ? ['ทีม AI และหุ่นยนต์ของเรา (มีผลในระบบจริง): วิจัย project และก่อสร้างเร็วขึ้นเท่าตัว ค่าวิจัยครึ่งราคา ภาษี ×1.5 และแรงงานหุ่นได้เงินเพิ่มเดือนละ ' + RULES.aiGold] : []),
