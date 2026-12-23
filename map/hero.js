@@ -158,7 +158,7 @@ export function monthEnd(h, day = 0) {
 }
 export function choose(h, k, day = 0, st = null, geo = null) {
   const E = EVENTS[h.event], c = E?.choices[k]; if (!c) return { ok: false, reason: 'ไม่มีตัวเลือกนี้' };
-  const no = c.need?.(h); if (no) return { ok: false, reason: no };
+  const no = c.need?.(h, st); if (no) return { ok: false, reason: no };
   const [text, e] = c.odds ? c.odds[rnd(h) < c.odds[0] ? 1 : 2] : typeof c.e === 'function' ? c.e(st, geo, h) : c.e, id = h.event;
   h.event = null; c.run?.(st, geo, h); if (c.harsh) trust(h, KIT.harsh); if (e.bend && st) bend(st, h, e.bend); h.done.push(id); if (h.done.length > 60) h.done.shift();
   const d = apply(h, e); return { ok: true, title: E.title, said: text, changes: d ? d.split(' · ') : [], text: note(h, day, `${E.title}: ${text}${d ? ` (${d})` : ''}`) };

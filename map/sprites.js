@@ -16,7 +16,28 @@ const win = (px, x, y, w = 4, h = 4, c = GL) => { px(DK, x - 1, y - 1, w + 2, h 
 const arch = (px, x, y, w, h, c = DK) => { px(c, x, y + 1, w, h - 1); px(c, x + 1, y, w - 2, 1); };
 const bricks = (px, pal, x, y, w, h) => { px(pal[1], x, y, w, h); for (let q = y + 2; q < y + h; q += 3) { px(pal[2], x, q, w, 1); for (let p = x + 1 + (q % 2) * 3; p < x + w; p += 6) px(pal[2], p, q - 2, 1, 2); } px(pal[0], x, y, 2, h); px(pal[2], x + w - Math.ceil(w / 5), y, Math.ceil(w / 5), h); px(pal[3], x, y + h - 1, w, 1); };
 const tiers = (px, pal, cx, y, ws, th = 3) => ws.forEach((w, i) => { const x = cx - w / 2, q = y - i * th; px(pal[1], x, q, w, th); px(pal[0], x, q, Math.ceil(w / 3), th); px(pal[2], x + w - Math.ceil(w / 4), q, Math.ceil(w / 4), th); px(pal[3], x, q + th - 1, w, 1); });
+// people on the road, facing right (app.js mirrors them when they walk left). man: a figure 8 wide standing on y, in a cloth colour, with an optional pole (a spear or a staff)
+const SKN = ['#e8b88a', '#c08a5c'], HR = '#241a14', BUF = ['#8a8078', '#645c56', '#443e3a', '#2c2826'], HRS = ['#a8713f', '#7e5230', '#573820', '#382414'], EL = ['#b4aeb0', '#8c868a', '#666166', '#464248'];
+const man = (px, x, y, c, { hat, pole, pack } = {}) => { if (pole) { px(WD[1], x + 7, y - 19, 1, 18); if (pole === 'spear') { px(MT[0], x + 7, y - 21, 1, 2); px(MT[1], x + 6, y - 19, 3, 1); } }
+  px(SKN[1], x + 1, y - 4, 2, 4); px(SKN[0], x + 4, y - 4, 2, 4); px(c[1], x + 1, y - 11, 5, 7); px(c[0], x + 1, y - 11, 2, 7); px(c[2], x + 5, y - 10, 1, 6); px(c[3], x + 1, y - 6, 5, 1); px(SKN[0], x + 6, y - 9, 2, 2); px(SKN[1], x, y - 9, 1, 3);
+  px(SKN[0], x + 2, y - 15, 4, 4); px(SKN[1], x + 2, y - 12, 4, 1); px(HR, x + 5, y - 14); px(HR, x + 1, y - 16, 5, 2); px(HR, x + 1, y - 15, 1, 2); if (hat) { px(hat[1], x - 1, y - 16, 9, 2); px(hat[0], x + 1, y - 18, 5, 2); px(hat[0], x - 1, y - 16, 4, 1); } if (pack) { px(pack[1], x - 3, y - 12, 4, 6); px(pack[0], x - 3, y - 12, 4, 2); px(pack[2], x - 1, y - 10, 1, 4); } };
+const beast = (px, x, y, w, h, c) => { for (const [d, k] of [[1, 2], [3, 1], [w - 5, 2], [w - 2, 1]]) px(c[k + 1], x + d, y - h * .45, 2, h * .45); px(c[1], x, y - h, w, h * .6); px(c[0], x + 1, y - h, w - 3, 2); px(c[2], x, y - h * .5, w, 1); px(c[2], x - 1, y - h + 1, 1, h * .5); };
 export const SPRITES = {
+  // ---- units on the road ----
+  uHero: [16, 24, ({ px }) => { man(px, 4, 23, TQ, { pole: 'staff', pack: TL }); px(GL[0], 8, 14, 1, 1); px(NE, 9, 9, 1, 1); }],
+  uTrader: [46, 26, ({ px, blob }) => { beast(px, 27, 24, 13, 10, BUF); px(BUF[1], 39, 12, 5, 5); px(BUF[0], 39, 12, 5, 1); px(SK[1], 39, 10, 1, 3); px(SK[1], 42, 9, 1, 3); px(HR, 42, 14); px(WD[1], 17, 17, 14, 1); px(WD[1], 4, 16, 18, 3); px(WD[0], 4, 16, 18, 1);
+    for (let i = 0; i < 9; i++) { const q = Math.round(5 * Math.sin(i / 8 * Math.PI)); px(TH[i < 3 ? 0 : i < 7 ? 1 : 2], 4 + i * 2, 11 - q, 2, 5 + q); } px(DK, 19, 11, 2, 5); blob(WD, 9, 21, 4, 4); px(WD[3], 9, 18, 1, 7); px(WD[3], 6, 21, 7, 1); blob(WD, 18, 22, 3, 3); }],
+  uPatrol: [38, 30, ({ px }) => { px(WD[2], 34, 2, 1, 26); px(RD[1], 25, 2, 9, 6); px(RD[0], 25, 2, 9, 1); px(GD[0], 28, 4, 3, 2); for (const [x, y] of [[8, 26], [18, 26]]) man(px, x, y, RD, { hat: GD, pole: 'spear' }); for (const [x, y] of [[2, 29], [13, 29], [24, 29]]) man(px, x, y, RD, { hat: GD, pole: 'spear' }); }],
+  uArmy: [54, 38, ({ px }) => { beast(px, 24, 36, 20, 18, EL); px(EL[1], 42, 16, 7, 8); px(EL[0], 42, 16, 7, 2); px(EL[1], 48, 21, 2, 12); px(WH[0], 46, 25, 4, 1); px(EL[2], 41, 17, 3, 6); px(HR, 46, 19); px(RD[1], 27, 17, 13, 6); px(GD[1], 27, 22, 13, 1); px(WD[1], 29, 11, 10, 6); px(GD[1], 28, 10, 12, 1); man(px, 30, 14, RD, { hat: GD });
+    px(WD[2], 23, 1, 1, 34); px(RD[1], 11, 1, 12, 8); px(RD[0], 11, 1, 12, 1); px(GD[0], 15, 3, 4, 3); for (const x of [1, 10]) man(px, x, 33, OL, { hat: MT, pole: 'spear' }); for (const x of [5, 14]) man(px, x, 37, OL, { hat: MT, pole: 'spear' }); }],
+  uBandit: [30, 26, ({ px }) => { man(px, 10, 22, MU, { pole: 'spear' }); for (const [x, c] of [[2, WD], [19, GT]]) { man(px, x, 25, c); px(RD[1], x + 1, 10, 5, 1); px(MT[0], x + 8, 11, 1, 6); px(MT[1], x + 7, 9, 1, 3); px(GD[2], x + 7, 16, 3, 1); } }],
+  uRider: [32, 30, ({ px }) => { beast(px, 5, 29, 17, 13, HRS); px(HRS[1], 20, 10, 4, 9); px(HRS[1], 22, 9, 7, 4); px(HRS[0], 22, 9, 6, 1); px(HRS[3], 19, 9, 2, 8); px(HR, 25, 10); px(HRS[3], 2, 17, 2, 8); px(TL[2], 10, 15, 7, 3); man(px, 9, 19, GT, { pole: 'spear' }); px(RD[1], 10, 4, 5, 1); }],
+  uFolk: [34, 25, ({ px }) => { man(px, 3, 24, PL, { hat: TH, pack: MU }); man(px, 13, 22, TQ, { pack: TL }); man(px, 23, 24, SK, { hat: TH, pole: 'staff' }); px(SKN[0], 19, 17, 3, 3); px(HR, 19, 16, 3, 1); px(GD[2], 19, 20, 3, 4); }],
+  uFarmer: [32, 25, ({ px }) => { beast(px, 13, 24, 13, 10, BUF); px(BUF[1], 25, 12, 5, 5); px(BUF[0], 25, 12, 5, 1); px(SK[1], 25, 10, 1, 3); px(SK[1], 28, 9, 1, 3); px(HR, 28, 14); man(px, 2, 24, WT, { hat: TH, pole: 'staff' }); px(WD[0], 9, 14, 5, 1); }],
+  uPeddler: [28, 24, ({ px, blob }) => { man(px, 10, 23, LF, { hat: TH }); px(WD[1], 1, 11, 26, 1); px(WD[0], 1, 11, 26, 1); for (const x of [3, 24]) { px(WD[2], x, 12, 1, 5); blob(TH, x, 19, 3, 3); px(x < 9 ? RD[1] : GR[0], x - 2, 16, 5, 1); } }],
+  uMonk: [22, 25, ({ px }) => { const o = ['#f6a23c', '#de7e1c', '#a85810', '#6e380a']; for (const [x, y] of [[2, 22], [11, 24]]) { man(px, x, y, o, { pole: 'staff' }); px(SKN[0], x + 1, y - 16, 5, 2); px(SKN[0], x + 1, y - 15, 1, 2); px(o[1], x + 1, y - 5, 5, 3); } px(DK, 10, 15, 3, 4); px(GT[1], 10, 15, 3, 1); }],
+  uNoble: [48, 36, ({ px }) => { beast(px, 14, 35, 22, 19, EL); px(EL[1], 34, 14, 7, 9); px(EL[0], 34, 14, 7, 2); px(EL[1], 40, 20, 2, 13); px(WH[0], 38, 24, 5, 1); px(EL[2], 33, 15, 3, 7); px(HR, 38, 17); px(GR[1], 17, 15, 14, 7); px(GD[0], 17, 21, 14, 1); px(TL[1], 19, 9, 11, 6); px(GD[1], 19, 14, 11, 1); px(GD[1], 17, 3, 15, 2); px(TL[0], 19, 1, 11, 2); px(GD[0], 24, 0, 1, 1); px(WD[1], 19, 4, 1, 6); px(WD[1], 29, 4, 1, 6); px(SKN[0], 23, 6, 4, 3); px(HR, 23, 5, 4, 1);
+    man(px, 3, 34, GR, { pole: 'staff' }); man(px, 39, 35, GR, { pole: 'spear' }); }],
   // ---- South-East Asia, and what the player builds ----
   house: [36, 36, ({ px, roof, wall }) => { stilts(px, [6, 13, 22, 29], 25, 11); px(DK, 8, 27, 4, 3); px(WD[1], 4, 24, 28, 2); px(WD[0], 4, 24, 28, 1); wall(PL, 6, 15, 24, 9, 3); px(DK, 9, 18, 4, 4); px(PL[0], 8, 18, 1, 4); px(DK, 17, 17, 5, 7); px(DK, 25, 18, 3, 3);
     ladder(px, 17, 24, 12); roof(TH, 9, 26, 2, 33, 4, 16); ngao(px, 9, 26, 4); px(TH[3], 6, 16, 24, 1); px(BR[1], 31, 31, 3, 4); px(BR[0], 31, 31, 3, 1); }],
@@ -309,6 +330,8 @@ export const REALM = { ayutthaya: 'palace', ava: 'shwe', qing: 'forbidden', japa
 
 const made = {};
 const hash = (x, y) => { const h = Math.imul(x * 374761393 + y * 668265263, 1274126177) >>> 0; return ((h ^ h >>> 13) >>> 0) % 100 / 100; };
+// a party on the map (trek.js BANDS icon) -> its sprite
+export const UNIT = { hero: 'uHero', trader: 'uTrader', patrol: 'uPatrol', army: 'uArmy', bandit: 'uBandit', rider: 'uRider', folk: 'uFolk', farmer: 'uFarmer', peddler: 'uPeddler', monk: 'uMonk', noble: 'uNoble' };
 export const LOOK = { grain: .07, line: [38, 28, 22, 215] };
 export function sprite(name) {
   if (made[name]) return made[name];

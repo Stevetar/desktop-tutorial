@@ -1,8 +1,8 @@
 // every kit (each culture and era) and every town landmark must name a sprite that exists, and every sprite must draw without error
 import assert from 'node:assert';
 import { BUILDINGS } from './sim.js';
-import { SPRITES, ERA, KITS, REALM, kitOf, cultureOf, landmarks } from './sprites.js';
-const names = new Set(['boat']); // app.js draws the boat by name
+import { SPRITES, ERA, KITS, REALM, UNIT, kitOf, cultureOf, landmarks } from './sprites.js';
+const names = new Set(['boat', ...Object.values(UNIT)]); // app.js draws the boat by name, the units through UNIT
 for (const [id, k] of Object.entries(KITS)) { for (const b of Object.keys(BUILDINGS)) assert(k.b[b], id + ': no look for ' + b); for (const n of [k.house, k.house2, k.landmark, k.tree, k.raft, ...k.walls, ...Object.values(k.b)]) if (n) { assert(SPRITES[n], 'no sprite ' + n); names.add(n); } }
 for (const n of Object.values(REALM)) { assert(SPRITES[n], 'no sprite ' + n); names.add(n); }
 for (const n of landmarks('กรุงศรีอยุธยา')) { assert(SPRITES[n], 'no sprite ' + n); names.add(n); }

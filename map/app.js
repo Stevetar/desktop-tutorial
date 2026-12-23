@@ -4,8 +4,8 @@ import { chronicle } from './history.js';
 import { newHero, act as heroAct, monthEnd, choose, ACTIONS, EVENTS as HEV, KIT, gearUp, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, REST, IN_TOWN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise } from './hero.js';
 const CARE_BTN = { census: `📜 สักเลก ${CARE.census.cost}฿`, patrol: '🗡 ปราบโจร', temple: `🛕 บูรณะวัด ${CARE.temple.cost}฿`, grain: `🌾 ซื้อข้าว ${CARE.grain.cost}฿`, canal: `🚣 ขุดคลอง ${CARE.canal.cost}฿`, office: `🏛 ตั้งกรมการ ${CARE.office.cost}฿` };
 import { command, PRICE, maxLv, seaWay, landWay, tradeGain, pirateOdds, campOf, UNIT_TYPES, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, goodsBook, envoyScore, ENVOY, REGION, inRegion, missionScore, ASKS, PLEDGE, TRAITS, MAIL, factionBook, pactWith, matsFor, honor as simHonor, migrate, TERRAIN, oreOdds, freeShips, lairOdds } from './sim.js';
-import { TREK, BANDS, place, goTo, halt, trekDay, goHome, wages, claimOre } from './trek.js';
-import { sprite, kitOf, landmarks, ERA, REALM } from './sprites.js';
+import { TREK, BANDS, seek, target, fightOdds, place, goTo, halt, trekDay, goHome, wages, claimOre } from './trek.js';
+import { sprite, kitOf, landmarks, ERA, REALM, UNIT } from './sprites.js';
 import { h2, fbm, inBox, DES, STP, elevAt, isPlain, wetAt, terrainAt } from './terrain.js';
 const landTxt = k => TERRAIN[k] ? `${TERRAIN[k].icon} ${TERRAIN[k].name}: ${TERRAIN[k].note}` : '';
 let PLAYER = P0; // the sim mode plays whichever realm the save chose
@@ -363,9 +363,9 @@ function townActs(o) {
 function heroDay() { const h = sim.hero; if (!h) return false; const gen = h.gen; if (heroMonth()) { if (h.gen !== gen) goHome(sim, geo, h); return true; } return heroTrek(); }
 // one day on the road (trek.js). A walk ordered while the clock was stopped stops it again a day after arriving, so the last leg is seen
 function heroTrek() {
-  const h = sim.hero, still = !h.way, news = trekDay(sim, geo, h); if (news) toast([news]);
+  const h = sim.hero, road = () => h.way || h.seek || h.ride, still = !road(), news = trekDay(sim, geo, h); if (news) toast(news);
   if (h.event) { setRunning(false); return true; }
-  if (!h.way) unfold(); if (h.auto && still) { h.auto = false; setRunning(false); return true; } return false;
+  if (!road()) unfold(); if (h.auto && still) { h.auto = false; setRunning(false); return true; } return false;
 }
 let follow = null, heroFold = false;
 const unfold = () => { if (heroFold) { heroFold = heroMin = false; renderHero(); if (follow != null) focus(...heroAt(), cam.s); } follow = null; };
@@ -373,7 +373,12 @@ function heroGo(lon, lat, buy) {
   const h = sim.hero, r = goTo(sim, geo, h, lon, lat, buy), info = $('info'); info.hidden = true;
   if (r.quote) { const b = el('button', `⛵ จ่าย ${r.fare} บาท ลงเรือ`); b.onclick = () => heroGo(lon, lat, true); info.replaceChildren(el('h3', `⛵ เรือไป${geo.seats[r.to].name}`), el('p', `ทางบกไปไม่ถึง นั่งเรือราว ${r.days} วัน`), b); info.hidden = false; return; }
   if (!r.ok) return toast(['✗ ' + r.reason]);
-  $('toasts').replaceChildren(); toast([`${r.sail ? '⛵' : '🚶'} ราว ${fmt(r.km)} กม. ประมาณ ${r.days} วัน`]); if (!running) h.auto = true;
+  heroSetOff(`${r.sail ? '⛵' : '🚶'} ราว ${fmt(r.km)} กม. ประมาณ ${r.days} วัน`);
+}
+// go after a party or an army (trek.js seek): meeting it opens its event
+function heroSeek(id) { const r = seek(sim, geo, sim.hero, id); $('info').hidden = true; if (!r.ok) return toast(['✗ ' + r.reason]); heroSetOff(`🚶 กำลังตามไปหา ราว ${fmt(r.km)} กม.`); }
+function heroSetOff(text) {
+  const h = sim.hero; $('toasts').replaceChildren(); toast([text]); if (!running) h.auto = true;
   if (!heroMin) heroMin = heroFold = true; // the panel folds on the road and opens again when the walk ends
   cam.fly = null; setRunning(true); renderHero(); follow = midOff();
 }
@@ -394,7 +399,7 @@ function heroMonth() {
 // the new town becomes a site of its own, so the map is rebuilt around it and the running world is carried over (hero.js settle)
 function heroSettle() {
   const h = sim.hero, og = geo; sim.extraSites = [...(sim.extraSites || []), townSite(h)]; geo = makeGeo(sim.extraSites, sim.era); polProv = seenR = null; polSig = '';
-  const r = settle(sim, og, geo, worldOf(sim.era).factions, h); PLAYER = sim.player || P0;
+  const r = settle(sim, og, geo, worldOf(sim.era).factions, h); h.bv = 0; h.seek = h.ride = null; /* provinces were renumbered: the parties on the road start afresh */ PLAYER = sim.player || P0;
   const bad = invariants(sim, geo); if (bad.length) console.warn('settle', bad);
   setRunning(false); toast([r.ok ? '🏘 ' + r.text : '✗ ' + r.reason, 'แชทกับโฮสต์และคำสั่งทัพของระบบเดิมใช้ได้แล้วในฐานะเจ้าเมือง', r.ok && claimOre(sim, geo, h)].filter(Boolean)); focus(h.town.lon, h.town.lat, 300);
 }
@@ -427,7 +432,7 @@ function renderHero() {
   const row = (...kids) => { const r = el('div', null, 'row wrap'); r.append(...kids.filter(Boolean)); return r; };
   const doAct = (id, arg) => () => heroSay(heroAct(h, id, arg, sim.day, sim), id);
   const fold = () => { heroMin = !heroMin; heroFold = false; renderHero(); }, next = btn(heroMin ? '▲ เปิดเมนู' : '▼ ปิดเมนู', e => { e.stopPropagation(); fold(); }, 'gold'); next.setAttribute('aria-expanded', !heroMin);
-  const stats = el('div', null, 'row wrap'); stats.append(...[el('b', `💰 ${h.money}`), el('b', `⭐ ${h.fame}`), el('b', `👪 ${h.folk || 0}`), el('b', `🌾 ${h.rice || 0}`), el('b', `❤ ${h.hp ?? 100}`), el('b', `🔋 ${h.charge ?? 100}%`), h.guards && el('b', `🛡 ${h.guards}`), h.way && !h.sail && btn('✋ หยุด', e => { e.stopPropagation(); halt(h); h.auto = false; setRunning(false); unfold(); saveSim(); renderHero(); }), el('small', `⚡ แรง ${h.acts}/${ACTS}`), el('span', null, 'sp'), next].filter(Boolean));
+  const stats = el('div', null, 'row wrap'); stats.append(...[el('b', `💰 ${h.money}`), el('b', `⭐ ${h.fame}`), el('b', `👪 ${h.folk || 0}`), el('b', `🌾 ${h.rice || 0}`), el('b', `❤ ${h.hp ?? 100}`), el('b', `🔋 ${h.charge ?? 100}%`), h.guards && el('b', `🛡 ${h.guards}`), (h.way || h.seek || h.ride) && !h.sail && btn('✋ หยุด', e => { e.stopPropagation(); halt(h); h.auto = false; setRunning(false); unfold(); saveSim(); renderHero(); }), el('small', `⚡ แรง ${h.acts}/${ACTS}`), el('span', null, 'sp'), next].filter(Boolean));
   stats.title = `เงิน (บาท) · ชื่อเสียง · ครัวเรือนที่พร้อมตามไป · ข้าว (เดือน) · ค่ากินอยู่เดือนละ ${LIVING}`; stats.onclick = fold;
   const SVC = ['patron', 'promote', 'duty', 'muster', 'post', 'tend'], RES = ['aid', 'cell', 'arms', 'raid', 'rival'], tired = `หมดแรงแล้ว แรงฟื้นทุก ${REST} วัน`, acts = row(btn('🧭 ฉันอยู่ไหน', () => { const [lo, la] = heroAt(); focus(lo, la, Math.max(cam.s, 250)); toast(['แตะตรงไหนบนแผนที่ก็เดินไปตรงนั้น ไม่จำกัดระยะ หมอกเปิดตามทาง', 'กองโจรไล่ตามนอกเมือง อยู่ในเมืองปลอดภัย']); }), ...Object.entries(ACTIONS).filter(([id]) => id !== 'befriend' && id !== 'envoy' && id !== 'marry' && id !== 'pupil' && !SVC.includes(id) && !RES.includes(id)).map(([id, a]) => { const b = btn(a.name, doAct(id), null, h.acts < 1 ? tired : h.inTown == null && IN_TOWN.includes(id) ? 'ต้องอยู่ในเมือง' : a.can?.(h, null, sim) || ''); b.title ||= a.hint; return b; }));
   gearUp(h); const gear = row(el('small', `🎒 ${h.kit.map(k => KIT.items[k]).join(' · ') || 'ของจากอนาคตพังหมดแล้ว'} · 🤖 ${h.ai.name} ไว้ใจ ${h.ai.trust}${h.ai.trust < KIT.refuse ? ' (ไม่ยอมช่วย)' : ''}`));
@@ -493,7 +498,7 @@ function renderHero() {
   if (heroJump?.busy) ev.replaceChildren(el('b', '⏩ กำลังข้ามเวลา'), el('p', heroJump.busy));
   else if (heroJump?.done) ev.replaceChildren(...heroJump.done.map((t, i) => el(i ? 'p' : 'b', t)), btn('รับทราบ', () => { heroJump = null; renderHero(); }, 'gold'));
   else if (heroDone && !h.event) { // what the choice did: the outcome, then every value that changed
-    ev.replaceChildren(el('b', heroDone.title), el('p', heroDone.said), ...(heroDone.changes.length ? [el('small', 'สิ่งที่เปลี่ยน'), ...heroDone.changes.map(t => el('p', '• ' + t, /[−-]\d/.test(t) ? 'dis' : 'adv'))] : [el('small', 'ไม่มีอะไรเปลี่ยน')]), btn('รับทราบ', () => { heroDone = null; if (h.auto && h.way && !h.event && !h.dead) setRunning(true); else h.auto = false; renderHero(); }, 'gold'));
+    ev.replaceChildren(el('b', heroDone.title), el('p', heroDone.said), ...(heroDone.changes.length ? [el('small', 'สิ่งที่เปลี่ยน'), ...heroDone.changes.map(t => el('p', '• ' + t, /[−-]\d/.test(t) ? 'dis' : 'adv'))] : [el('small', 'ไม่มีอะไรเปลี่ยน')]), btn('รับทราบ', () => { heroDone = null; if ((h.way || h.ride) && !h.event && !h.dead) { h.auto = true; setRunning(true); } else h.auto = false; renderHero(); }, 'gold'));
   }
   else if (heroTree && !h.event) { // family tree: every past leader (h.tree) down to the living one, spouse beside, children below, the one who took over in gold
     const yr = d => dTH(d).split(' ').at(-1), who = (p, cls, sub) => { const n = el('div', null, 'kin ' + cls); n.append(el('i', p.name.replace(/^[เแโใไ]/, '')[0]), el('span', p.name), el('small', sub)); return n; };
@@ -507,7 +512,7 @@ function renderHero() {
   }
   else if (h.event) { // the event popup: time stays stopped until a choice is made
     const E = HEV[h.event];
-    ev.replaceChildren(el('b', E.title), el('p', typeof E.text === 'function' ? E.text(h, sim.day) : E.text), ...E.choices.map((c, k) => { const no = c.need?.(h), p = c.odds ? c.odds[0] : c.tip?.(h), tip = p != null && h.ai?.trust >= KIT.advise ? ` · ${h.ai.name}: ${Math.round(p * 100)}%` : ''; return btn(c.label + tip + (no ? ` (${no})` : ''), () => { const r = choose(h, k, sim.day, sim, geo); if (r.ok) heroDone = r; heroSay(r); if (!h.way) unfold(); }, null, no || ''); }));
+    ev.replaceChildren(el('b', E.title), el('p', typeof E.text === 'function' ? E.text(h, sim.day) : E.text), ...E.choices.map((c, k) => { const no = c.need?.(h, sim), p = c.odds ? c.odds[0] : c.tip?.(h), tip = p != null && h.ai?.trust >= KIT.advise ? ` · ${h.ai.name}: ${Math.round(p * 100)}%` : ''; return btn(c.label + tip + (no ? ` (${no})` : ''), () => { const r = choose(h, k, sim.day, sim, geo); if (r.ok) heroDone = r; heroSay(r); if (!h.way && !h.ride) unfold(); }, null, no || ''); }));
   } else if (heroJump) { // skipping years: the family policy stands in for the monthly choices; the risks are shown before every skip
     const risks = skipRisks(sim, h);
     ev.replaceChildren(el('b', '⏩ ข้ามเวลา'), el('p', `เลือกนโยบายตระกูลแล้วเลือกจำนวนปี โลกยังเดินตามปกติ แต่คุณไม่ได้เลือกการกระทำรายเดือน รายได้เหลือ ${SKIP.income * 100}% ของที่เคยหาได้ (ตอนนี้เฉลี่ยเดือนละ ${Math.max(0, Math.round(h.avg || 0))} บาท) การข้ามหยุดเองเมื่อมีศึกหรือมีเรื่องให้ตัดสินใจ`),
@@ -543,14 +548,21 @@ function drawCaravans() { if (!SIM || !sim.player) return; ctx.save(); ctx.font 
   for (const r of sim.countries[sim.player]?.routes || []) if (r.land) { const pts = r.way.map(([lo, la]) => [X(lo), Y(la)]); ctx.setLineDash([2, 6]); ctx.strokeStyle = '#e9c46a'; ctx.lineWidth = 2; ctx.beginPath(); pts.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); ctx.setLineDash([]);
     const f = RM.matches ? .5 : (now / 20000 + r.to * .37) % 1, k = Math.min(pts.length - 2, Math.floor(f * (pts.length - 1))), u = f * (pts.length - 1) - k; ctx.fillText('🐪', lerp(pts[k][0], pts[k + 1][0], u), lerp(pts[k][1], pts[k + 1][1], u) - 4); } ctx.restore(); }
 // the character on the road: the way ahead, how far it can see, and the parties walking around it (red ring = chasing)
+let bandHits = []; // [party id, x, y, reach] of every party drawn, for taps
 function drawTrek() {
   const h = SIM && sim.hero; if (!h?.pos || h.dead) return; const [lo, la] = heroAt(), x = X(lo), y = Y(la), k = clamp(simDay - sim.day, 0, 1), eye = h.kit?.includes('drone') ? TREK.drone : TREK.sight, R = eye / 111 * cam.s;
   if (follow != null && running && h.way) { const e = .06; cam.lon += (lo - cam.lon) * e; cam.lat += (la - follow / cam.s - cam.lat) * e; clampCam(); }
   ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(240,210,122,.35)'; ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.stroke();
   if (h.way) { const pts = [[x, y], ...h.way.map(p => [X(p[0]), Y(p[1])])], [ex, ey] = pts.at(-1); ctx.setLineDash([5, 5]); for (const [c, w] of [['rgba(0,0,0,.6)', 5], ['#fff3c4', 2.5]]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); pts.forEach(([a, b], i) => i ? ctx.lineTo(a, b) : ctx.moveTo(a, b)); ctx.stroke(); } ctx.setLineDash([]); ctx.font = '18px sans-serif'; ctx.fillText('🚩', ex + 5, ey - 8); }
-  const dot = (px, py, icon, ring, text) => { ctx.fillStyle = 'rgba(17,20,26,.85)'; ctx.strokeStyle = ring; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(px, py, 13, 0, 7); ctx.fill(); ctx.stroke(); ctx.font = '15px sans-serif'; ctx.fillStyle = '#fff'; ctx.fillText(icon, px, py + 1); ctx.font = '600 12px Sarabun, sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.strokeText(text, px, py + 22); ctx.fillText(text, px, py + 22); };
-  for (const b of h.bands || []) { const bx = X(lerp(b.was[0], b.pos[0], k)), by = Y(lerp(b.was[1], b.pos[1], k)), B = BANDS[b.k]; if (Math.hypot(bx - x, by - y) <= R) dot(bx, by, B.icon, b.hunt ? '#ff5a4a' : B.foe ? '#c98a3a' : '#7fc97f', `${B.name} ${b.n}`); }
-  dot(x, y, h.sail ? '⛵' : '🧑', '#f0d27a', h.name + (h.guards ? ` +${h.guards}` : '')); ctx.restore();
+  // u: sprite scale. Units keep a readable size at every zoom and grow a little up close; they bob while the clock runs and face where they go
+  const u = clamp(cam.s / 900, 1.6, 2.8), named = cam.s >= 130; bandHits = [];
+  const unit = (px, py, dx, icon, col, text, walks, id) => { const c = sprite(UNIT[icon]), w = c.width * u / c.k, hh = c.height * u / c.k, bob = walks && running && !RM.matches ? Math.abs(Math.sin(now / 110 + (id || 0))) * u : 0;
+    ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(px, py, w * .5, w * .14 + 1, 0, 0, 7); ctx.fill(); if (col) { ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke(); }
+    ctx.save(); ctx.imageSmoothingEnabled = false; ctx.translate(Math.round(px), Math.round(py - bob)); if (dx < 0) ctx.scale(-1, 1); ctx.drawImage(c, -w / 2, -hh, w, hh); ctx.restore();
+    ctx.font = '600 12px Sarabun, sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.fillStyle = col || '#fff'; if (named || id == null) { ctx.strokeText(text, px, py + 12); ctx.fillText(text, px, py + 12); } if (id != null) bandHits.push([id, px, py - hh / 2, Math.max(22, w / 2)]); };
+  for (const b of cam.s > 45 ? h.bands || [] : []) { const bx = X(lerp(b.was[0], b.pos[0], k)), by = Y(lerp(b.was[1], b.pos[1], k)), B = BANDS[b.k]; if (Math.hypot(bx - x, by - y) > R || !onScreen(bx, by, 60)) continue;
+    unit(bx, by, (b.way?.[0]?.[0] ?? b.pos[0] + b.pos[0] - b.was[0]) - b.pos[0], B.icon, b.hunt ? '#ff6a5a' : B.foe ? '#f0a860' : '#b9ecb0', `${B.name} ${b.n}`, b.way || B.foe, b.id); if (b.fight) { ctx.font = '20px sans-serif'; ctx.fillText('⚔', bx, by - 34 * u / 1.3 - Math.abs(Math.sin(now / 200)) * 4); } }
+  unit(x, y, (h.way?.[0]?.[0] ?? h.pos[0]) - lo, 'hero', '#ffe08a', h.name + (h.guards ? ` +${h.guards}` : ''), h.way || h.ride); if (h.sail) { ctx.font = '22px sans-serif'; ctx.fillText('⛵', x, y - 34 * u / 1.3); } ctx.restore();
 }
 function drawHero() {
   const h = SIM && sim.hero; if (!h) return; const c = hprov(), near = sstep(700, 1300, cam.s), t = sim.settlements.find(x => x.prov === h.prov && x.seat), R = cityR(anim.sites['s' + t?.id]?.n || 1) * cam.s;
@@ -1068,6 +1080,13 @@ function armyActs(a) {
   const at = sim.armies.find(x => x.id === a.id)?.prov, t = sim.settlements.find(x => x.prov === at && x.seat), o = t && sim.provinces[at].controller === sim.player && state.sites.find(x => x.id === 's' + t.id);
   if (o) { const c = el('button', `🏘 ${o.name}: เกณฑ์ สร้าง ย้ายค่าย`, 'hrel'); c.onclick = e => { e.stopPropagation(); placeInfo('s', o); }; r.append(c); } return r;
 }
+// a roaming party's card: who they are, where they are going, and how a fight would go
+function bandInfo(id) {
+  const h = sim.hero, b = target(sim, geo, h, id), B = BANDS[b?.k], info = $('info'); if (!b) return; const foe0 = h.foe; h.foe = id; const p = fightOdds(h); h.foe = foe0;
+  const go = el('button', b.fight ? '🏃 รีบเข้าไปที่วงต่อสู้' : B.foe ? '⚔ ไล่ตามไปสู้' : '🚶 เข้าไปหา', 'gold'); go.onclick = () => heroSeek(id);
+  info.replaceChildren(...[el('h3', `${B.name} ${b.n} คน`), b.by && el('p', cname(b.by), 'dim'), b.fight ? el('p', '⚔ กำลังสู้กันอยู่') : b.way && b.to != null ? el('p', `กำลังไป${geo.seats[b.to].name}`) : !B.foe && el('p', B.local ? 'คนแถวนี้' : 'กำลังหยุดพัก'),
+    b.hunt && el('p', 'กำลังไล่ตามคุณ', 'dis'), h.ai?.trust >= KIT.advise && el('p', `${h.ai.name}: ถ้าสู้กันเรามีโอกาสชนะ ${Math.round(p * 100)}%`, p >= .5 ? 'adv' : 'dis'), h.ride?.id === id ? el('p', 'คุณกำลังเดินไปกับเขา', 'adv') : go].filter(Boolean)); info.hidden = false;
+}
 function armyInfo(a) {
   const fac = state.factions[a.owner], info = $('info'), [alon, alat] = marchPos(a, simDay), near = state.sites.filter(s => !fogged(s.lon, s.lat)).sort((p, q) => Math.hypot(p.lon - alon, p.lat - alat) - Math.hypot(q.lon - alon, q.lat - alat))[0];
   const mods = modifiers(state, a.owner).filter(m => ['land', 'all'].includes(m.type));
@@ -1080,13 +1099,14 @@ function armyInfo(a) {
     ...(a.units || []).map(u => el('p', `· ${u.label} ${fmt(u.count)} (เทค ${u.tech}) = ${fmt(u.power)}`, 'dim')),
     ...(SIM && a.owner !== PLAYER ? realmLines(a.owner) : []),
     ...mods.map(m => el('p', `${m.pct > 0 ? '▲ +' : '▼ '}${m.pct}% ${m.label}`, m.pct > 0 ? 'adv' : 'dis')),
-    ...(SIM && a.owner === sim.player ? [armyActs(a)] : []), ...(a.owner === PLAYER || (sample && !SIM) ? [order] : []));
+    ...(SIM && sim.hero && !sim.hero.dead ? [(() => { const b = el('button', '🚶 เข้าไปหากองทัพ', 'gold'); b.onclick = () => heroSeek('a' + a.id); return b; })()] : []), ...(SIM && a.owner === sim.player ? [armyActs(a)] : []), ...(a.owner === PLAYER || (sample && !SIM) ? [order] : []));
   info.hidden = false;
 }
 function tap(x, y) {
   if (SIM && !sim.player && !sim.hero) return setupTap(x, y);
   if (SIM && heroPick) return heroTap(x, y);
   if (SIM && mapPick) return pickTap(x, y);
+  if (SIM && sim.hero) { const hit = bandHits.map(([id, bx, by, w]) => [id, Math.hypot(bx - x, by - y) / w]).filter(q => q[1] < 1).sort((p, q) => p[1] - q[1])[0]; if (hit) return bandInfo(hit[0]); }
   for (const [kind, list, b] of [...counterHits].reverse()) if (x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]) {
     if (kind === 'army') return armyInfo(list[0]);
     const info = $('info'), MODE = { patrol: 'ลาดตระเวน', transit: 'เดินเรือประจำ', idle: 'จอด', battle: '⚔ กำลังรบ', goto: 'กำลังเดินทาง' };
@@ -1657,7 +1677,8 @@ function drawCounters() {
     if (a.path) drawMarch(a, lon, lat);
     const x = X(lon), y = Y(lat); if (!onScreen(x, y, 80)) continue;
     const off = cam.s > 700 ? cityR(anim.sites[state.sites.find(s => s.lon === a.lon && s.lat === a.lat)?.id]?.n || 20) * cam.s + 10 : 14;
-    counterHits.push(['army', [a], counter(x - 30, place(x - 30, y + off, false), a, false)]);
+    const cy = place(x - 30, y + off, false); if (SIM && sim.hero && cam.s > 90) { const c = sprite(UNIT.army), u = clamp(cam.s / 900, 1, 2.2) / c.k; ctx.imageSmoothingEnabled = false; ctx.drawImage(c, Math.round(x + 34), Math.round(cy + 10 - c.height * u), c.width * u, c.height * u); }
+    counterHits.push(['army', [a], counter(x - 30, cy, a, false)]);
   }
   if (cam.s > 600) return; // up close the ship sprites speak for themselves
   const groups = []; // one counter per owner per cluster of nearby fleets
