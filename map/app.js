@@ -426,9 +426,9 @@ function renderHero() {
   const btn = (text, fn, cls, no) => { const b = el('button', text, cls); if (no) { b.disabled = true; b.title = no; } b.onclick = fn; return b; };
   const row = (...kids) => { const r = el('div', null, 'row wrap'); r.append(...kids.filter(Boolean)); return r; };
   const doAct = (id, arg) => () => heroSay(heroAct(h, id, arg, sim.day, sim), id);
-  const next = btn('⏭ จบเดือน', e => { e.stopPropagation(); heroSkip(); }, 'gold');
-  const stats = el('div', null, 'row wrap'); stats.append(...[el('b', `💰 ${h.money}`), el('b', `⭐ ${h.fame}`), el('b', `👪 ${h.folk || 0}`), el('b', `🌾 ${h.rice || 0}`), el('b', `❤ ${h.hp ?? 100}`), el('b', `🔋 ${h.charge ?? 100}%`), h.guards && el('b', `🛡 ${h.guards}`), h.way && !h.sail && btn('✋ หยุด', e => { e.stopPropagation(); halt(h); h.auto = false; setRunning(false); unfold(); saveSim(); renderHero(); }), el('small', `${heroMin ? '▸' : '▾'} แรง ${h.acts}/${ACTS}`), el('span', null, 'sp'), next].filter(Boolean));
-  stats.title = `เงิน (บาท) · ชื่อเสียง · ครัวเรือนที่พร้อมตามไป · ข้าว (เดือน) · ค่ากินอยู่เดือนละ ${LIVING}`; stats.onclick = () => { heroMin = !heroMin; heroFold = false; renderHero(); };
+  const fold = () => { heroMin = !heroMin; heroFold = false; renderHero(); }, next = btn(heroMin ? '▲ เปิดเมนู' : '▼ ปิดเมนู', e => { e.stopPropagation(); fold(); }, 'gold'); next.setAttribute('aria-expanded', !heroMin);
+  const stats = el('div', null, 'row wrap'); stats.append(...[el('b', `💰 ${h.money}`), el('b', `⭐ ${h.fame}`), el('b', `👪 ${h.folk || 0}`), el('b', `🌾 ${h.rice || 0}`), el('b', `❤ ${h.hp ?? 100}`), el('b', `🔋 ${h.charge ?? 100}%`), h.guards && el('b', `🛡 ${h.guards}`), h.way && !h.sail && btn('✋ หยุด', e => { e.stopPropagation(); halt(h); h.auto = false; setRunning(false); unfold(); saveSim(); renderHero(); }), el('small', `⚡ แรง ${h.acts}/${ACTS}`), el('span', null, 'sp'), next].filter(Boolean));
+  stats.title = `เงิน (บาท) · ชื่อเสียง · ครัวเรือนที่พร้อมตามไป · ข้าว (เดือน) · ค่ากินอยู่เดือนละ ${LIVING}`; stats.onclick = fold;
   const SVC = ['patron', 'promote', 'duty', 'muster', 'post', 'tend'], RES = ['aid', 'cell', 'arms', 'raid', 'rival'], tired = `หมดแรงแล้ว แรงฟื้นทุก ${REST} วัน`, acts = row(btn('🧭 ฉันอยู่ไหน', () => { const [lo, la] = heroAt(); focus(lo, la, Math.max(cam.s, 250)); toast(['แตะตรงไหนบนแผนที่ก็เดินไปตรงนั้น ไม่จำกัดระยะ หมอกเปิดตามทาง', 'กองโจรไล่ตามนอกเมือง อยู่ในเมืองปลอดภัย']); }), ...Object.entries(ACTIONS).filter(([id]) => id !== 'befriend' && id !== 'envoy' && id !== 'marry' && id !== 'pupil' && !SVC.includes(id) && !RES.includes(id)).map(([id, a]) => { const b = btn(a.name, doAct(id), null, h.acts < 1 ? tired : h.inTown == null && IN_TOWN.includes(id) ? 'ต้องอยู่ในเมือง' : a.can?.(h, null, sim) || ''); b.title ||= a.hint; return b; }));
   gearUp(h); const gear = row(el('small', `🎒 ${h.kit.map(k => KIT.items[k]).join(' · ') || 'ของจากอนาคตพังหมดแล้ว'} · 🤖 ${h.ai.name} ไว้ใจ ${h.ai.trust}${h.ai.trust < KIT.refuse ? ' (ไม่ยอมช่วย)' : ''}`));
   const rels = row(el('small', '🤝 ผูกมิตร:'), ...Object.entries(PEOPLE).map(([id, p]) => { const b = btn(`${p.name} ${h.rel[id] > 0 ? '+' : ''}${h.rel[id]}`, doAct('befriend', id), 'hrel' + (h.fame < p.need ? ' far' : '')); b.title = `${p.role} · ของกำนัล 3 บาท${h.fame < p.need ? `, ต้องมีชื่อเสียง ${p.need}` : ''}`; return b; }));
@@ -457,7 +457,7 @@ function renderHero() {
   if (h.throne) svc = el('small', `👑 ท่านครอง${cname(h.throne).replace(/\s*\(.*\)/, '')} · แตะเมืองหรือทัพบนแผนที่เพื่อสั่งการทั้งอาณาจักร`);
   else if (!T?.live && !h.free) { const R = RANKS[h.rank || 0], soft = (id, arg, label) => btn(label || ACTIONS[id].name, doAct(id, arg), h.acts < 1 || ACTIONS[id].can?.(h, arg, sim) ? 'far' : null);
     const arm = (label, fn) => btn(heroArm ? 'แตะอีกครั้งเพื่อยืนยัน' : label, () => { if (!heroArm) { heroArm = setTimeout(() => { heroArm = 0; renderHero(); }, 3000); return renderHero(); } clearTimeout(heroArm); heroArm = 0; fn(); });
-    svc = el('details'); svc.open = !heroMin && (heroSvc ?? (!!h.rank || !!h.patron)); svc.ontoggle = () => { if (!heroMin) heroSvc = svc.open; };
+    svc = el('details'); svc.open = heroSvc ?? (!!h.rank || !!h.patron); svc.ontoggle = () => { heroSvc = svc.open; };
     svc.append(el('summary', `🎖 ราชการ · ยศ${R.name} (ศักดินา ${fmt(R.sakdina)}) · ไพร่ ${fmt(h.men || 0)}/${fmt(R.men)}${h.patron ? ` · มูลนาย ${PEOPLE[h.patron].name}` : ''}${h.post ? ` · เจ้าเมือง${h.post.name} (ภักดี ${h.post.loyal})` : ''}${h.camp ? ' · ⚔ ออกศึกอยู่' : ''}`),
       row(...(h.patron ? [] : PATRONS.map(id => soft('patron', id, `🙇 ฝากตัวกับ${PEOPLE[id].name}`))), soft('promote', null, RANKS[(h.rank || 0) + 1] ? `⬆ ขอเลื่อนเป็น${RANKS[(h.rank || 0) + 1].name} (ชื่อเสียง ${RANKS[(h.rank || 0) + 1].fame})` : null), h.rank ? soft('duty') : null, h.rank ? soft('muster') : null,
         h.rank ? btn('⚔ ออกศึก', () => heroSay(campaign(sim, geo, h)), h.camp || (h.men || 0) < SERVE.minMen ? 'far' : null) : null,
@@ -472,7 +472,7 @@ function renderHero() {
     const cap = sim.settlements.find(t => t.prov === co.capital && t.seat), foes = sim.wars.filter(w => w.includes(TOWN.id)).map(w => w[0] === TOWN.id ? w[1] : w[0]);
     const pick = (label, opts, cur, what) => row(el('small', label), ...opts.map(([k, v, t]) => btn(t, () => heroSay(rule(sim, geo, h, what, k)), 'hrel' + (v === cur ? ' on' : ''))));
     const free = btn(heroArm ? 'แตะอีกครั้ง = ประกาศสงครามกู้เอกราช' : '🚩 ประกาศอิสระ', () => { if (!heroArm) { heroArm = setTimeout(() => { heroArm = 0; renderHero(); }, 3000); return renderHero(); } clearTimeout(heroArm); heroArm = 0; heroSay(rule(sim, geo, h, 'free')); });
-    town = el('details'); town.open = !heroMin; town.append(el('summary', `🏘 ${T.name} · ${TERRAIN[geo.seats[co.capital].terrain]?.icon || ''}${TERRAIN[geo.seats[co.capital].terrain]?.name || ''} · ${co.overlord ? 'เมืองขึ้น' + cname(co.overlord).replace(/\s*\(.*\)/, '') : 'อิสระ'} · พลเมือง ${fmt(cap?.pop || 0)} · คลัง ${Math.floor(co.treasury)} · ไพร่ ${fmt(co.manpower)}${sim.provinces[co.capital].fort ? ` · ป้อม ${sim.provinces[co.capital].fort}` : ''}`),
+    town = el('details'); town.open = true; town.append(el('summary', `🏘 ${T.name} · ${TERRAIN[geo.seats[co.capital].terrain]?.icon || ''}${TERRAIN[geo.seats[co.capital].terrain]?.name || ''} · ${co.overlord ? 'เมืองขึ้น' + cname(co.overlord).replace(/\s*\(.*\)/, '') : 'อิสระ'} · พลเมือง ${fmt(cap?.pop || 0)} · คลัง ${Math.floor(co.treasury)} · ไพร่ ${fmt(co.manpower)}${sim.provinces[co.capital].fort ? ` · ป้อม ${sim.provinces[co.capital].fort}` : ''}`),
       pick('ภาษี:', Object.entries(TAX).map(([k, v]) => [k, v[0], v[1]]), co.taxRate ?? 1, 'tax'), pick('เกณฑ์แรงงาน (เดือน/ปี):', Object.entries(LEVY).map(([k, v]) => [k, v[0], k]), co.levy ?? 6, 'levy'),
       row(el('small', `😌 ความสงบ ${Math.round(T.calm ?? CARE.calm0)}${T.bandits ? ' (โจรชุม)' : ''} · 🏃 ไพร่หนี ${Math.round(T.flee ?? 0)}% · 🌾 ข้าวในยุ้ง ${T.rice ?? CARE.rice0} เดือน${T.starve ? ' (อดอยาก)' : ''}`)),
       row(...['census', 'patrol', 'temple', 'grain', 'canal', 'office'].map(k => btn(CARE_BTN[k] + (CARE[k].max ? ` ${T[k] || 0}/${CARE[k].max}` : ''), () => heroSay(rule(sim, geo, h, k)))), btn(T.suai ? '📦 ส่วยแทนแรง (เปิดอยู่)' : '📦 ส่วยแทนแรง', () => heroSay(rule(sim, geo, h, 'suai')))),
@@ -487,7 +487,8 @@ function renderHero() {
   if (h.dead) return box.replaceChildren(stats, el('b', '☠ ตระกูลสิ้นสุดแล้ว'), el('small', h.log.at(-1)?.text || ''), el('small', 'เปิดเมนู ☰ แล้วเริ่มโลกใหม่เพื่อเล่นอีกครั้ง'));
   // people (befriend + talk) fold away by default so the panel leaves the map visible on a phone
   const ppl = el('details'); ppl.open = heroPpl || !!heroTalk; ppl.ontoggle = () => { heroPpl = ppl.open; }; ppl.append(el('summary', `👥 ผู้คน · ผูกมิตรและพูดคุย (คุยได้อีก ${Math.max(0, left)})`), rels, talks);
-  box.replaceChildren(stats, ...(heroMin ? [] : [acts, gear, kin, ppl, talkBox]), svc || '', res, town, ...(heroMin ? [] : h.log.slice(-2).reverse().map(l => el('small', `${dTH(l.day)}: ${l.text}`))), !heroMin ? lore : '', !heroMin && h.saga?.length ? saga : '');
+  // folded: only the numbers and the button that opens it again (and the cancel row while a town site is being chosen)
+  if (heroMin) box.replaceChildren(stats, heroPick ? town : ''); else box.replaceChildren(stats, acts, gear, kin, ppl, talkBox, svc || '', res, town, ...h.log.slice(-2).reverse().map(l => el('small', `${dTH(l.day)}: ${l.text}`)), lore, h.saga?.length ? saga : '');
   // a time skip's progress and its summary come before anything else, also before the event that stopped it
   if (heroJump?.busy) ev.replaceChildren(el('b', '⏩ กำลังข้ามเวลา'), el('p', heroJump.busy));
   else if (heroJump?.done) ev.replaceChildren(...heroJump.done.map((t, i) => el(i ? 'p' : 'b', t)), btn('รับทราบ', () => { heroJump = null; renderHero(); }, 'gold'));
@@ -535,11 +536,6 @@ async function heroJumpRun(policy, years) {
   goHome(sim, geo, h); if (!h.dead) h.acts = ACTS; h.m0 = h.money; const R = r => RANKS[r].name, news = h.log.filter(l => l.day > from && /สิ้นใจ|ได้ลูก|เลื่อนเป็น|เก็บเกี่ยว ปีนี้ฝนแล้ง|ลุกฮือ/.test(l.text)).map(l => `${dTH(l.day)}: ${l.text}`);
   const lines = [`${dTH(from)} ถึง ${dTH(sim.day)} · ${SKIP.policies[policy].name}`, why && `หยุดก่อนกำหนด: ${why}`, `เงิน ${was.money} → ${h.money} · ชื่อเสียง ${was.fame} → ${h.fame}${h.name === was.name && (h.rank || 0) !== was.rank ? ` · ยศ ${R(was.rank)} → ${R(h.rank || 0)}` : ''}`, ...news.slice(-6), ...world.slice(-6).map(t => '🌏 ' + t)].filter(Boolean);
   (h.saga ??= []).push(lines); if (h.saga.length > 12) h.saga.shift(); heroJump = { done: lines }; simDay = sim.day; saveSim(); commitSim(true); renderHero();
-}
-function heroSkip() { // run the world to the first day of next month (or to the event that interrupts it)
-  if (sim.hero.event || heroJump) return; setRunning(false); sim.hero.auto = false; let stop = false;
-  do { step(sim, geo); chronicle(sim, geo); campDay(); stop = heroDay(); } while (sim.day % SR.monthDays && !stop); // ponytail: 30 sim days in one frame (~50 ms); spread over frames if the world gets heavier
-  simDay = sim.day; saveSim(); commitSim(true);
 }
 // the family's home on the map: a thatched house with its name beside the town they live in (a gold pin when zoomed out), and a dashed trail through every place they lived before (h.trail, kept in heroDay)
 function drawCaravans() { if (!SIM || !sim.player) return; ctx.save(); ctx.font = '16px sans-serif'; ctx.textAlign = 'center';
