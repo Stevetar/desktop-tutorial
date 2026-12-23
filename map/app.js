@@ -150,7 +150,9 @@ const mine = e => e.t === 'order' || e.t === 'history' || e.t === 'lair' && e.bo
 let seenR = null;
 function explore() {
   const seen = new Set(sim.seen ??= []), look = i => { for (const j of [i, ...geo.adj[i].map(e => e[0])]) if (!seen.has(j) && inRegion(geo.seats[j].lon, geo.seats[j].lat)) { seen.add(j); sim.seen.push(j); } }; // the fog never lifts beyond the region
-  sim.provinces.forEach((p, i) => { if (p.controller === sim.player || p.owner === sim.player) look(i); });
+  // saves from before 23 Dec counted every ownerless province as ours while the character had no realm (null === null): close that fog once, keep where the character walked
+  if (sim.hero && !sim.hero.fog) { sim.hero.fog = 1; sim.seen = []; seen.clear(); (sim.hero.trod || []).forEach(look); }
+  if (sim.player) sim.provinces.forEach((p, i) => { if (p.controller === sim.player || p.owner === sim.player) look(i); });
   // a realm with ships knows the ports its ships can reach from its own harbours
   if (sim.countries[sim.player]?.ships > 0) sim.provinces.forEach((p, i) => { if (p.controller === sim.player && geo.seats[i].coast) for (const [j] of geo.sea[i]) look(j); });
   for (const a of sim.armies) if (a.owner === sim.player) look(a.prov);

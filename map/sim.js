@@ -302,7 +302,7 @@ export function migrate(st, og, geo, factions) {
     if (co.routes) co.routes = co.routes.filter(r => r.from !== r.to); for (const q of co.squads || []) { q.at = at(q.at); if (q.to != null) q.to = at(q.to); } }
   for (const l of st.lairs || []) l.prov = at(l.prov); for (const p of Object.values(st.mail || [])) if (p.prov != null) p.prov = at(p.prov);
   for (const q of st.queue) if (q.prov != null) q.prov = at(q.prov); delete st.sick; delete st.immune; // ponytail: a map change ends running outbreaks
-  st.seen = [...new Set((st.seen || []).map(at))]; if (st.prewar) st.prewar = Object.fromEntries(Object.entries(st.prewar).map(([i, o]) => [at(+i), o]));
+  st.seen = [...new Set((st.seen || []).map(at))]; if (st.hero?.trod) st.hero.trod = [...new Set(st.hero.trod.map(at))]; if (st.prewar) st.prewar = Object.fromEntries(Object.entries(st.prewar).map(([i, o]) => [at(+i), o]));
   for (const t of fresh.settlements) if (!kept.has(t.prov)) st.settlements.push({ ...t, id: st.nextId++ });
   for (const a of fresh.armies) if (!had.has(a.owner) && st.countries[a.owner]) st.armies.push({ ...a, id: st.nextId++ });
   return st;
