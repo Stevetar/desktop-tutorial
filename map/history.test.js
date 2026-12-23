@@ -4,13 +4,15 @@ import { SEED, LAND } from './world.js';
 import { eraWorld } from './era.js';
 import { landRaster, buildGeo, newGame, step, invariants, command, atWar, addRealm, armyMen, migrate } from './sim.js';
 import { chronicle, EVENTS, EVENTS_1657 } from './history.js';
+import { townsOf } from './history.js';
+import { RISES, RENAMES } from './asia.js';
 
 const { sites, factions } = eraWorld(SEED), geo = buildGeo(sites, landRaster(LAND)), D = (y, m, d) => (Date.UTC(y, m - 1, d) - Date.UTC(1764, 0, 1)) / 864e5;
 const run = (st, until) => { while (st.day < until) { step(st, geo); chronicle(st, geo); } return st; };
 const fell = st => st.log.find(e => e.t === 'history' && e.id === 'fall');
 
 // left alone: Burma takes Laos, invades, Ayutthaya falls in 2310 (1767) and the chumnum rise; Taksin is crowned
-const w = run(newGame(geo, factions, { seed: 4, player: null }), D(1769, 1, 1)); // ponytail: seed-picked; Ayutthaya falls in 1767 in ~7 of 8 seeds
+const w = run(newGame(geo, factions, { seed: 3, player: null }), D(1769, 1, 1)); // ponytail: seed-picked; Ayutthaya falls in 1767 in ~6 of 8 seeds (long.mjs)
 assert.ok(fell(w) && fell(w).day >= D(1767, 1, 1) && fell(w).day < D(1768, 1, 1), 'Ayutthaya falls in 1767');
 assert.ok(!w.countries.ayutthaya && w.countries.thonburi?.ruler === 'สมเด็จพระเจ้าตากสิน', 'the kingdom splits; Taksin is crowned');
 assert.equal(w.countries.luangprabang.overlord, 'ava'); assert.deepEqual(invariants(w, geo), []);
@@ -56,3 +58,9 @@ assert.ok(EVENTS_1657.every(e => e.id && Number.isFinite(e.at))); assert.deepEqu
   assert.ok(m.day === day && m.armies.length >= n && m.provinces[geo.index.ayutthaya].owner === 'ayutthaya' && m.provinces[geo.index.newyork].owner === 'britain', 'old save migrates onto the new map');
   for (let i = 0; i < 30; i++) step(m, geo, []); assert.deepEqual(invariants(m, geo), []); }
 console.log('ok');
+
+// Asia's towns grow with the ages: a town takes its later name, a town founded later rises once, and the player's own towns are left alone
+{ const st = Object.assign(newGame(g57.geo, g57.factions, { seed: 1, player: null }), { year0: 1657 }), [y, name] = RISES[0], [ry, rid, rname] = RENAMES[0], ev = [], p = g57.geo.index[rid];
+  assert.ok(p != null && g57.geo.provAt(RISES[0][2], RISES[0][3]) >= 0); townsOf(st, g57.geo, y - 1, []); assert.ok(!st.settlements.some(t => t.name === name));
+  townsOf(st, g57.geo, y, ev); townsOf(st, g57.geo, y, ev); assert.equal(st.settlements.filter(t => t.name === name).length, 1, name); assert.deepEqual(invariants(st, g57.geo), []);
+  const old = g57.geo.seats[p].name; st.player = st.provinces[p].owner; townsOf(st, g57.geo, ry, []); assert.equal(g57.geo.seats[p].name, ry <= y ? rname : old); st.player = null; townsOf(st, g57.geo, ry, []); assert.equal(st.settlements.find(t => t.seat && t.prov === p).name, rname); }

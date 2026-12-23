@@ -2,6 +2,7 @@
 // or 1657 (พ.ศ. 2200, King Narai's prosperous reign). Built from the old story's SEED: its own realm and places are dropped,
 // realms of other times folded back. ponytail: hand-picked Siamese towns only; the rest of the world keeps the SEED's 1771 sites.
 
+import { ASIA, ASIA_REALMS, ASIA_FIX, ASIA_CAPITAL } from './asia.js';
 const E1764 = { DROP: new Set(['fort', 'sin', 'nakhon', 'krabi', 'tayson', 'lanxang']),
 FACTIONS: {
   ayutthaya: { name: 'กรุงศรีอยุธยา (พระเจ้าเอกทัศ)', color: '#c9a227', army: { land: 50000, naval: 100, tech: 2 } },
@@ -77,8 +78,9 @@ export const ERAS = {
     hist: 'ประวัติศาสตร์เดินตามจริงเอง (พม่าตีหลวงพระบาง 2308, ยกมาล้อมกรุง 2308-2310, กรุงแตก 7 เม.ย. 2310 แตกเป็นชุมนุม, พระยาตากกู้กรุง, รัตนโกสินทร์ 2325, ยุคอาณานิคม ร.ศ. 112, 2475, สงครามโลก, เอกราชของเพื่อนบ้าน, สงครามเวียดนาม, อาเซียน จนถึงปัจจุบัน)', example: 'หรือ: ข้าคือพระเจ้าเอกทัศ' },
 };
 const cfg = { 1657: E1657, 1764: E1764 };
-// ---------- layout 2: the Americas and Africa in depth. A save made on an older layout is carried over by sim.js migrate() ----------
-export const LAYOUT = 2;
+// ---------- layout 2: the Americas and Africa in depth; layout 3 (asia.js): Asia from the Indus to Japan.
+// The Americas and Africa in depth. A save made on an older layout is carried over by sim.js migrate() ----------
+export const LAYOUT = 3;
 // id, name, lon, lat, [owner in 1657, owner in 1764] (null = not there yet), pop, walls, resource, name in 1657
 const WORLD2 = [
   ['newyork', 'นิวยอร์ก', -74.0, 40.7, ['dutch', 'britain'], 15000, 1, 'furs', 'นิวอัมสเตอร์ดัม'], ['williamsburg', 'เวอร์จิเนีย (วิลเลียมสเบิร์ก)', -76.7, 37.3, ['britain', 'britain'], 8000, 1, 'tobacco'],
@@ -105,10 +107,17 @@ const FACTIONS2 = {
 };
 const SITES2 = { 1657: { quebec: ['france'], neworleans: ['neutral'], saintdomingue: ['spain', 'ซานโตโดมิงโก'], zanzibar: ['portugal'] } };
 export const eraWorld = (SEED, year = 1764, layout = LAYOUT) => {
-  const w = build(SEED, cfg[year]); if (layout < 2) return w; const k = year === 1657 ? 0 : 1;
+  const w = build(SEED, cfg[year]); if (layout < 2) return w; const deep = layout > 2, k = year === 1657 ? 0 : 1;
   for (const [id, sp] of Object.entries(SITES2[year] || {})) { const x = w.sites.find(t => t.id === id); if (x) Object.assign(x, { owner: sp[0], ...(sp[1] ? { name: sp[1] } : {}) }); }
   for (const [id, name, lon, lat, owners, pop, walls, res, old] of WORLD2) if (owners[k]) w.sites.push({ id, name: k ? name : old || name, lon, lat, owner: owners[k], pop, walls, res, kind: pop >= 10000 ? 'city' : 'town', reach: 1.5 });
+  if (deep) {
+    for (const [id, [owner, name, pop, walls]] of Object.entries(ASIA_FIX[year] || {})) { const x = w.sites.find(t => t.id === id); if (x) Object.assign(x, { walls }, owner && { owner }, name && { name }, pop && { pop, kind: pop >= 10000 ? 'city' : 'town' }); }
+    for (const [id, name, lon, lat, owners, pop, walls, res, old] of ASIA) if (owners[k]) w.sites.push({ id, name: k ? name : old || name, lon, lat, owner: owners[k], pop, walls, res, kind: pop >= 10000 ? 'city' : 'town', reach: 1 });
+    if (!k) for (const [id, cap] of Object.entries(ASIA_CAPITAL)) if (w.factions[id]) w.factions[id] = { ...w.factions[id], capital: cap };
+    if (!k) Object.assign(w.factions.nepal, { name: 'เนปาล (ราชวงศ์มัลละ)' });
+  }
   const used = new Set(w.sites.map(t => t.owner));
   for (const [id, [name, color, land]] of Object.entries(FACTIONS2)) if (used.has(id) && !w.factions[id]) w.factions[id] = { name, color, army: { land, naval: 0, tech: 2 } };
+  if (deep) for (const [id, [name, color, land, naval = 0]] of Object.entries(ASIA_REALMS)) if (used.has(id) && !w.factions[id]) w.factions[id] = { name, color, army: { land, naval, tech: 2 } };
   return w;
 };

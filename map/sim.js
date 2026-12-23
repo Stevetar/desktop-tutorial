@@ -2,7 +2,7 @@
 // geo = static geography (provinces + adjacency), state = everything that changes. step() advances one day.
 // The only ways to change state are step() and command(); both are checked by invariants() in the tests.
 
-import { terrainAt, elevAt, wetAt, inBox, DES, STP, onRiver } from './terrain.js';
+import { terrainAt, elevAt, wetAt, inBox, DES, STP, onRiver, wallAt } from './terrain.js';
 // Terrain of a province = terrain at its seat (terrain.js, the formulas that paint the map). Every number is a multiplier, missing = 1:
 // cap = how big a town can get, grow = town growth, def = defender's edge in battle and siege length, march = road length through it, sick = outbreak risk,
 // hide = chance a month that a far capital hears of an unannounced free town (hero.js). ponytail: one terrain per province, taken at the seat; starting values, tune here
@@ -101,12 +101,14 @@ const LANDWAY = { res: .1, pad: 3, max: 250000, hill: 4, ford: 3, low: .8,
   cost: (lon, lat) => { const e = elevAt(lon, lat); return (e > .5 ? TERRAIN.valley.march : inBox(lon, lat, DES) ? TERRAIN.desert.march : inBox(lon, lat, STP) ? TERRAIN.steppe.march : wetAt(lon, lat) > .55 ? TERRAIN.forest.march : 1) + e * LANDWAY.hill + (onRiver(lon, lat) ? LANDWAY.ford : 0); } };
 // a and b: a province index, or any { lon, lat }
 export const seaWay = (geo, a, b) => cellWay(geo, a, b, SEA, false), landWay = (geo, a, b) => cellWay(geo, a, b, LANDWAY, true);
+// dry land a man can walk on: not sea, not high mountain
+export const walkAt = (geo, lon, lat) => geo.provAt(lon, lat) >= 0 && !wallAt(lon, lat);
 // G.cost(lon, lat), when given, weighs each cell (cheapest way, Dijkstra); without it every cell costs the same (fewest cells)
 function cellWay(geo, a, b, G, land) {
   const A = a.lon == null ? geo.seats[a] : a, B = b.lon == null ? geo.seats[b] : b, R = G.res, x0 = Math.min(A.lon, B.lon) - G.pad, y0 = Math.min(A.lat, B.lat) - G.pad, W = Math.ceil((Math.abs(A.lon - B.lon) + 2 * G.pad) / R), H = Math.ceil((Math.abs(A.lat - B.lat) + 2 * G.pad) / R);
   if (W * H > G.max) return null;
   const at = i => [x0 + (i % W + .5) * R, y0 + ((i / W | 0) + .5) * R], cx = lon => Math.floor((lon - x0) / R), cy = lat => Math.floor((lat - y0) / R);
-  const ok = new Int8Array(W * H), open = (x, y) => x >= 0 && y >= 0 && x < W && y < H && (ok[y * W + x] ||= (geo.provAt(x0 + (x + .5) * R, y0 + (y + .5) * R) < 0) !== land ? 1 : -1) > 0;
+  const ok = new Int8Array(W * H), open = (x, y) => x >= 0 && y >= 0 && x < W && y < H && (ok[y * W + x] ||= land ? (walkAt(geo, x0 + (x + .5) * R, y0 + (y + .5) * R) ? 1 : -1) : geo.provAt(x0 + (x + .5) * R, y0 + (y + .5) * R) < 0 ? 1 : -1) > 0;
   const wt = new Float32Array(W * H), w = i => G.cost ? wt[i] ||= G.cost(...at(i)) : 1;
   // the open cell nearest each end, within 4 cells
   const near = s => { let best = -1, bd = 1e9; for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) if (dx * dx + dy * dy < bd && open(cx(s.lon) + dx, cy(s.lat) + dy)) { bd = dx * dx + dy * dy; best = (cy(s.lat) + dy) * W + cx(s.lon) + dx; } return best; };
@@ -134,9 +136,9 @@ export const pirateOdds = (co, r, st, geo) => { const out = (co.routes || []).re
 export const freeShips = (co, but) => co.ships - (co.routes || []).reduce((k, r) => k + (r.land || r === but ? 0 : r.n), 0) - (co.squads || []).reduce((k, q) => k + q.n, 0);
 export const edge = (geo, a, b) => geo.adj[a].find(e => e[0] === b) || geo.sea[a].find(e => e[0] === b);
 
-// the player's world: South-East and East Asia, Bengal to Japan. The rest of the world still runs (and may come to us), but the player cannot march, settle, camp, trade or send envoys beyond it, and never sees it
+// the player's world: South-East and East Asia, the Indus to Japan. The rest of the world still runs (and may come to us), but the player cannot march, settle, camp, trade or send envoys beyond it, and never sees it
 // ponytail: a lon/lat box; starting values, move the edges here
-export const REGION = { lon0: 88, lon1: 150, lat0: -12, lat1: 50 };
+export const REGION = { lon0: 66, lon1: 150, lat0: -12, lat1: 50 };
 export const inRegion = (lon, lat) => lon >= REGION.lon0 && lon <= REGION.lon1 && lat >= REGION.lat0 && lat <= REGION.lat1, provIn = (geo, i) => !!geo.seats[i] && inRegion(geo.seats[i].lon, geo.seats[i].lat);
 const FAR = 'ที่นั่นอยู่นอกโลกที่เรารู้จัก ไปไม่ถึง';
 // ---------- game state ----------
@@ -279,7 +281,7 @@ export function newGame(geo, factions, { seed = 1771, player = 'fort' } = {}) {
   for (const [id, f] of Object.entries(factions)) {
     if (!st.provinces.some(p => p.owner === id)) continue;
     const pop = tot[id]?.pop || 0, land = f.army?.land || Math.round(pop * .03);
-    st.countries[id] = { name: f.name, color: f.color, treasury: Math.round(pop * RULES.taxPerPop * 12), manpower: Math.round(pop * RULES.manpowerCapPerPop * .5), tech: { land: f.army?.tech || 2 }, ships: f.army?.naval || 0, capital: geo.index[id] ?? st.provinces.findIndex(p => p.owner === id) };
+    st.countries[id] = { name: f.name, color: f.color, treasury: Math.round(pop * RULES.taxPerPop * 12), manpower: Math.round(pop * RULES.manpowerCapPerPop * .5), tech: { land: f.army?.tech || 2 }, ships: f.army?.naval || 0, capital: geo.index[f.capital] ?? geo.index[id] ?? st.provinces.findIndex(p => p.owner === id) };
     if (land > 0) st.armies.push({ id: st.nextId++, owner: id, prov: st.countries[id].capital, units: { [st.countries[id].tech.land >= 3 ? 'musket' : 'levy']: land }, morale: 1, path: null, km: 0 });
   }
   return st;
@@ -637,7 +639,7 @@ export function command(st, geo, c) {
     }
     case 'found': { // { by, lon, lat, name? } a new village anywhere on land we own or on unowned land next to ours
       const co = st.countries[c.by], pv = geo.provAt(c.lon, c.lat), p = st.provinces[pv];
-      if (!co) return no('ไม่พบฝ่าย'); if (!p) return no('ตั้งหมู่บ้านในทะเลไม่ได้'); if (c.by === st.player && !inRegion(+c.lon, +c.lat)) return no(FAR);
+      if (!co) return no('ไม่พบฝ่าย'); if (c.by === st.player && !inRegion(+c.lon, +c.lat)) return no(FAR); if (!p) return no('ตั้งหมู่บ้านในทะเลไม่ได้');
       if (p.owner && p.owner !== c.by) return no('จังหวัดนี้เป็นของฝ่ายอื่น');
       if (!p.owner && !geo.adj[pv].some(([j]) => st.provinces[j].owner === c.by) && !(co.ships > 0 && geo.sea[pv].some(([j]) => st.provinces[j].owner === c.by))) return no('ต้องติดกับดินแดนของเรา หรือมีเรือและเมืองท่าของเราอยู่ใกล้');
       if (tooClose(st, c.lon, c.lat)) return no(`ใกล้หมู่บ้านอื่นเกิน ${RULES.spacingKm} กม.`);

@@ -1,7 +1,8 @@
 // The 1764 world follows history on its own: dated events (Thai calendar in comments) that fire only while their conditions still hold.
 // The player bends history by changing those conditions: ally with Ayutthaya and Burma's war becomes yours, hold the capital and it never falls.
 // Runs after each sim step (app tickSim, tests). Every event fires once; st.done keeps the ids. ponytail: one script per era (st.era), no editor.
-import { command, addRealm, removeRealm, record, like, atWar, allies, dist, armyMen, outbreak } from './sim.js';
+import { RENAMES, RISES, ASIA_REALMS } from './asia.js';
+import { RULES, command, addRealm, removeRealm, record, like, atWar, allies, dist, armyMen, outbreak } from './sim.js';
 
 // dates: an event's at/until are days from 1 Jan 1764 (fixed when the lists load, REL = 0); inside run() D() gives the save's own day numbers,
 // because chronicle sets REL to the save's offset (a 1657 world counts its days from 1 Jan 1657)
@@ -197,7 +198,13 @@ export const EVENTS_1657 = [
       songkhla: ['สุลต่านสุลัยมาน', 1600], pattani: ['รายากูนิง', 1600], mughal: ['จักรพรรดิชาห์จาฮัน', 1592], japan: ['โชกุนโทกูงาวะ อิเอตสึนะ', 1641],
       france: ['พระเจ้าหลุยส์ที่ 14', 1638], britain: ['โอลิเวอร์ ครอมเวลล์', 1599], dutch: ['ผู้สำเร็จราชการ โยอัน มาตไซเกอร์', 1606] };
     for (const [id, [ruler, born]] of Object.entries(R)) if (free(st, id)) Object.assign(st.countries[id], { ruler, born, scripted: true, passive: true });
-    for (const id of ['arakan', 'mon', 'johor', 'aceh']) if (free(st, id)) st.countries[id].passive = true;
+    // the small courts of Asia (asia.js) keep their peace until the chronicle moves them; Koxinga is at war with the Qing from the first day
+    const M = { zheng: ['เจิ้งเฉิงกง (โคซินกา)', 1624], joseon: ['พระเจ้าฮโยจง', 1619], bijapur: ['อาลี อาดิลชาห์ที่ 2', 1638], nizam: ['อับดุลลาห์ กุฏบ์ชาห์', 1614], maratha: ['ศิวาจี', 1630], madurai: ['ติรุมลัย นายก', 1584], banten: ['สุลต่านอาเกิง ติรตายาซา', 1631], mataram: ['ซูซูฮูนันอามังกูรัตที่ 1', 1619], bugis: ['สุลต่านฮาซานุดดิน', 1631],
+      arakan: ['จันทสุธรรมราชา', 1625], ahom: ['สุตัมลา (ชัยธวัชสิงห์)', 1624], kandy: ['พระเจ้าราชสิงห์ที่ 2', 1608], nepal: ['ประตาปมัลละ', 1624], tibet: ['ทะไลลามะองค์ที่ 5', 1617], aceh: ['สุลตานะตาจุลอาลัม', 1612], maguindanao: ['สุลต่านกุดารัต', 1581], bhutan: ['ชับดรุง งาวัง นัมเกล', 1594] };
+    for (const [id, [ruler, born]] of Object.entries(M)) if (free(st, id)) Object.assign(st.countries[id], { ruler, born });
+    for (const id of ['arakan', 'mon', 'johor', 'aceh', 'ming', ...Object.keys(ASIA_REALMS), 'tibet', 'joseon', 'nepal', 'kandy', 'ahom']) if (free(st, id)) Object.assign(st.countries[id], { passive: true, shield: D(1690, 1, 1) });
+    for (const [a, b] of [['champa', 'nguyen'], ['phuan', 'lanxang'], ['kedah', 'ayutthaya'], ['sipsong', 'ava'], ['ryukyu', 'japan']]) if (has(st, a, b) && !st.countries[a].overlord) st.countries[a].overlord = b;
+    if (has(st, 'zheng', 'qing')) like(st, 'zheng', 'qing', -100); if (has(st, 'maratha', 'bijapur')) like(st, 'maratha', 'bijapur', -40);
     for (const id of Object.keys(R)) if (st.countries[id]) st.countries[id].shield = D(1690, 1, 1); // outsiders don't pick fights with the region; only the script and the player do
     if (has(st, 'lanna', 'ava')) st.countries.lanna.overlord = 'ava'; if (has(st, 'pattani', 'ayutthaya')) st.countries.pattani.overlord = 'ayutthaya';
     if (has(st, 'ava', 'ayutthaya')) like(st, 'ava', 'ayutthaya', -40); if (has(st, 'songkhla', 'ayutthaya')) like(st, 'songkhla', 'ayutthaya', -50);
@@ -342,6 +349,21 @@ const BRIDGE = [ // พ.ศ. 2231-2307: Ayutthaya's last century, until the worl
   rise('timbuktu-free', D(1737, 1, 1), 'timbuktu', 'ปาชาลิกทิมบักตู', '#c9a26b', 'timbuktu', [[-6, 0, 14, 19]], ['morocco'], 'ปาชาแห่งทิมบักตู', 1690, 'ทิมบักตูเลิกขึ้นกับโมร็อกโก'),
   colony('paris-1763', D(1763, 2, 10), 'britain', ['france'], [[-90, -50, 40, 60]], 'สนธิสัญญาปารีส ฝรั่งเศสเสียแคนาดาให้อังกฤษ'),
   colony('louisiana-spain', D(1763, 2, 11), 'spain', ['france'], [[-95, -85, 28, 33]], 'ฝรั่งเศสยกหลุยเซียนาให้สเปน'),
+  // Asia's courts, 2200-2307 (asia.js)
+  colony('jaffna', D(1658, 6, 23), 'dutch', ['portugal'], [[79, 82, 8.8, 10]], 'ดัตช์ตีจาฟนาแตก โปรตุเกสหมดอำนาจในลังกา'),
+  colony('koxinga', D(1662, 2, 1), 'zheng', ['dutch'], [[119, 123, 21.5, 26]], 'เจิ้งเฉิงกง (โคซินกา) ยึดป้อมเซลันเดีย ขับดัตช์ออกจากไต้หวัน'), colony('xiamen', D(1663, 11, 1), 'qing', ['zheng'], [[117, 119, 23.5, 26]], 'ทัพชิงยึดเซี่ยเหมินได้ ตระกูลเจิ้งถอยไปไต้หวัน'),
+  colony('cochin', D(1663, 1, 7), 'dutch', ['portugal'], [[75.5, 77, 9, 11]], 'ดัตช์ยึดโคชินจากโปรตุเกส'), colony('bombay', D(1665, 2, 18), 'britain', ['portugal'], [[72, 73.5, 18.5, 19.8]], 'โปรตุเกสยกบอมเบย์ให้อังกฤษเป็นสินสมรส'),
+  colony('chittagong', D(1666, 1, 27), 'mughal', ['arakan'], [[91, 92.6, 21.8, 23]], 'โมกุลยึดจิตตะกองจากยะไข่'), colony('gowa', D(1669, 6, 24), 'dutch', ['bugis'], [[118.9, 119.8, -6, -4.6]], 'ดัตช์กับอารุง ปาลักกาตีป้อมซอมบาโอปูแตก มากัสซาร์เป็นของ VOC'),
+  colony('gauhati', D(1682, 8, 1), 'ahom', ['mughal'], [[91, 92.6, 25.6, 27]], 'อาหมชิงคุวาหาฏีคืนจากโมกุล'), colony('mac-end', D(1677, 9, 1), 'trinh', ['mac'], [[-180, 180, -90, 90]], 'เจ้าตรินห์ตีกาวบั่ง สิ้นราชวงศ์หมัก'),
+  colony('pondicherry', D(1674, 2, 4), 'france', ['bijapur'], [[79.6, 80.1, 11.5, 12.1]], 'ฝรั่งเศสตั้งสถานีที่ปอนดิเชอร์รี'), colony('gingee', D(1677, 7, 1), 'maratha', ['bijapur'], [[78.8, 80, 12, 12.6]], 'ศิวาจีตีป้อมจินจี'),
+  colony('dzungar-yarkand', D(1680, 6, 1), 'dzungar', ['yarkand'], [[-180, 180, -90, 90]], 'กัลดันข่านแห่งจุงการ์ยึดข่านาตยาร์คันด์'), colony('taiwan-qing', D(1683, 10, 3), 'qing', ['zheng'], [[-180, 180, -90, 90]], 'ตระกูลเจิ้งยอมแพ้ ไต้หวันเป็นของราชวงศ์ชิง'),
+  colony('bijapur-falls', D(1686, 9, 12), 'mughal', ['bijapur'], [[-180, 180, -90, 90]], 'เอารังเซบตีพีชปุระแตก'), colony('bangalore', D(1687, 7, 10), 'mysore', ['mughal'], [[77, 78.2, 12.6, 13.4]], 'ไมซอร์ได้บังคาลอร์จากโมกุล'), colony('hooghly', D(1690, 8, 24), 'britain', ['mughal'], [[87.9, 88.9, 21.5, 23]], 'อังกฤษตั้งสถานีการค้าที่กัลกัตตา'),
+  colony('khalkha-qing', D(1691, 5, 30), 'qing', ['khalkha'], [[-180, 180, -90, 90]], 'ข่านมองโกลคัลคาอ่อนน้อมต่อจักรพรรดิคังซี'), colony('saigon', D(1698, 2, 1), 'nguyen', ['khmer'], [[106.2, 107.5, 10.2, 11.3]], 'เหงียนหืว์กั๋ญตั้งซาดิ่ญ ไพรนครเป็นของเจ้าเหงียน'),
+  rise('nizam-1724', D(1724, 10, 11), 'nizam', 'ไฮเดอราบาด (นิซาม)', '#a07a9a', 'hyderabad', [[74.8, 85, 15.5, 20.5]], ['mughal'], 'นิซาม อุลมุลก์', 1671, 'นิซามแห่งไฮเดอราบาดตั้งตนเป็นอิสระจากโมกุล'),
+  colony('kokonor', D(1724, 3, 1), 'qing', ['khoshut'], [[-180, 180, -90, 90]], 'ราชวงศ์ชิงปราบโฮชูต ชิงไห่เป็นของจีน'),
+  colony('madurai-falls', D(1739, 6, 1), 'nizam', ['madurai'], [[-180, 180, -90, 90]], 'สิ้นราชวงศ์นายกแห่งมทุไร แคว้นตกเป็นของฝ่ายกรณาฏกะ'), colony('gond-falls', D(1743, 1, 1), 'maratha', ['gond'], [[-180, 180, -90, 90]], 'มราฐาตระกูลโภสเลยึดโกณฑวานะ'), colony('java-1743', D(1743, 11, 11), 'dutch', ['mataram'], [[108, 113.5, -7.4, -6]], 'มะตะรัมยกชายฝั่งเหนือของชวาให้ VOC'),
+  colony('dzungar-falls', D(1757, 6, 1), 'qing', ['dzungar'], [[-180, 180, -90, 90]], 'จักรพรรดิเฉียนหลงพิชิตจุงการ์ ได้ซินเจียง'), colony('plassey', D(1757, 6, 23), 'britain', ['mughal'], [[84, 92.5, 21.8, 26]], 'ศึกปลาศี อังกฤษคุมเบงกอล'), colony('keladi-falls', D(1763, 3, 1), 'mysore', ['keladi'], [[-180, 180, -90, 90]], 'ไฮเดอร์ อาลีแห่งไมซอร์ยึดเพทนูร์'),
+  colony('mekong-delta', D(1757, 1, 1), 'nguyen', ['khmer'], [[105.3, 107, 9, 10.7]], 'เจ้าเหงียนได้ดินแดนปากแม่น้ำโขงทั้งหมด'),
   colony('lanna-burma', D(1763, 1, 1), 'ava', ['lanna'], [[-180, 180, -90, 90]], 'พม่ายึดเชียงใหม่ ล้านนาตกเป็นของพม่าโดยตรง'),
 ];
 const MODERN = [ // พ.ศ. 2325 → ปัจจุบัน
@@ -349,6 +371,18 @@ const MODERN = [ // พ.ศ. 2325 → ปัจจุบัน
     [1910, 'พระบาทสมเด็จพระมงกุฎเกล้าเจ้าอยู่หัว', 1881], [1925, 'พระบาทสมเด็จพระปกเกล้าเจ้าอยู่หัว', 1893], [1935, 'พระบาทสมเด็จพระเจ้าอยู่หัวอานันทมหิดล', 1925], [1946, 'พระบาทสมเด็จพระบรมชนกาธิเบศร มหาภูมิพลอดุลยเดชมหาราช', 1927],
     [2016, 'พระบาทสมเด็จพระวชิรเกล้าเจ้าอยู่หัว', 1952]].map(([y, r, b]) => king(D(y, y === 1809 ? 9 : 6, 1), r, b)),
   rename('bodawpaya', D(1782, 2, 11), 'ava', null, 'พระเจ้าปดุง', 1745),
+  // Asia's courts, 2310 → today (asia.js)
+  colony('calicut', D(1766, 4, 1), 'mysore', ['calicut'], [[-180, 180, -90, 90]], 'ไฮเดอร์ อาลียึดกาลิกัต'), rename('gorkha', D(1768, 9, 25), 'nepal', 'เนปาล (ราชวงศ์ชาห์ กอร์ข่า)', 'ปฤถวีนารายัณ ชาห์', 1723, 'กอร์ข่ายึดหุบเขากาฐมาณฑุ รวมเนปาลเป็นหนึ่ง'),
+  colony('lanna-siam', D(1776, 1, 1), 'siam', ['ava'], [[98.3, 101.2, 17.5, 20.1]], 'หัวเมืองล้านนาสวามิภักดิ์ต่อกรุงธนบุรี พม่าเหลือแค่เชียงแสน'), colony('chiangsaen', D(1804, 6, 1), 'siam', ['ava'], [[99.9, 100.5, 20, 20.6]], 'ทัพสยามและล้านนาตีเชียงแสนแตก พม่าหมดอำนาจในล้านนา'),
+  colony('mergui-ava', D(1765, 1, 11), 'ava', ['ayutthaya'], [[98, 99.1, 11.8, 12.8]], 'พม่ายึดมะริดและตะนาวศรี'), colony('phuan-siam', D(1779, 6, 1), 'vientiane', ['phuan'], [[-180, 180, -90, 90]], 'เมืองพวนขึ้นกับเวียงจันทน์'), colony('siamreap', D(1795, 1, 1), 'siam', ['khmer'], [[102.9, 104.2, 12.8, 14]], 'สยามปกครองพระตะบองและเสียมราฐ'),
+  colony('patani-falls', D(1786, 11, 1), 'siam', ['pattani', 'songkhla'], [[-180, 180, -90, 90]], 'สยามตีปัตตานีแตก'), colony('kedah-siam', D(1821, 11, 12), 'siam', ['kedah', 'kelantan', 'terengganu'], [[-180, 180, -90, 90]], 'สยามคุมไทรบุรี กลันตัน ตรังกานูเป็นประเทศราช'), colony('champa-end', D(1832, 6, 1), 'nguyen', ['champa'], [[-180, 180, -90, 90]], 'จักรพรรดิมิญหมั่งยุบปาณฑุรังคะ สิ้นอาณาจักรจามปา'),
+  colony('champasak-siam', D(1829, 1, 1), 'siam', ['champasak', 'vientiane'], [[-180, 180, -90, 90]], 'จำปาศักดิ์และหัวเมืองลาวอีสานเป็นของสยาม'), colony('sipsong-qing', D(1895, 6, 20), 'qing', ['sipsong'], [[-180, 180, -90, 90]], 'สิบสองปันนาเป็นของจีน'), colony('manipur', D(1891, 9, 1), 'britain', ['manipur', 'tripura', 'koch', 'ahom', 'sikkim'], [[-180, 180, -90, 90]], 'อังกฤษคุมอัสสัม มณีปุระ และรัฐเชิงเขาหิมาลัย'),
+  colony('ryukyu', D(1879, 4, 4), 'japan', ['ryukyu', 'ainu'], [[-180, 180, -90, 90]], 'ญี่ปุ่นผนวกริวกิวเป็นจังหวัดโอกินาวะ และรวมฮอกไกโดแล้ว'), colony('korea', D(1910, 8, 29), 'japan', ['joseon'], [[-180, 180, -90, 90]], 'ญี่ปุ่นผนวกเกาหลี'), rise('korea-free', D(1948, 8, 15), 'joseon', 'เกาหลีใต้ (สาธารณรัฐเกาหลี)', '#5a7ab0', 'hanseong', [[125, 130, 33, 38]], ['japan'], 'อี ซึงมัน', 1875, 'ตั้งสาธารณรัฐเกาหลีทางใต้'),
+  rise('korea-north', D(1948, 9, 9), 'dprk', 'เกาหลีเหนือ', '#a83a3a', 'pyongyang', [[124, 131, 38, 43]], ['japan'], 'คิม อิลซ็อง', 1912, 'ตั้งสาธารณรัฐประชาธิปไตยประชาชนเกาหลีทางเหนือ'), rise('mongolia', D(1921, 7, 11), 'mongolia', 'มองโกเลีย', '#8fa86a', 'urga', [[88, 117, 44, 52]], ['qing'], 'ดัมดิน ซุคบาตาร์', 1893, 'มองโกเลียประกาศเอกราช'),
+  colony('tibet-prc', D(1951, 5, 23), 'qing', ['tibet'], [[-180, 180, -90, 90]], 'ทิเบตเข้าเป็นส่วนหนึ่งของจีน'),
+  colony('rajputs', D(1818, 7, 1), 'britain', ['rajput', 'mewar', 'kutch', 'gond', 'tanjore', 'carnatic', 'calicut', 'venad', 'madurai'], [[-180, 180, -90, 90]], 'รัฐราชปุตและรัฐทางใต้ของอินเดียอยู่ใต้อารักขาอังกฤษ'), colony('ladakh', D(1846, 3, 16), 'britain', ['ladakh'], [[-180, 180, -90, 90]], 'ลาดักรวมกับแคชเมียร์ใต้อารักขาอังกฤษ'),
+  colony('banten-falls', D(1808, 11, 22), 'dutch', ['banten'], [[-180, 180, -90, 90]], 'ดัตช์ยุบสุลต่านบันเตน'), colony('sumatra', D(1838, 1, 1), 'dutch', ['minang', 'palembang'], [[-180, 180, -90, 90]], 'สงครามปาดรีจบ ดัตช์คุมสุมาตราตอนกลางและใต้'), colony('borneo', D(1863, 1, 1), 'dutch', ['banjar', 'kutai', 'sambas', 'jambi', 'deli'], [[-180, 180, -90, 90]], 'ดัตช์ผนวกบันจาร์มาซินและรัฐชายฝั่ง'),
+  colony('malay-states', D(1874, 1, 20), 'britain', ['perak'], [[-180, 180, -90, 90]], 'สนธิสัญญาปังกอร์ อังกฤษคุมเประ'), colony('johor-br', D(1885, 12, 11), 'britain', ['johor'], [[102, 104.4, 1.2, 6]], 'ยะโฮร์และปาหังอยู่ใต้อารักขาอังกฤษ'), colony('bali-falls', D(1908, 4, 28), 'dutch', ['bali', 'ternate', 'tidore'], [[-180, 180, -90, 90]], 'ดัตช์ยึดบาหลีและหมู่เกาะเครื่องเทศ'),
   colony('arakan-burma', D(1785, 1, 1), 'ava', ['arakan'], [[-180, 180, -90, 90]], 'พระเจ้าปดุงตีได้ยะไข่'),
   { id: 'nine-armies', at: D(1785, 11, 1), until: D(1786, 6, 1), run(st, geo) { // 2328: สงครามเก้าทัพ
     return said(campaign(st, geo, 'ava', siam(st), 'mottama', 'kanchanaburi', 40000, { name: 'พระเจ้าปดุง', skill: 2 }, D(1786, 3, 1)), 'สงครามเก้าทัพ พระเจ้าปดุงยกทัพใหญ่เก้าทัพเข้าตีสยาม');
@@ -374,8 +408,8 @@ const MODERN = [ // พ.ศ. 2325 → ปัจจุบัน
   colony('philippine-south', D(1878, 7, 1), 'spain', ['sulu', 'maguindanao'], [[-180, 180, -90, 90]], 'สเปนปราบสุลู–มากินดาเนา คุมฟิลิปปินส์ใต้'),
   colony('burma-war-3', D(1885, 11, 29), 'britain', ['ava'], [[-180, 180, -90, 90]], 'สงครามอังกฤษ–พม่าครั้งที่ 3 พระเจ้าธีบอถูกเนรเทศ พม่าเป็นอาณานิคมอังกฤษ'),
   { id: 'indochina', at: D(1887, 10, 17), until: D(1888, 6, 1), run(st) { if (!free(st, 'nguyen') || !has(st, 'france')) return false; Object.assign(st.countries.nguyen, { overlord: 'france', name: 'เวียดนาม (อินโดจีนฝรั่งเศส)' }); return 'ฝรั่งเศสตั้งอินโดจีนฝรั่งเศส เวียดนามอยู่ใต้อารักขา'; } },
-  colony('paknam', D(1893, 10, 3), 'france', ['thonburi', 'ayutthaya', 'luangprabang', 'champasak', 'vientiane'], [[100.5, 105, 17.8, 23], [104.8, 108, 13.5, 17.8]], 'วิกฤตการณ์ ร.ศ. 112 สยามเสียดินแดนฝั่งซ้ายแม่น้ำโขง (ลาว) ให้ฝรั่งเศส'),
-  colony('aceh-war', D(1904, 1, 1), 'dutch', ['aceh', 'bugis', 'johor'], [[94, 98.5, 2, 6.5], [118, 122, -6, -2], [103.5, 105.5, 0, 1.3]], 'ดัตช์ปราบอาเจะห์และหมู่เกาะ คุมอินเดียตะวันออกทั้งหมด'),
+  colony('paknam', D(1893, 10, 3), 'france', ['thonburi', 'ayutthaya', 'luangprabang', 'champasak', 'vientiane'], [[101, 105, 17.8, 23], [100.9, 101, 19.5, 23], [104.75, 108, 13.5, 17.8]], 'วิกฤตการณ์ ร.ศ. 112 สยามเสียดินแดนฝั่งซ้ายแม่น้ำโขง (ลาว) ให้ฝรั่งเศส'),
+  colony('aceh-war', D(1904, 1, 1), 'dutch', ['aceh', 'bugis', 'johor', 'banjar'], [[94, 98.5, 2, 6.5], [118, 122, -6, -2], [103.5, 105.5, 0, 1.3]], 'ดัตช์ปราบอาเจะห์และหมู่เกาะ คุมอินเดียตะวันออกทั้งหมด'),
   colony('battambang', D(1907, 3, 23), 'france', ['thonburi', 'ayutthaya'], [[102, 104.5, 12.5, 14.2]], 'สยามยกพระตะบอง เสียมราฐ ศรีโสภณ ให้ฝรั่งเศส'),
   colony('kedah', D(1909, 3, 10), 'britain', ['thonburi', 'ayutthaya'], [[99, 103.5, 1, 6.6]], 'สนธิสัญญาอังกฤษ–สยาม สยามยกไทรบุรี กลันตัน ตรังกานู ปะลิส ให้อังกฤษ'),
   rename('roc', D(1912, 2, 12), 'qing', 'จีน (สาธารณรัฐ)', 'ประธานาธิบดีซุน ยัตเซ็น', 1866, 'ราชวงศ์ชิงล่ม จีนเป็นสาธารณรัฐ'),
@@ -514,5 +548,15 @@ export function chronicle(st, geo) {
     if (e.every && (now - e.at) % e.every) continue; // a recurring pressure: checked every `every` days until `until`
     const text = e.run(st, geo, ev); if (text === false) continue; if (!e.every) done.push(e.id); if (text) ev.unshift({ t: 'history', id: e.id, text });
   }
+  if (st.day % 30 === 0) townsOf(st, geo, (st.year0 || 1764) + st.day / 365.25, ev);
   REL = 0; record(st, ev); return ev;
+}
+// towns take the names of their time, and the towns that history founded later rise in whatever realm holds the land (asia.js); the player's own towns keep theirs
+export function townsOf(st, geo, year, ev = []) {
+  const now = {}; for (const [y, id, name] of [...RENAMES].sort((a, b) => a[0] - b[0])) if (y <= year && y > (st.year0 || 1764)) now[id] = name;
+  for (const [id, name] of Object.entries(now)) { const i = geo.index[id]; if (i == null || st.provinces[i].owner === st.player || geo.seats[i].name === name) continue; const t = st.settlements.find(t => t.prov === i && t.seat); if (t && t.name !== name) { ev.push({ t: 'history', text: `${t.name} เปลี่ยนชื่อเป็น${name}` }); t.name = name; } geo.seats[i].name = name; }
+  for (const [y, name, lon, lat, pop] of RISES) { if (y > year || y <= (st.year0 || 1764) || (st.risen ??= []).includes(name)) continue; st.risen.push(name); if (year - y > 2) continue; const prov = geo.provAt(lon, lat); if (prov < 0 || !st.provinces[prov].controller || st.settlements.some(t => t.name === name)) continue;
+    const near = st.settlements.filter(t => dist(t, { lon, lat }) < RULES.spacingKm); if (near.some(t => t.seat || st.provinces[t.prov].owner === st.player)) continue;
+    if (near.length) { ev.push({ t: 'history', text: `${near[0].name}เติบโตเป็นเมือง${name}` }); Object.assign(near[0], { name, pop: Math.max(near[0].pop, pop) }); continue; }
+    st.settlements.push({ id: st.nextId++, name, prov, lon, lat, pop, b: {} }); ev.push({ t: 'history', text: `${name}เกิดเป็นเมืองใหม่` }); }
 }

@@ -4,8 +4,8 @@
 // h.seek = กองที่เรากำลังตามไปหา · h.ride = กองที่เราเดินไปด้วย {id, pay} · id เป็นเลข = กองใน h.bands, 'a12' = กองทัพ 12 ของ sim
 // กติกาทั้งหมดเป็นสูตร ไม่มี AI ตัดสิน · ponytail: มีเฉพาะกองรอบตัวผู้เล่น (TREK.max กอง) ไม่ได้จำลองทั้งโลก
 import { EVENTS, ACTIONS, KIT, TOWN, kitNeed, kitChoice, gearUp, note, rnd, int, REST, ACTS } from './hero.js';
-import { dist, landWay, seaWay, inRegion, RULES, armyMen, load, TERRAIN, ORE, GOODS } from './sim.js';
-import { terrainAt } from './terrain.js';
+import { dist, landWay, seaWay, inRegion, RULES, armyMen, walkAt, load, TERRAIN, ORE, GOODS } from './sim.js';
+import { terrainAt, wallAt } from './terrain.js';
 export const TREK = { speed: 30, free: 10, hear: 1200, food: .3, steps: 6, sail: 110, fare: 5, farePer: 100, // กม. ต่อวัน · เกิน free คนเริ่มช้า (สูตร load ใน sim.js ใช้ร่วมกับกองทัพ) · hear = ได้ยินข่าวศึกในรัศมีนี้ · food = ค่าเสบียงคนคุ้มกันต่อคนต่อเดือนที่อยู่บนทาง · ค่าเรือ 5 + 1 ต่อ 100 กม.
   town: 14, sight: 80, drone: 160, chase: 45, touch: 6, max: 16, local: 32, foes: 4, spawn: .22, near: 40, far: 110, wild: 22, life: 60, lost: 300,
   range: 200, prey: 35, fight: 4, news: 90, calm: 40, peace: 5, // town = ระยะที่นับว่าอยู่ในเมือง · calm = วันที่กองเดิมไม่กลับมายุ่ง · peace = วันพักหลังปะทะที่ยังไม่มีกองใหม่ไล่ · local = คนท้องถิ่น (นอกโควตา max) อยู่ในรัศมีนี้รอบตัวเรา ให้เห็นคนเดินตอนซูมใกล้ · wild = โจรไม่ตั้งซุ่มใกล้เมืองกว่านี้
@@ -31,7 +31,7 @@ const len = way => { let d = 0; for (let i = 1; i < way.length; i++) d += km(way
 export function goTo(st, geo, h, lon, lat, buy) {
   const no = reason => ({ ok: false, reason }); place(st, geo, h); if (h.dead) return no('ตระกูลสิ้นสุดแล้ว'); if (h.event) return no('ต้องตัดสินใจเรื่องตรงหน้าก่อน'); if (h.sail) return no('อยู่กลางทะเล รอให้ถึงท่าก่อน');
   if (!inRegion(lon, lat)) return no('ไกลเกินแผนที่ของยุคนี้'); h.seek = h.ride = null;
-  const dry = geo.provAt(lon, lat) >= 0, way = dry && landWay(geo, P(h.pos), { lon, lat });
+  if (wallAt(lon, lat)) return no('⛰ ภูเขาสูงชัน เดินขึ้นไปไม่ได้ ต้องอ้อมหรือหาช่องเขา'); const dry = geo.provAt(lon, lat) >= 0, way = dry && landWay(geo, P(h.pos), { lon, lat });
   if (way) { h.way = way.slice(1); h.sail = false; return { ok: true, km: Math.round(len(way)), days: Math.ceil(len(way) / heroSpeed(h)) }; }
   const from = h.inTown != null && geo.seats[h.inTown].coast ? h.inTown : -1, to = port(geo, [lon, lat], dry ? 400 : 150); if (to < 0) return no('ตรงนั้นเป็นทะเล แตะบนบกหรือเมืองท่า');
   if (from < 0) { const k = port(geo, h.pos, 1500); return no(`ทางบกไปไม่ถึง ต้องลงเรือที่เมืองท่า${k < 0 ? '' : ` ใกล้สุดคือ${geo.seats[k].name}`}`); }; if (from === to) return no('ตรงนั้นเป็นทะเล แตะบนบกหรือเมืองท่าปลายทาง');
@@ -59,7 +59,7 @@ function spawn(st, geo, h, all) {
   let r = rnd(h) * pool.reduce((n, [, b]) => n + b.w, 0); const [k, B] = pool.find(([, b]) => (r -= b.w) < 0) || pool[0], b = { id: h.bandId = (h.bandId || 0) + 1, k, n: Math.round(int(h, ...B.n) * (B.foe ? 1 + (h.guards || 0) / 20 : 1)), born: st.day, dir: rnd(h) * 6.28 };
   if (B.foe) {
     const d = TREK.near + rnd(h) * (TREK.far - TREK.near), a = b.dir; b.pos = [h.pos[0] + Math.cos(a) * d / 111 / Math.cos(h.pos[1] * Math.PI / 180), h.pos[1] + Math.sin(a) * d / 111];
-    if (geo.provAt(...b.pos) < 0 || !inRegion(...b.pos) || st.settlements.some(t => t.seat && km(b.pos, seatOf(geo, t.prov)) < TREK.wild)) return;
+    if (!walkAt(geo, ...b.pos) || !inRegion(...b.pos) || st.settlements.some(t => t.seat && km(b.pos, seatOf(geo, t.prov)) < TREK.wild)) return;
   } else {
     const towns = st.settlements.filter(t => t.seat && km(seatOf(geo, t.prov), h.pos) < TREK.range); if (!towns.length) return; const at = towns[int(h, 0, towns.length - 1)].prov, go = route(st, geo, h, at); if (!go) return;
     b.to = go.to; [b.pos, b.way] = cut(go.way, all ? rnd(h) * .9 : 0); if (k === 'patrol') { b.by = st.provinces[at].owner; if (!b.by) return; }
@@ -67,7 +67,7 @@ function spawn(st, geo, h, all) {
   b.was = b.pos; h.bands.push(b);
 }
 // คนท้องถิ่นรอบตัว: ชาวนา หาบเร่ เดินไปมาในระยะใกล้
-const around = (geo, h, pos, min, max) => { for (let k = 0; k < 8; k++) { const a = rnd(h) * 6.28, d = (min + rnd(h) * (max - min)) / 111, p = [pos[0] + Math.cos(a) * d / Math.cos(pos[1] * Math.PI / 180), pos[1] + Math.sin(a) * d]; if (geo.provAt(...p) >= 0) return p; } return null; };
+const around = (geo, h, pos, min, max) => { for (let k = 0; k < 8; k++) { const a = rnd(h) * 6.28, d = (min + rnd(h) * (max - min)) / 111, p = [pos[0] + Math.cos(a) * d / Math.cos(pos[1] * Math.PI / 180), pos[1] + Math.sin(a) * d]; if (walkAt(geo, ...p)) return p; } return null; };
 function locals(st, geo, h) {
   if (!TREK.max || h.sail) return; for (const [k, B] of Object.entries(BANDS)) if (B.local) while (h.bands.filter(b => b.k === k).length < B.w) { const pos = around(geo, h, h.pos, 5, TREK.local); if (!pos) return; h.bands.push({ id: h.bandId = (h.bandId || 0) + 1, k, n: int(h, ...B.n), pos, was: pos, born: st.day, dir: 0 }); }
 }
@@ -80,7 +80,7 @@ export function seek(st, geo, h, id) {
   const t = target(st, geo, h, id); if (!t) return no('ไม่เห็นกองนั้นแล้ว'); const way = landWay(geo, P(h.pos), P(t.pos)); if (!way) return no('ทางบกไปไม่ถึงกองนั้น');
   h.seek = id; h.ride = null; h.way = way.slice(1); return { ok: true, km: Math.round(len(way)), days: Math.max(1, Math.ceil(len(way) / heroSpeed(h))) };
 }
-const toward = (geo, b, to, d) => { const L = km(b.pos, to), p = L <= d ? [...to] : lerp(b.pos, to, d / L); if (geo.provAt(...p) < 0) return false; b.pos = p; return true; };
+const toward = (geo, b, to, d) => { const L = km(b.pos, to), p = L <= d ? [...to] : lerp(b.pos, to, d / L); if (!walkAt(geo, ...p) && walkAt(geo, ...b.pos)) return false; b.pos = p; return true; };
 const away = (geo, b, from, d) => toward(geo, b, lerp(from, b.pos, 1 + 300 / Math.max(1, km(from, b.pos))), d);
 // หนึ่งวัน: ทุกกองและตัวเราขยับพร้อมกันเป็นช่วงย่อย เจอกันเมื่อไหร่เวลาหยุดให้ตัดสินใจ คืนรายการข่าว (ถ้ามี)
 export function trekDay(st, geo, h) {

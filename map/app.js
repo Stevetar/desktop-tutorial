@@ -1,4 +1,4 @@
-import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER as P0, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, marchPos, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
+import { WB, RES_W, WCOLS, WROWS, LAND, SEED, PLAYER as P0, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, marchPos, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
 import { eraWorld, ERAS, LAYOUT } from './era.js';
 import { chronicle } from './history.js';
 import { newHero, act as heroAct, monthEnd, choose, ACTIONS, EVENTS as HEV, KIT, gearUp, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, REST, IN_TOWN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise } from './hero.js';
@@ -6,7 +6,8 @@ const CARE_BTN = { census: `📜 สักเลก ${CARE.census.cost}฿`, pat
 import { command, PRICE, maxLv, seaWay, landWay, tradeGain, pirateOdds, campOf, UNIT_TYPES, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, armyCost, marchSpeed, pathDays, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, goodsBook, envoyScore, ENVOY, REGION, inRegion, missionScore, ASKS, PLEDGE, TRAITS, MAIL, factionBook, pactWith, matsFor, honor as simHonor, migrate, TERRAIN, oreOdds, freeShips, lairOdds } from './sim.js';
 import { TREK, BANDS, bandSpeed, seek, target, fightOdds, place, goTo, halt, trekDay, goHome, heroSpeed, wages, claimOre } from './trek.js';
 import { sprite, kitOf, landmarks, ERA, REALM, UNIT } from './sprites.js';
-import { h2, fbm, inBox, DES, STP, elevAt, isPlain, wetAt, terrainAt } from './terrain.js';
+import { h2, fbm, terrainAt } from './terrain.js';
+import { IR, WR, inInset, landAt, dryAt, treesIn, makeTile, PT, LODS } from './ground.js';
 const landTxt = k => TERRAIN[k] ? `${TERRAIN[k].icon} ${TERRAIN[k].name}: ${TERRAIN[k].note}` : '';
 let PLAYER = P0; // the sim mode plays whichever realm the save chose
 
@@ -20,64 +21,6 @@ const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * 
 const hashStr = s => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 const rng = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
-
-// ---------- terrain (built once): world raster 0.2° + detailed SE-Asia inset 0.05° ----------
-function makeRaster(lon0, lat1, res, cols, rows, density) {
-  const canvas = document.createElement('canvas'); canvas.width = cols; canvas.height = rows;
-  const R = { lon0, lat1, res, cols, rows, canvas, land: new Uint8Array(cols * rows), trees: [], density };
-  const g = canvas.getContext('2d'), land = R.land, cellLon = c => lon0 + (c + .5) * res, cellLat = r => lat1 - (r + .5) * res;
-  g.setTransform(1 / res, 0, 0, -1 / res, -lon0 / res, lat1 / res); // native polygon fill = land mask
-  g.fillStyle = '#fff'; g.beginPath();
-  for (const r of LAND) { g.moveTo(r[0], r[1]); for (let i = 2; i < r.length; i += 2) g.lineTo(r[i], r[i + 1]); g.closePath(); }
-  g.fill('evenodd');
-  const mask = g.getImageData(0, 0, cols, rows).data;
-  for (let i = 0; i < land.length; i++) land[i] = mask[i * 4 + 3] > 127 ? 1 : 0;
-  for (const rv of RIVERS) for (let k = 0; k < rv.length - 1; k++) { // rivers: mark land cells 2
-    const [a, b] = [rv[k], rv[k + 1]], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / (res / 2));
-    for (let j = 0; j <= n; j++) { const c = Math.floor((lerp(a[0], b[0], j / n) - lon0) / res), r = Math.floor((lat1 - lerp(a[1], b[1], j / n)) / res), i = r * cols + c; if (c >= 0 && c < cols && r >= 0 && r < rows && land[i]) land[i] = 2; }
-  }
-  const N = land.length, dist = new Int16Array(N).fill(-1), q = new Int32Array(N); let qt = 0; // BFS water depth in cells
-  for (let i = 0; i < N; i++) if (land[i]) { dist[i] = 0; q[qt++] = i; }
-  const step = (j, v) => { if (dist[j] < 0) { dist[j] = v; q[qt++] = j; } };
-  for (let h = 0; h < qt; h++) { const i = q[h], c = i % cols, v = dist[i] + 1; if (c > 0) step(i - 1, v); if (c < cols - 1) step(i + 1, v); if (i >= cols) step(i - cols, v); if (i + cols < N) step(i + cols, v); }
-  const img = g.createImageData(cols, rows), d = img.data;
-  const WATER = [[90, 169, 207], [74, 149, 192], [61, 130, 176], [51, 111, 156], [43, 95, 138]];
-  const EL = new Float32Array(N);
-  const put = (i, col, j) => { const o = i * 4; d[o] = col[0] + j; d[o + 1] = col[1] + j; d[o + 2] = col[2] + j; d[o + 3] = 255; }; // no per-cell allocation
-  const C = { ice: [250, 252, 255], ice2: [232, 238, 242], peak: [216, 212, 204], rock: [154, 148, 138], hill: [138, 154, 91], tundra: [168, 168, 144], dune: [214, 186, 120],
-    sand: [226, 201, 138], beach: [232, 217, 160], field: [200, 200, 120], field2: [176, 196, 106], steppe: [190, 190, 120], taiga: [47, 95, 58], forest: [63, 122, 58],
-    grass: [166, 196, 106], river: [79, 150, 190], pack: [196, 214, 224] };
-  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-    const i = r * cols + c, j = (h2(c, r) - .5) * 14;
-    if (!land[i]) { const k = dist[i] * (res / .05), lat = cellLat(r); put(i, Math.abs(lat) > 68 && dist[i] * res < 3 ? C.pack : WATER[k <= 1 ? 0 : k <= 3 ? 1 : k <= 8 ? 2 : k <= 16 ? 3 : 4], j); continue; }
-    if (land[i] === 2) { put(i, C.river, j); continue; }
-    const lon = cellLon(c), lat = cellLat(r), al = Math.abs(lat);
-    const e = elevAt(lon, lat), plain = isPlain(lon, lat);
-    let col;
-    if (al > 72 || (lon > -55 && lon < -20 && lat > 62)) col = e > .6 ? C.ice : C.ice2;
-    else if (e > .85) col = C.peak; else if (e > .68) col = C.rock; else if (e > .5) col = C.hill;
-    else if (al > 66) col = C.tundra;
-    else if (inBox(lon, lat, DES)) col = h2(c * 3, r) < .3 ? C.dune : C.sand;
-    else if ((c > 0 && !land[i - 1]) || (c < cols - 1 && !land[i + 1]) || (r > 0 && !land[i - cols]) || (r < rows - 1 && !land[i + cols])) col = C.beach;
-    else if (plain) col = (c + r) % 3 ? C.field : C.field2;
-    else if (inBox(lon, lat, STP)) col = C.steppe;
-    else {
-      const taiga = al > 50 && al < 66, m = wetAt(lon, lat);
-      if (m > .55) { col = taiga ? C.taiga : C.forest; R.trees.push(i, 4); } else { col = C.grass; if (h2(r, c) < .25) R.trees.push(i, 1); }
-    }
-    EL[i] = e; put(i, col, j);
-  }
-  for (let r = 1; r < rows; r++) for (let c = 1; c < cols; c++) { // hillshade: zero cost per frame
-    const i = r * cols + c; if (land[i] !== 1) continue;
-    const sh = clamp(((EL[i] - (EL[i - 1] || EL[i])) + (EL[i] - (EL[i - cols] || EL[i]))) * 150, -26, 30), o = i * 4;
-    d[o] += sh; d[o + 1] += sh; d[o + 2] += sh;
-  }
-  g.setTransform(1, 0, 0, 1, 0, 0); g.putImageData(img, 0, 0); R.px = d;
-  return R;
-}
-const WR = makeRaster(WB.lon0, WB.lat1, RES_W, WCOLS, WROWS, 16), IR = makeRaster(B.lon0, B.lat1, RES, COLS, ROWS, 1);
-const landAt = (lon, lat) => { const R = lon > B.lon0 && lon < B.lon1 && lat > B.lat0 && lat < B.lat1 ? IR : WR, c = Math.floor((lon - R.lon0) / R.res), r = Math.floor((R.lat1 - lat) / R.res); return c >= 0 && r >= 0 && c < R.cols && r < R.rows ? R.land[r * R.cols + c] : 0; }; // 0 sea, 1 land, 2 river
-const inInset = (lon, lat) => lon > B.lon0 && lon < B.lon1 && lat > B.lat0 && lat < B.lat1;
 
 // ---------- political layer on the world grid (rebuilt per commit) ----------
 const pol = document.createElement('canvas'); pol.width = WCOLS; pol.height = WROWS;
@@ -1137,16 +1080,8 @@ function placeInfo(t, o) {
 }
 
 // ---------- drawing ----------
-// ---------- pixel-art ground for near zoom ----------
-// The world is cut into tiles of PT×PT "ground pixels" (PG degrees each, 16 per inset cell). A tile is painted once from the terrain rasters and cached:
-// each pixel reads the raster colour at a noise-warped spot (so coasts, rivers and field edges wander instead of following the grid), then gets a texture by what it is:
-// ripples on water, tufts and canopy clumps on green, speckle on dry ground, a dark bank where land meets water below it.
-// ponytail: colours classify the ground (blue = water, green = plants); a real per-cell terrain id would allow furrows, rice paddies and rock faces
-const PG = RES / 16, PT = 32, TILES = new Map(), TILE_CAP = 700;
-const vnoise = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy); return lerp(lerp(h2(xi, yi), h2(xi + 1, yi), sx), lerp(h2(xi, yi + 1), h2(xi + 1, yi + 1), sx), sy); };
-function groundAt(gx, gy) { const q = cellAt(gx, gy); return q && [q[0].px, q[1] * 4]; }
-// what the pixel ground shows at a point (the warped bank, not the coarse cell): true only on dry land, rivers count as water
-const dryAt = (lon, lat) => { const q = cellAt(Math.floor(lon / PG), Math.floor(-lat / PG)); return !!q && q[0].land[q[1]] === 1; };
+// ---------- pixel-art ground (ground.js) ----------
+const TILES = new Map();
 const dryNear = (lon, lat, a0 = 0) => { if (dryAt(lon, lat)) return [lon, lat]; for (let k = 1; k <= 7; k++) for (let j = 0; j < 8; j++) { const an = a0 + j * .785, x = lon + Math.cos(an) * k * .004, y = lat + Math.sin(an) * k * .0032; if (dryAt(x, y)) return [x, y]; } return null; };
 // ---------- organic towns: the town grows along winding roads from a central square, the way an old town did ----------
 // step: spacing of road points and of houses along a road; side: how far a house stands from the road; gap: least room between two houses; rings: ring roads at these shares of the largest town's radius;
@@ -1176,32 +1111,17 @@ function settleTown(a, s) {
   let far = 0; a.far = a.houses.map((h, i) => { const l = lots[i]; if (l) { h.dx = l[1] - a.lon; h.dy = l[2] - a.lat; h.raft = l[3]; } else h.raft = !dryAt(a.lon + h.dx, a.lat + h.dy); // out of lots (a tiny island): the old scattered spot
     h.mid = Math.hypot(h.dx, h.dy / .8) < R1 * .45; return far = Math.max(far, Math.hypot(h.dx, h.dy / .8) + BURG.side); });
 }
-function cellAt(gx, gy) { // raster cell [R, index] for a ground pixel, warped
-  const lon = (gx + .5) * PG, lat = -(gy + .5) * PG, R = lon > B.lon0 && lon < B.lon1 && lat > B.lat0 && lat < B.lat1 ? IR : WR, w = R.res * .45;
-  const c = Math.floor((lon + (vnoise(gx / 9, gy / 9) - .5) * 2 * w - R.lon0) / R.res), r = Math.floor((R.lat1 - lat - (vnoise(gx / 9 + 57, gy / 9 + 31) - .5) * 2 * w) / R.res);
-  return c < 0 || r < 0 || c >= R.cols || r >= R.rows ? null : [R, r * R.cols + c];
-}
-function makeTile(tx, ty) {
-  const cv = document.createElement('canvas'); cv.width = cv.height = PT; const g = cv.getContext('2d'), img = g.createImageData(PT, PT), d = img.data;
-  for (let j = 0; j < PT; j++) for (let i = 0; i < PT; i++) {
-    const gx = tx * PT + i, gy = ty * PT + j, a = groundAt(gx, gy), o = (j * PT + i) * 4; if (!a) continue;
-    let [r, g2, b] = [a[0][a[1]], a[0][a[1] + 1], a[0][a[1] + 2]], k = 0; const p = h2(gx, gy), q = h2(gx >> 1, gy >> 1), wet = b > r + 20;
-    if (wet) { k = h2(gx >> 2, gy) < .1 ? 16 : q < .2 ? -6 : 0; const up = groundAt(gx, gy - 1); if (up && !(up[0][up[1] + 2] > up[0][up[1]] + 20)) k = 26; }
-    else { const dn = groundAt(gx, gy + 1), bank = dn && dn[0][dn[1] + 2] > dn[0][dn[1]] + 20;
-      if (g2 > r + 5) { const wood = g2 < 140 && r < 90; k = wood ? (q < .35 ? -18 : q > .82 ? 16 : 0) : (q < .3 ? -9 : q > .85 ? 8 : 0); if (p < .05) k -= 24; }
-      else k = (q < .3 ? -7 : 0) + (p < .05 ? 12 : p > .96 ? -14 : 0);
-      if (bank) k -= 34; }
-    d[o] = r + k; d[o + 1] = g2 + k; d[o + 2] = b + k; d[o + 3] = 255;
-  }
-  g.putImageData(img, 0, 0); return cv;
-}
+// four finenesses by zoom; tiles are painted for at most a few ms a frame, nearest the middle first, and until one is ready the coarser tiles or the raster show through
 function drawGround(alpha) {
-  if (alpha <= .01) return; const s = cam.s, T = PT * PG, x0 = Math.floor((cam.lon - W / 2 / s) / T), x1 = Math.floor((cam.lon + W / 2 / s) / T), y0 = Math.floor(-(cam.lat + H / 2 / s) / T), y1 = Math.floor(-(cam.lat - H / 2 / s) / T);
-  let made = 0; ctx.globalAlpha = alpha; ctx.imageSmoothingEnabled = false;
-  for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) { const key = tx + ',' + ty; let t = TILES.get(key);
-    // a few new tiles a frame keeps panning smooth; the plain raster shows through until a tile is ready
-    if (!t) { if (made++ >= (lite ? 3 : 10)) continue; t = makeTile(tx, ty); TILES.set(key, t); if (TILES.size > TILE_CAP) TILES.delete(TILES.keys().next().value); }
-    const x = X(tx * T), y = Y(-ty * T); ctx.drawImage(t, Math.floor(x), Math.floor(y), Math.ceil(T * s) + 1, Math.ceil(T * s) + 1); }
+  if (alpha <= .01) return; const s = cam.s, lod = s < 210 ? 0 : s < 560 ? 1 : s < 1300 ? 2 : 3, span = l => { const T = PT * LODS[l]; return [T, Math.floor((cam.lon - W / 2 / s) / T), Math.floor((cam.lon + W / 2 / s) / T), Math.floor(-(cam.lat + H / 2 / s) / T), Math.floor(-(cam.lat - H / 2 / s) / T)]; };
+  const paint = (t, T, tx, ty) => { const x = Math.floor(X(tx * T)), y = Math.floor(Y(-ty * T)); ctx.drawImage(t, x, y, Math.ceil(X((tx + 1) * T)) - x, Math.ceil(Y(-(ty + 1) * T)) - y); };
+  const [T, x0, x1, y0, y1] = span(lod), miss = [], got = []; for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) { const key = lod + ',' + tx + ',' + ty, t = TILES.get(key); if (t) got.push([t, tx, ty]); else miss.push([Math.hypot(tx + .5 - cam.lon / T, ty + .5 + cam.lat / T), tx, ty, key]); }
+  const t0 = performance.now(); miss.sort((a, b) => a[0] - b[0]);
+  for (const [, tx, ty, key] of miss) { const t = makeTile(lod, tx, ty); TILES.set(key, t); got.push([t, tx, ty]); if (performance.now() - t0 > (lite ? 3 : 7)) break; }
+  const cap = 160 + (x1 - x0 + 1) * (y1 - y0 + 1) * 1.5; for (const k of TILES.keys()) { if (TILES.size <= cap) break; TILES.delete(k); }
+  ctx.globalAlpha = alpha; ctx.imageSmoothingEnabled = false;
+  if (miss.length) for (let l = 0; l < LODS.length; l++) if (l !== lod) { const [T, a, b, c, d] = span(l); if ((b - a) * (d - c) < 400) for (let ty = c; ty <= d; ty++) for (let tx = a; tx <= b; tx++) { const t = TILES.get(l + ',' + tx + ',' + ty); if (t) paint(t, T, tx, ty); } }
+  for (const [t, tx, ty] of got) paint(t, T, tx, ty);
   ctx.globalAlpha = 1;
 }
 function drawRaster(R, img, alpha, smooth = false) {
@@ -1222,8 +1142,8 @@ function drawTrees(R, alpha) {
   const r0 = Math.max(0, Math.floor((R.lat1 - cam.lat - H / 2 / s) / R.res)), r1 = Math.min(R.rows - 1, Math.ceil((R.lat1 - cam.lat + H / 2 / s) / R.res));
   const near = state.sites.map(x => anim.sites[x.id]).filter(a => a && onScreen(X(a.lon), Y(a.lat), 400)), ts = clamp(.0045 * s, 3, 22);
   ctx.globalAlpha = alpha; const yr = yearNow();
-  for (let q = 0; q < R.trees.length; q += 2) {
-    const i = R.trees[q], dense = R.trees[q + 1] * R.density, c = i % R.cols, r = i / R.cols | 0; if (c < c0 || c > c1 || r < r0 || r > r1) continue;
+  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+    const dense = treesIn(R, r * R.cols + c) * R.density;
     for (let k = 0; k < dense; k++) {
       const lon = R.lon0 + (c + h2(c * 7 + k, r + k * 13)) * R.res, lat = R.lat1 - (r + h2(c + k * 17, r * 7 + k)) * R.res;
       if (R === WR && inInset(lon, lat)) continue; // the detailed inset draws its own
@@ -1710,7 +1630,7 @@ let last = performance.now();
 function frame(t) {
   now = t; const dt = Math.min(.1, (t - last) / 1000); last = t;
   frameEma += (dt - frameEma) * .05; if (frameEma > .034) lite = true; else if (frameEma < .022) lite = false; // under ~30 fps: drop the extras; back over ~45: restore them
-  if (cam.s < 300 && TILES.size) TILES.clear(); // zoomed out: the ground tiles are not shown, give the memory back
+  if (cam.s < 45 && TILES.size) TILES.clear(); // zoomed out: the ground tiles are not shown, give the memory back
   if (cam.fly) { const f = cam.fly, k = ease(clamp((now - f.t0) / f.dur)); cam.lon = lerp(f.a.lon, f.b.lon, k); cam.lat = lerp(f.a.lat, f.b.lat, k); cam.s = Math.exp(lerp(Math.log(f.a.s), Math.log(f.b.s), k)); if (k >= 1) cam.fly = null; }
   if (running && !replaying) tickSim(dt);
   clampCam();
@@ -1718,7 +1638,7 @@ function frame(t) {
   ctx.fillStyle = '#1d2a33'; ctx.fillRect(0, 0, W, H);
   const s = cam.s, farA = 1 - sstep(18, 45, s), nearA = sstep(700, 1300, s), cloudA = .5 * (1 - sstep(14, 32, s));
   drawRaster(WR, WR.canvas, 1); drawRaster(IR, IR.canvas, 1);
-  drawGround(sstep(380, 620, s)); // near zoom: pixel-art ground over the coarse raster
+  drawGround(sstep(55, 85, s)); // pixel-art ground over the coarse raster
   drawRaster(WR, pol, farA * .8);
   const tA = sstep(900, 1400, s); drawTrees(IR, tA); drawTrees(WR, tA);
   drawWaves(sstep(500, 900, s)); drawRoads(sstep(45, 90, s)); drawSeaLabels();
