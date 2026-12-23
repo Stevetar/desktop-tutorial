@@ -1,9 +1,10 @@
 import { B, RES, COLS, ROWS, WB, RES_W, WCOLS, WROWS, LAND, RIVERS, SEED, PLAYER as P0, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, marchPos, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
 import { eraWorld, ERAS, LAYOUT } from './era.js';
 import { chronicle } from './history.js';
-import { newHero, act as heroAct, monthEnd, choose, ACTIONS, EVENTS as HEV, KIT, gearUp, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise } from './hero.js';
+import { newHero, act as heroAct, monthEnd, choose, ACTIONS, EVENTS as HEV, KIT, gearUp, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, REST, IN_TOWN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise } from './hero.js';
 const CARE_BTN = { census: `📜 สักเลก ${CARE.census.cost}฿`, patrol: '🗡 ปราบโจร', temple: `🛕 บูรณะวัด ${CARE.temple.cost}฿`, grain: `🌾 ซื้อข้าว ${CARE.grain.cost}฿`, canal: `🚣 ขุดคลอง ${CARE.canal.cost}฿`, office: `🏛 ตั้งกรมการ ${CARE.office.cost}฿` };
 import { command, PRICE, maxLv, seaWay, landWay, tradeGain, pirateOdds, campOf, UNIT_TYPES, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, goodsBook, envoyScore, ENVOY, REGION, inRegion, missionScore, ASKS, PLEDGE, TRAITS, MAIL, factionBook, pactWith, matsFor, honor as simHonor, migrate, TERRAIN, oreOdds, freeShips, lairOdds } from './sim.js';
+import { TREK, BANDS, place, goTo, halt, trekDay, goHome, wages, claimOre } from './trek.js';
 import { sprite, kitOf, landmarks, ERA, REALM } from './sprites.js';
 import { h2, fbm, inBox, DES, STP, elevAt, isPlain, wetAt, terrainAt } from './terrain.js';
 const landTxt = k => TERRAIN[k] ? `${TERRAIN[k].icon} ${TERRAIN[k].name}: ${TERRAIN[k].note}` : '';
@@ -153,7 +154,7 @@ function explore() {
   // a realm with ships knows the ports its ships can reach from its own harbours
   if (sim.countries[sim.player]?.ships > 0) sim.provinces.forEach((p, i) => { if (p.controller === sim.player && geo.seats[i].coast) for (const [j] of geo.sea[i]) look(j); });
   for (const a of sim.armies) if (a.owner === sim.player) look(a.prov);
-  if (sim.hero) look(sim.hero.prov);
+  if (sim.hero) { const h = place(sim, geo, sim.hero), i = geo.provAt(...h.pos); look(h.prov); if (i >= 0) look(i); }
   // hole size ~ the province's reach toward its farthest neighbour, 1-4°
   seenR ??= geo.adj.map(l => Math.min(4, Math.max(1, ...l.map(([, km]) => km / 111 * .7))));
   return sim.seen.filter(i => inRegion(geo.seats[i].lon, geo.seats[i].lat)).map(i => [geo.seats[i].lon, geo.seats[i].lat, seenR[i]]);
@@ -311,7 +312,7 @@ function startHero() {
   if (sim.era !== 1657) { geo = makeGeo([], 1657); polProv = seenR = null; polSig = ''; sim = newWorld(1657); }
   sim.hero = newHero($('nrStory').value.trim().split('\n')[0], geo.index.ayutthaya, sim.rng);
   $('newRealm').hidden = true; $('toasts').replaceChildren(); saveSim(); commitSim(false); focus(hprov().lon, hprov().lat, 300);
-  toast([`${sim.hero.name}: คนจากอนาคต ตื่นขึ้นมาที่กรุงศรีอยุธยา ${dTH(sim.day)}`, `ทุกเดือนเลือกทำได้ ${ACTS} อย่างจากแผงด้านล่าง แล้วกด ▶ หรือ ⏭ ให้เวลาเดิน`]);
+  toast([`${sim.hero.name}: คนจากอนาคต ตื่นขึ้นมาที่กรุงศรีอยุธยา ${dTH(sim.day)}`, 'แตะตรงไหนบนแผนที่ก็เดินไปตรงนั้น เวลาเดินเองตอนออกเดินทาง ระวังกองโจรนอกเมือง']);
 }
 $('nrHero').onclick = startHero;
 // nomad camps that arrive today: the map is rebuilt around the camp's new site (sim.js moveCamp)
@@ -357,14 +358,32 @@ function townActs(o) {
       !sim.hero && t.prov === co.capital && campOf(sim, geo, sim.player) && b('⛺ ย้ายค่าย', () => $('bCamp').onclick()))].filter(Boolean);
 }
 // after every sim day: a town under construction is finished on its day; a new month restores the actions, runs the town's month and may raise an event, which stops the clock (true = stop stepping)
-function heroDay() {
-  const h = sim.hero; if (!h) return false;
+function heroDay() { const h = sim.hero; if (!h) return false; const gen = h.gen; if (heroMonth()) { if (h.gen !== gen) goHome(sim, geo, h); return true; } return heroTrek(); }
+// one day on the road (trek.js). A walk ordered while the clock was stopped stops it again a day after arriving, so the last leg is seen
+function heroTrek() {
+  const h = sim.hero, still = !h.way, news = trekDay(sim, geo, h); if (news) toast([news]);
+  if (h.event) { setRunning(false); return true; }
+  if (!h.way) unfold(); if (h.auto && still) { h.auto = false; setRunning(false); return true; } return false;
+}
+let follow = null, heroFold = false;
+const unfold = () => { if (heroFold) { heroFold = heroMin = false; renderHero(); if (follow != null) focus(...heroAt(), cam.s); } follow = null; };
+function heroGo(lon, lat, buy) {
+  const h = sim.hero, r = goTo(sim, geo, h, lon, lat, buy), info = $('info'); info.hidden = true;
+  if (r.quote) { const b = el('button', `⛵ จ่าย ${r.fare} บาท ลงเรือ`); b.onclick = () => heroGo(lon, lat, true); info.replaceChildren(el('h3', `⛵ เรือไป${geo.seats[r.to].name}`), el('p', `ทางบกไปไม่ถึง นั่งเรือราว ${r.days} วัน`), b); info.hidden = false; return; }
+  if (!r.ok) return toast(['✗ ' + r.reason]);
+  $('toasts').replaceChildren(); toast([`${r.sail ? '⛵' : '🚶'} ราว ${fmt(r.km)} กม. ประมาณ ${r.days} วัน`]); if (!running) h.auto = true;
+  if (!heroMin) heroMin = heroFold = true; // the panel folds on the road and opens again when the walk ends
+  cam.fly = null; setRunning(true); renderHero(); follow = midOff();
+}
+const heroAt = () => { const h = sim.hero, k = clamp(simDay - sim.day, 0, 1); return [lerp(h.was[0], h.pos[0], k), lerp(h.was[1], h.pos[1], k)]; };
+function heroMonth() {
+  const h = sim.hero;
   // the trail of homes: when the family's town changes, the old place joins h.trail (20 at most)
   { const c = hprov(), at = [c.lon, c.lat]; if (h.at && (h.at[0] !== at[0] || h.at[1] !== at[1])) { (h.trail ??= []).push(h.at); if (h.trail.length > 20) h.trail.shift(); } h.at = at; }
   if (h.town?.due <= sim.day) heroSettle();
   if (h.throne && sim.player !== h.throne && sim.countries[h.throne]) { sim.player = PLAYER = h.throne; showRealm(); toast([`👑 ท่านครอง${sim.countries[h.throne].name}แล้ว การ์ดเมืองและทัพของอาณาจักรสั่งได้ทั้งหมด`]); } // the throne won: the realm is ours to command
   if (sim.day % SR.monthDays) return false;
-  const gen = h.gen, name = h.name; monthEnd(h, sim.day); fateMonth(sim, h); const news = [freeMonth(sim, geo, h), serviceMonth(sim, geo, h), townMonth(sim, geo, h)].filter(Boolean); if (news.length) toast(news); PLAYER = sim.player || P0;
+  const gen = h.gen, name = h.name; monthEnd(h, sim.day); fateMonth(sim, h); const news = [wages(h, sim.day), freeMonth(sim, geo, h), serviceMonth(sim, geo, h), townMonth(sim, geo, h)].filter(Boolean); if (news.length) toast(news); PLAYER = sim.player || P0;
   // the character died this month: the heir takes over (or the line ends); stop the clock so the player reads it
   if (h.gen !== gen || h.dead && h.name === name && sim.day % 360 === 0 && /สิ้นใจ/.test(h.log.at(-1)?.text || '')) { toast(['⚰ ' + (h.log.findLast(l => /สิ้นใจ/.test(l.text))?.text || '')]); setRunning(false); return true; }
   if (h.event) { setRunning(false); return true; }
@@ -375,13 +394,11 @@ function heroSettle() {
   const h = sim.hero, og = geo; sim.extraSites = [...(sim.extraSites || []), townSite(h)]; geo = makeGeo(sim.extraSites, sim.era); polProv = seenR = null; polSig = '';
   const r = settle(sim, og, geo, worldOf(sim.era).factions, h); PLAYER = sim.player || P0;
   const bad = invariants(sim, geo); if (bad.length) console.warn('settle', bad);
-  setRunning(false); toast([r.ok ? '🏘 ' + r.text : '✗ ' + r.reason, 'แชทกับโฮสต์และคำสั่งทัพของระบบเดิมใช้ได้แล้วในฐานะเจ้าเมือง']); focus(h.town.lon, h.town.lat, 300);
+  setRunning(false); toast([r.ok ? '🏘 ' + r.text : '✗ ' + r.reason, 'แชทกับโฮสต์และคำสั่งทัพของระบบเดิมใช้ได้แล้วในฐานะเจ้าเมือง', r.ok && claimOre(sim, geo, h)].filter(Boolean)); focus(h.town.lon, h.town.lat, 300);
 }
 let heroTalk = null, talkBusy = false, talkDraft = '', heroSpot = null, heroPick = null, heroAsk = false, heroJump = null, heroMin = false, heroArm = 0, heroSvc = null, heroPpl = false, heroTree = false, heroDone = null;
 function heroSay(r, id) {
   if (!r.ok) toast(['✗ ' + r.reason]); else if (r.days) toast([`สั่งแล้ว เสร็จใน ${r.days} วัน${r.cost ? ` (คลัง -${r.cost})` : ''}`]);
-  // scouting opens the fog one ring further out from everything seen so far, by land and by sea lane
-  if (r.ok && id === 'scout') { const seen = new Set(sim.seen); for (const i of [...seen]) for (const [j] of [...geo.adj[i], ...geo.sea[i]]) if (!seen.has(j)) { seen.add(j); sim.seen.push(j); } }
   saveSim(); commitSim(false); renderHero();
 }
 async function heroTalkSend(text) {
@@ -394,7 +411,7 @@ async function heroTalkSend(text) {
 }
 function heroTap(x, y) { // the player is choosing where the town goes
   const lon = cam.lon + (x - W / 2) / cam.s, lat = cam.lat - (y - H / 2) / cam.s, h = sim.hero;
-  if (fogged(lon, lat)) return toast(['ตรงนั้นยังอยู่ในหมอก ออกสำรวจก่อน']);
+  if (fogged(lon, lat)) return toast(['ตรงนั้นยังอยู่ในหมอก เดินไปดูก่อน']);
   const no = townBlock(sim, geo, h, heroPick, lon, lat); if (no) return toast(['✗ ' + no, 'แตะที่อื่น หรือกดยกเลิกในแผงตัวละคร']);
   // first tap shows what the land there does to a town; a second tap close by settles it
   if (!heroSpot || Math.hypot(x - heroSpot[0], y - heroSpot[1]) > 40) { heroSpot = [x, y]; $('toasts').replaceChildren(); toast([landTxt(terrainAt(lon, lat)), 'แตะซ้ำที่เดิมเพื่อตั้งเมืองตรงนี้ หรือแตะที่อื่นเพื่อดูที่ใหม่']).style.pointerEvents = 'none'; return; }
@@ -408,9 +425,9 @@ function renderHero() {
   const row = (...kids) => { const r = el('div', null, 'row wrap'); r.append(...kids.filter(Boolean)); return r; };
   const doAct = (id, arg) => () => heroSay(heroAct(h, id, arg, sim.day, sim), id);
   const next = btn('⏭ จบเดือน', e => { e.stopPropagation(); heroSkip(); }, 'gold');
-  const stats = el('div', null, 'row wrap'); stats.append(el('b', `💰 ${h.money}`), el('b', `⭐ ${h.fame}`), el('b', `👪 ${h.folk || 0}`), el('b', `🌾 ${h.rice || 0}`), el('b', `❤ ${h.hp ?? 100}`), el('b', `🔋 ${h.charge ?? 100}%`), el('small', `${heroMin ? '▸' : '▾'} ทำได้อีก ${h.acts}/${ACTS}`), el('span', null, 'sp'), next);
-  stats.title = `เงิน (บาท) · ชื่อเสียง · ครัวเรือนที่พร้อมตามไป · ข้าว (เดือน) · ค่ากินอยู่เดือนละ ${LIVING}`; stats.onclick = () => { heroMin = !heroMin; renderHero(); };
-  const SVC = ['patron', 'promote', 'duty', 'muster', 'post', 'tend'], RES = ['aid', 'cell', 'arms', 'raid', 'rival'], acts = row(...Object.entries(ACTIONS).filter(([id]) => id !== 'befriend' && id !== 'envoy' && id !== 'marry' && id !== 'pupil' && !SVC.includes(id) && !RES.includes(id)).map(([id, a]) => { const b = btn(a.name, doAct(id), null, h.acts < 1 ? 'เดือนนี้ทำครบแล้ว' : a.can?.(h, null, sim) || ''); b.title ||= a.hint; return b; }));
+  const stats = el('div', null, 'row wrap'); stats.append(...[el('b', `💰 ${h.money}`), el('b', `⭐ ${h.fame}`), el('b', `👪 ${h.folk || 0}`), el('b', `🌾 ${h.rice || 0}`), el('b', `❤ ${h.hp ?? 100}`), el('b', `🔋 ${h.charge ?? 100}%`), h.guards && el('b', `🛡 ${h.guards}`), h.way && !h.sail && btn('✋ หยุด', e => { e.stopPropagation(); halt(h); h.auto = false; setRunning(false); unfold(); saveSim(); renderHero(); }), el('small', `${heroMin ? '▸' : '▾'} แรง ${h.acts}/${ACTS}`), el('span', null, 'sp'), next].filter(Boolean));
+  stats.title = `เงิน (บาท) · ชื่อเสียง · ครัวเรือนที่พร้อมตามไป · ข้าว (เดือน) · ค่ากินอยู่เดือนละ ${LIVING}`; stats.onclick = () => { heroMin = !heroMin; heroFold = false; renderHero(); };
+  const SVC = ['patron', 'promote', 'duty', 'muster', 'post', 'tend'], RES = ['aid', 'cell', 'arms', 'raid', 'rival'], tired = `หมดแรงแล้ว แรงฟื้นทุก ${REST} วัน`, acts = row(btn('🧭 ฉันอยู่ไหน', () => { const [lo, la] = heroAt(); focus(lo, la, Math.max(cam.s, 250)); toast(['แตะตรงไหนบนแผนที่ก็เดินไปตรงนั้น ไม่จำกัดระยะ หมอกเปิดตามทาง', 'กองโจรไล่ตามนอกเมือง อยู่ในเมืองปลอดภัย']); }), ...Object.entries(ACTIONS).filter(([id]) => id !== 'befriend' && id !== 'envoy' && id !== 'marry' && id !== 'pupil' && !SVC.includes(id) && !RES.includes(id)).map(([id, a]) => { const b = btn(a.name, doAct(id), null, h.acts < 1 ? tired : h.inTown == null && IN_TOWN.includes(id) ? 'ต้องอยู่ในเมือง' : a.can?.(h, null, sim) || ''); b.title ||= a.hint; return b; }));
   gearUp(h); const gear = row(el('small', `🎒 ${h.kit.map(k => KIT.items[k]).join(' · ') || 'ของจากอนาคตพังหมดแล้ว'} · 🤖 ${h.ai.name} ไว้ใจ ${h.ai.trust}${h.ai.trust < KIT.refuse ? ' (ไม่ยอมช่วย)' : ''}`));
   const rels = row(el('small', '🤝 ผูกมิตร:'), ...Object.entries(PEOPLE).map(([id, p]) => { const b = btn(`${p.name} ${h.rel[id] > 0 ? '+' : ''}${h.rel[id]}`, doAct('befriend', id), 'hrel' + (h.fame < p.need ? ' far' : '')); b.title = `${p.role} · ของกำนัล 3 บาท${h.fame < p.need ? `, ต้องมีชื่อเสียง ${p.need}` : ''}`; return b; }));
   // talking to a character: free text in, the host model only reads the request and voices both answers, hero.js talk() decides by the formula
@@ -447,7 +464,7 @@ function renderHero() {
   let town;
   if (heroPick) town = row(el('small', 'แตะแผนที่เพื่อดูภูมิประเทศตรงนั้น แล้วแตะซ้ำเพื่อตั้งเมือง (ต้องพ้นหมอก)'), btn('ยกเลิก', () => { heroPick = null; renderHero(); }));
   else if (h.throne) town = '';
-  else if (!T || T.lost) town = row(T?.lost && el('small', `🏚 เสีย${T.name}ไปแล้ว`), btn(T?.lost ? '🏘 ตั้งเมืองใหม่' : '🏘 ตั้งเมืองของตัวเอง', () => { heroAsk = true; renderHero(); }), el('small', `ต้องมี 💰 ${TOWN.money} · 👪 ${TOWN.folk} · 🌾 ${TOWN.rice}`));
+  else if (!T || T.lost) town = row(T?.lost && el('small', `🏚 เสีย${T.name}ไปแล้ว`), btn(T?.lost ? '🏘 ตั้งเมืองใหม่' : '🏘 ตั้งเมืองของตัวเอง', () => { heroAsk = true; renderHero(); }), el('small', `ต้องมี 💰 ${TOWN.money} · 👪 ${TOWN.folk} · 🌾 ${TOWN.rice} หรือสร้างเองฟรีด้วย AI`));
   else if (T.due) town = row(el('small', `🏗 กำลังตั้ง${T.name} เสร็จ ${dTH(T.due)}`));
   else if (co) { // the ruler's layer: tax, corvée, levy, fort, treasury, recognition
     const cap = sim.settlements.find(t => t.prov === co.capital && t.seat), foes = sim.wars.filter(w => w.includes(TOWN.id)).map(w => w[0] === TOWN.id ? w[1] : w[0]);
@@ -459,7 +476,7 @@ function renderHero() {
       row(...['census', 'patrol', 'temple', 'grain', 'canal', 'office'].map(k => btn(CARE_BTN[k] + (CARE[k].max ? ` ${T[k] || 0}/${CARE[k].max}` : ''), () => heroSay(rule(sim, geo, h, k)))), btn(T.suai ? '📦 ส่วยแทนแรง (เปิดอยู่)' : '📦 ส่วยแทนแรง', () => heroSay(rule(sim, geo, h, 'suai')))),
       row(btn('⚔ เกณฑ์ไพร่ 200', () => heroSay(rule(sim, geo, h, 'recruit', 200))), btn('🧱 สร้างป้อม', () => heroSay(rule(sim, geo, h, 'fort'))), btn(`💰 โอน ${TOWN.chest} บาทเข้าคลัง (+${TOWN.chestGold})`, () => heroSay(rule(sim, geo, h, 'chest'))), co.overlord && free,
         ...foes.map(f => btn(`🕊 ขอสงบศึกกับ${cname(f).replace(/\s*\(.*\)/, '')}`, () => heroSay(rule(sim, geo, h, 'peace', f))))),
-      row(el('small', `✉ การยอมรับ (ส่งทูต ${TOWN.envoy} บาท):`), ...[TOWN.lord, ...FOREIGN].filter(id => sim.countries[id]).map(id => btn(`${cname(id).replace(/\s*\(.*\)/, '')} ${recog(sim, id)}`, doAct('envoy', id), 'hrel', h.acts < 1 ? 'เดือนนี้ทำครบแล้ว' : ACTIONS.envoy.can(h, id, sim) || ''))));
+      row(el('small', `✉ การยอมรับ (ส่งทูต ${TOWN.envoy} บาท):`), ...[TOWN.lord, ...FOREIGN].filter(id => sim.countries[id]).map(id => btn(`${cname(id).replace(/\s*\(.*\)/, '')} ${recog(sim, id)}`, doAct('envoy', id), 'hrel', h.acts < 1 ? tired : ACTIONS.envoy.can(h, id, sim) || ''))));
   }
   // what the character still knows of the future: fades as history bends (h.warp) and with every generation
   const lore = el('details'), seen = foresee(sim, h); lore.append(el('summary', `🔮 ความรู้อนาคต · แม่น ${Math.round(sureness(h))}%${h.warp ? ` · ค่าบิดเบี้ยว ${h.warp}` : ''}`), ...(seen.length ? seen.map(k => el('small', `${dTH(k.at)}: ${k.text}`)) : [el('small', 'ไม่มีเรื่องที่รู้ล่วงหน้าแล้ว จากนี้ประวัติศาสตร์เป็นของใหม่ทั้งหมด')]));
@@ -473,7 +490,7 @@ function renderHero() {
   if (heroJump?.busy) ev.replaceChildren(el('b', '⏩ กำลังข้ามเวลา'), el('p', heroJump.busy));
   else if (heroJump?.done) ev.replaceChildren(...heroJump.done.map((t, i) => el(i ? 'p' : 'b', t)), btn('รับทราบ', () => { heroJump = null; renderHero(); }, 'gold'));
   else if (heroDone && !h.event) { // what the choice did: the outcome, then every value that changed
-    ev.replaceChildren(el('b', heroDone.title), el('p', heroDone.said), ...(heroDone.changes.length ? [el('small', 'สิ่งที่เปลี่ยน'), ...heroDone.changes.map(t => el('p', '• ' + t, /[−-]\d/.test(t) ? 'dis' : 'adv'))] : [el('small', 'ไม่มีอะไรเปลี่ยน')]), btn('รับทราบ', () => { heroDone = null; renderHero(); }, 'gold'));
+    ev.replaceChildren(el('b', heroDone.title), el('p', heroDone.said), ...(heroDone.changes.length ? [el('small', 'สิ่งที่เปลี่ยน'), ...heroDone.changes.map(t => el('p', '• ' + t, /[−-]\d/.test(t) ? 'dis' : 'adv'))] : [el('small', 'ไม่มีอะไรเปลี่ยน')]), btn('รับทราบ', () => { heroDone = null; if (h.auto && h.way && !h.event && !h.dead) setRunning(true); else h.auto = false; renderHero(); }, 'gold'));
   }
   else if (heroTree && !h.event) { // family tree: every past leader (h.tree) down to the living one, spouse beside, children below, the one who took over in gold
     const yr = d => dTH(d).split(' ').at(-1), who = (p, cls, sub) => { const n = el('div', null, 'kin ' + cls); n.append(el('i', p.name.replace(/^[เแโใไ]/, '')[0]), el('span', p.name), el('small', sub)); return n; };
@@ -487,17 +504,18 @@ function renderHero() {
   }
   else if (h.event) { // the event popup: time stays stopped until a choice is made
     const E = HEV[h.event];
-    ev.replaceChildren(el('b', E.title), el('p', typeof E.text === 'function' ? E.text(h, sim.day) : E.text), ...E.choices.map((c, k) => { const no = c.need?.(h), tip = c.odds && h.ai?.trust >= KIT.advise ? ` · ${h.ai.name}: ${Math.round(c.odds[0] * 100)}%` : ''; return btn(c.label + tip + (no ? ` (${no})` : ''), () => { const r = choose(h, k, sim.day, sim, geo); if (r.ok) heroDone = r; heroSay(r); }, null, no || ''); }));
+    ev.replaceChildren(el('b', E.title), el('p', typeof E.text === 'function' ? E.text(h, sim.day) : E.text), ...E.choices.map((c, k) => { const no = c.need?.(h), p = c.odds ? c.odds[0] : c.tip?.(h), tip = p != null && h.ai?.trust >= KIT.advise ? ` · ${h.ai.name}: ${Math.round(p * 100)}%` : ''; return btn(c.label + tip + (no ? ` (${no})` : ''), () => { const r = choose(h, k, sim.day, sim, geo); if (r.ok) heroDone = r; heroSay(r); if (!h.way) unfold(); }, null, no || ''); }));
   } else if (heroJump) { // skipping years: the family policy stands in for the monthly choices; the risks are shown before every skip
     const risks = skipRisks(sim, h);
     ev.replaceChildren(el('b', '⏩ ข้ามเวลา'), el('p', `เลือกนโยบายตระกูลแล้วเลือกจำนวนปี โลกยังเดินตามปกติ แต่คุณไม่ได้เลือกการกระทำรายเดือน รายได้เหลือ ${SKIP.income * 100}% ของที่เคยหาได้ (ตอนนี้เฉลี่ยเดือนละ ${Math.max(0, Math.round(h.avg || 0))} บาท) การข้ามหยุดเองเมื่อมีศึกหรือมีเรื่องให้ตัดสินใจ`),
       ...risks.map(t => el('p', '⚠ ' + t)), ...Object.entries(SKIP.policies).map(([k, P]) => btn(`${P.name}: ${P.note}`, () => { heroJump.policy = k; renderHero(); }, 'hrel' + (heroJump.policy === k ? ' on' : ''))),
       row(...SKIP.years.map(n => btn(`ข้าม ${n} ปี`, () => heroJumpRun(heroJump.policy, n), 'gold')), btn('ยังก่อน', () => { heroJump = null; renderHero(); })));
   } else if (heroAsk) { // how to found the town: vassal of Ayutthaya, or free from the first day
-    const go = mode => () => { heroAsk = false; heroPick = mode; heroSpot = null; setRunning(false); renderHero(); }, nv = townBlock(sim, geo, h, 'vassal'), nf = townBlock(sim, geo, h, 'free'), wk = weak(sim);
-    ev.replaceChildren(el('b', 'ตั้งเมืองของตัวเอง'), el('p', `ใช้เงิน ${TOWN.money} บาท คน ${TOWN.folk} ครัวเรือน ข้าว ${TOWN.rice} เดือน ใช้เวลาตั้ง ${TOWN.days / 30} เดือน แล้วเลือกที่บนแผนที่ที่พ้นหมอก`),
+    const go = mode => () => { heroAsk = false; heroPick = mode; heroSpot = null; setRunning(false); renderHero(); }, nv = townBlock(sim, geo, h, 'vassal'), nf = townBlock(sim, geo, h, 'free'), ns = townBlock(sim, geo, h, 'self'), wk = weak(sim);
+    ev.replaceChildren(el('b', 'ตั้งเมืองของตัวเอง'), el('p', `สองแบบแรกใช้เงิน ${TOWN.money} บาท คน ${TOWN.folk} ครัวเรือน ข้าว ${TOWN.rice} เดือน ใช้เวลาตั้ง ${TOWN.days / 30} เดือน แล้วเลือกที่บนแผนที่ที่พ้นหมอก`),
       btn(`เมืองขึ้นกรุงศรี: ปลอดภัย ส่งส่วย ${TOWN.tribute * 100}% ประกาศอิสระทีหลังได้${nv ? ` (${nv})` : h.rel.narai < TOWN.favor ? ` (สินบน +${TOWN.bribe})` : ''}`, go('vassal'), null, nv || ''),
       btn(`เมืองอิสระ: ${wk ? 'กรุงศรีอ่อนแอ ไม่มีแรงมาปราบ' : `ไม่ส่งส่วย แต่ถ้าอยู่ใกล้กรุงไม่เกิน ${TOWN.nearDays} วันเดินทัพจะถูกเรียกส่วยหรือปราบ`}${nf ? ` (${nf})` : ''}`, go('free'), null, nf || ''),
+      btn(`🤖 สร้างเองด้วย AI กับเทคโนโลยี: ฟรี ไม่ใช้เงิน คน หรือข้าว ใช้แบต ${TOWN.self.charge}% เสร็จใน ${TOWN.self.days / 30} เดือน เป็นเมืองอิสระ แต่เริ่มจากหมู่บ้านเล็กและทหารแค่ ${TOWN.self.men} คน${ns ? ` (${ns})` : ''}`, go('self'), null, ns || ''),
       btn('ยังก่อน', () => { heroAsk = false; renderHero(); }));
   }
 }
@@ -512,12 +530,12 @@ async function heroJumpRun(policy, years) {
       why = h.dead ? 'ตระกูลสิ้นสุด' : h.event ? 'มีเรื่องให้ตัดสินใจ' : skipBlock(sim, h) || '';
     }
   }
-  if (!h.dead) h.acts = ACTS; h.m0 = h.money; const R = r => RANKS[r].name, news = h.log.filter(l => l.day > from && /สิ้นใจ|ได้ลูก|เลื่อนเป็น|เก็บเกี่ยว ปีนี้ฝนแล้ง|ลุกฮือ/.test(l.text)).map(l => `${dTH(l.day)}: ${l.text}`);
+  goHome(sim, geo, h); if (!h.dead) h.acts = ACTS; h.m0 = h.money; const R = r => RANKS[r].name, news = h.log.filter(l => l.day > from && /สิ้นใจ|ได้ลูก|เลื่อนเป็น|เก็บเกี่ยว ปีนี้ฝนแล้ง|ลุกฮือ/.test(l.text)).map(l => `${dTH(l.day)}: ${l.text}`);
   const lines = [`${dTH(from)} ถึง ${dTH(sim.day)} · ${SKIP.policies[policy].name}`, why && `หยุดก่อนกำหนด: ${why}`, `เงิน ${was.money} → ${h.money} · ชื่อเสียง ${was.fame} → ${h.fame}${h.name === was.name && (h.rank || 0) !== was.rank ? ` · ยศ ${R(was.rank)} → ${R(h.rank || 0)}` : ''}`, ...news.slice(-6), ...world.slice(-6).map(t => '🌏 ' + t)].filter(Boolean);
   (h.saga ??= []).push(lines); if (h.saga.length > 12) h.saga.shift(); heroJump = { done: lines }; simDay = sim.day; saveSim(); commitSim(true); renderHero();
 }
 function heroSkip() { // run the world to the first day of next month (or to the event that interrupts it)
-  if (sim.hero.event || heroJump) return; setRunning(false); let stop = false;
+  if (sim.hero.event || heroJump) return; setRunning(false); sim.hero.auto = false; let stop = false;
   do { step(sim, geo); chronicle(sim, geo); campDay(); stop = heroDay(); } while (sim.day % SR.monthDays && !stop); // ponytail: 30 sim days in one frame (~50 ms); spread over frames if the world gets heavier
   simDay = sim.day; saveSim(); commitSim(true);
 }
@@ -526,6 +544,16 @@ function drawCaravans() { if (!SIM || !sim.player) return; ctx.save(); ctx.font 
   for (const l of sim.lairs || []) { const s = geo.seats[l.prov]; if (!fogged(s.lon, s.lat)) { ctx.font = '20px sans-serif'; ctx.fillText('☠', X(s.lon), Y(s.lat) + 7); ctx.font = '16px sans-serif'; } }
   for (const r of sim.countries[sim.player]?.routes || []) if (r.land) { const pts = r.way.map(([lo, la]) => [X(lo), Y(la)]); ctx.setLineDash([2, 6]); ctx.strokeStyle = '#e9c46a'; ctx.lineWidth = 2; ctx.beginPath(); pts.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); ctx.setLineDash([]);
     const f = RM.matches ? .5 : (now / 20000 + r.to * .37) % 1, k = Math.min(pts.length - 2, Math.floor(f * (pts.length - 1))), u = f * (pts.length - 1) - k; ctx.fillText('🐪', lerp(pts[k][0], pts[k + 1][0], u), lerp(pts[k][1], pts[k + 1][1], u) - 4); } ctx.restore(); }
+// the character on the road: the way ahead, how far it can see, and the parties walking around it (red ring = chasing)
+function drawTrek() {
+  const h = SIM && sim.hero; if (!h?.pos || h.dead) return; const [lo, la] = heroAt(), x = X(lo), y = Y(la), k = clamp(simDay - sim.day, 0, 1), eye = h.kit?.includes('drone') ? TREK.drone : TREK.sight, R = eye / 111 * cam.s;
+  if (follow != null && running && h.way) { const e = .06; cam.lon += (lo - cam.lon) * e; cam.lat += (la - follow / cam.s - cam.lat) * e; clampCam(); }
+  ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(240,210,122,.35)'; ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.stroke();
+  if (h.way) { const pts = [[x, y], ...h.way.map(p => [X(p[0]), Y(p[1])])], [ex, ey] = pts.at(-1); ctx.setLineDash([5, 5]); for (const [c, w] of [['rgba(0,0,0,.6)', 5], ['#fff3c4', 2.5]]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); pts.forEach(([a, b], i) => i ? ctx.lineTo(a, b) : ctx.moveTo(a, b)); ctx.stroke(); } ctx.setLineDash([]); ctx.font = '18px sans-serif'; ctx.fillText('🚩', ex + 5, ey - 8); }
+  const dot = (px, py, icon, ring, text) => { ctx.fillStyle = 'rgba(17,20,26,.85)'; ctx.strokeStyle = ring; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(px, py, 13, 0, 7); ctx.fill(); ctx.stroke(); ctx.font = '15px sans-serif'; ctx.fillStyle = '#fff'; ctx.fillText(icon, px, py + 1); ctx.font = '600 12px Sarabun, sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.strokeText(text, px, py + 22); ctx.fillText(text, px, py + 22); };
+  for (const b of h.bands || []) { const bx = X(lerp(b.was[0], b.pos[0], k)), by = Y(lerp(b.was[1], b.pos[1], k)), B = BANDS[b.k]; if (Math.hypot(bx - x, by - y) <= R) dot(bx, by, B.icon, b.hunt ? '#ff5a4a' : B.foe ? '#c98a3a' : '#7fc97f', `${B.name} ${b.n}`); }
+  dot(x, y, h.sail ? '⛵' : '🧑', '#f0d27a', h.name + (h.guards ? ` +${h.guards}` : '')); ctx.restore();
+}
 function drawHero() {
   const h = SIM && sim.hero; if (!h) return; const c = hprov(), near = sstep(700, 1300, cam.s), t = sim.settlements.find(x => x.prov === h.prov && x.seat), R = cityR(anim.sites['s' + t?.id]?.n || 1) * cam.s;
   const pts = [...(h.trail || []), [c.lon, c.lat]].map(([lo, la]) => [X(lo), Y(la)]);
@@ -533,7 +561,7 @@ function drawHero() {
     ctx.fillStyle = '#f0d27a'; for (const [x, y] of pts.slice(0, -1)) { ctx.beginPath(); ctx.arc(x, y, 3, 0, 7); ctx.fill(); } }
   if (near < .5) { const x = X(c.lon), y = Y(c.lat) - 16;
     ctx.fillStyle = '#d9b24a'; ctx.strokeStyle = '#12151b'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 11, 0, 7); ctx.fill(); ctx.stroke();
-    ctx.font = '14px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('🧑', x, y + 1); return; }
+    ctx.font = '14px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('🏠', x, y + 1); return; }
   // near: the house stands just outside the town to the south-west, sized with the zoom
   const u = clamp(cam.s / 300, 5, 16), x = X(c.lon) - R * .85 - u * 2.5, y = Y(c.lat) + R * .7 + u * 1.5;
   ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(x, y + u * .9, u * 1.6, u * .5, 0, 0, 7); ctx.fill();
@@ -655,9 +683,10 @@ const S_MIN = 1, S_MAX = 9000; // ponytail: no wrap at the date line; the Pacifi
 // in the new world the camera stays over the region (REGION in sim.js): no zooming out to the whole globe, no panning past its edges
 function clampCam() { const B = SIM ? REGION : WB, lo = SIM ? Math.min(W / (B.lon1 - B.lon0), H / (B.lat1 - B.lat0)) * .8 : S_MIN; cam.s = clamp(cam.s, Math.max(S_MIN, lo), S_MAX); cam.lon = clamp(cam.lon, B.lon0, B.lon1); cam.lat = clamp(cam.lat, B.lat0, B.lat1); }
 function flyTo(lon, lat, s, dur = 1600) { cam.fly = RM.matches ? null : { a: { lon: cam.lon, lat: cam.lat, s: cam.s }, b: { lon, lat, s }, t0: now, dur }; if (RM.matches) Object.assign(cam, { lon, lat, s }); }
+// px from the middle of the screen up to the middle of the part of the map left free by the header, the dock and the hero panel
+const midOff = () => { const under = Math.max(0, ...['dock', 'hero'].map(id => $(id).getBoundingClientRect()).map(r => r.width > W * .7 && r.top > H * .3 ? H - r.top : 0)); return (under - $('top').getBoundingClientRect().bottom) / 2; };
 function focus(lon, lat, s) { // fly so the target lands in the part of the map not covered by header and dock
-  const dock = $('dock').getBoundingClientRect(), under = dock.width > W * .7 && dock.top > H * .3 ? H - dock.top : 0, over = $('top').getBoundingClientRect().bottom;
-  flyTo(lon, lat - (under - over) / 2 / s, s);
+  flyTo(lon, lat - midOff() / s, s);
 }
 const worldView = () => SIM ? flyTo((REGION.lon0 + REGION.lon1) / 2, (REGION.lat0 + REGION.lat1) / 2, Math.min(W / (REGION.lon1 - REGION.lon0), H / (REGION.lat1 - REGION.lat0)) * .9, 2200) : W > H * 2.2 ? flyTo(0, 15, W / 360, 2200) : flyTo(100, 15, Math.max(W / 360, H / 150), 2200); // portrait: whole height, centred on the player's side of the world
 const homeView = () => flyTo(W < H ? 103.5 : 107, 11, W < H ? H / 24.5 * .85 : Math.min(W / 30, H / 24.5) * 1.1, 2200);
@@ -1014,7 +1043,7 @@ function zoomAt(x, y, f) { const lo = cam.lon + (x - W / 2) / cam.s, la = cam.la
 cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); cam.fly = null; if (ptrs.size === 1) moved = 0; });
 cv.addEventListener('pointermove', e => {
   const p = ptrs.get(e.pointerId); if (!p) return;
-  if (ptrs.size === 1) { const dx = e.clientX - p.x, dy = e.clientY - p.y; cam.lon -= dx / cam.s; cam.lat += dy / cam.s; moved += Math.abs(dx) + Math.abs(dy); clampCam(); }
+  if (ptrs.size === 1) { const dx = e.clientX - p.x, dy = e.clientY - p.y; cam.lon -= dx / cam.s; cam.lat += dy / cam.s; follow = null; moved += Math.abs(dx) + Math.abs(dy); clampCam(); }
   else if (ptrs.size === 2) {
     const o = [...ptrs.values()].find(q => q !== p), d0 = Math.hypot(p.x - o.x, p.y - o.y), d1 = Math.hypot(e.clientX - o.x, e.clientY - o.y);
     const mx = (e.clientX + o.x) / 2, my = (e.clientY + o.y) / 2; cam.lon -= (mx - (p.x + o.x) / 2) / cam.s; cam.lat += (my - (p.y + o.y) / 2) / cam.s;
@@ -1070,7 +1099,7 @@ function tap(x, y) {
   const info = $('info'); let best = null, bd = 22;
   for (const s of state.sites) { const a = anim.sites[s.id]; if (!a) continue; const [lo, la] = sitePos(a); if (fogged(lo, la)) continue; const d = Math.hypot(X(lo) - x, Y(la) - y) - (cam.s > 700 ? cityR(a.n) * cam.s : 0); if (d < bd) { bd = d; best = ['s', s]; } }
   for (const f of state.fleets) { const fa = anim.fleets[f.id]; if (!fa) continue; const [lo, la] = fleetPos(f, fa); if (f.owner !== PLAYER && fogged(lo, la)) continue; const d = Math.hypot(X(lo) - x, Y(la) - y); if (d < bd) { bd = d; best = ['f', f]; } }
-  if (!best) { info.hidden = true; return; }
+  if (!best) { const open = !info.hidden; info.hidden = true; if (SIM && sim.hero && !open) heroGo(cam.lon + (x - W / 2) / cam.s, cam.lat - (y - H / 2) / cam.s); return; }
   placeInfo(...best);
 }
 function placeInfo(t, o) {
@@ -1082,6 +1111,7 @@ function placeInfo(t, o) {
     ...(t === 's' && o.land ? [el('p', 'ภูมิประเทศ: ' + landTxt(o.land))] : []),
     ...(t === 's' && o.good ? [el('p', `ทรัพยากร: ${GOODS[o.good][1]} ${GOODS[o.good][0]} · ${goodEffect(o.good)}${o.deep ? ` · ใต้ดิน: ${GOODS[o.deep][1]} ${GOODS[o.deep][0]} (${goodEffect(o.deep)})` : ''}`)] : []),
     ...(t === 's' && o.note ? [el('p', o.note, 'dim')] : []), ...(t === 's' && SIM ? realmLines(o.owner) : []), ...(t === 's' && SIM && o.owner === sim.player ? townActs(o) : []), ...(t === 's' && SIM && sim.player && o.owner !== sim.player && sim.countries[o.owner] ? [talkActs(o.owner)] : []));
+  if (t === 's' && SIM && sim.hero && !sim.hero.dead) { const b = el('button', '🚶 เดินไปที่นี่'); b.onclick = () => { const [lo, la] = sitePos(anim.sites[o.id]); heroGo(lo, la); }; info.children[1].after(b); }
   info.hidden = false;
 }
 
@@ -1675,7 +1705,7 @@ function frame(t) {
   drawTaskRings(); drawFleets(); drawFx(dt);
   if (fogAnim.length) buildFog();
   if (fogInView()) drawRaster(WR, fog, 1); // ponytail: pixel-edged fog, bilinear scaling a full-screen layer every frame halves fps on tablets
-  drawLabels(sstep(14, 30, s)); drawFactionLabels(farA); drawCounters(); drawCaravans(); drawHero();
+  drawLabels(sstep(14, 30, s)); drawFactionLabels(farA); drawCounters(); drawCaravans(); drawHero(); drawTrek();
   drawClouds(cloudA, dt);
   requestAnimationFrame(frame);
 }

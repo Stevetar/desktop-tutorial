@@ -332,3 +332,22 @@ import { HOME, estate } from './hero.js';
 { const h = gearUp(newHero('ก', 1, 3)), m = h.money; assert(act(h, 'future', null, 30, { countries: {} }).ok && h.money >= m + KIT.sell[0] && h.charge === 100 - KIT.use);
   const s = KIN.sick; KIN.sick = 1; h.event = null; monthEnd(h, 360); assert(!h.dead && h.log.some(l => /เกือบไม่รอด/.test(l.text))); h.event = null; h.hp = 40; h.kit = []; monthEnd(h, 720); KIN.sick = s; assert(h.dead); }
 console.log('town2 ok: คลอง กรมการ ส่วยแทนแรง'); }
+
+// เดินบนแผนที่จริง (trek.js): เดินถึงจุดไกลโดยไม่จำกัดระยะ ลงเรือ ถูกไล่และปะทะ เมืองปลอดภัย แรงฟื้น ตั้งเมืองฟรี
+{ const T = await import('./trek.js'), { goTo, trekDay, place, TREK, fightOdds, claimOre } = T;
+  const st = mk(), h = st.hero = gearUp(newHero('ก', geo.index.ayutthaya, 7)), s = geo.seats[geo.index.ayutthaya]; delete h.pos; place(st, geo, h); assert.equal(h.inTown, geo.index.ayutthaya, 'เซฟเก่าเริ่มที่เมืองที่อาศัย');
+  const cm = geo.seats.find(x => x.id === 'chiangmai') || geo.seats[geo.index.chiangmai], r = goTo(st, geo, h, cm.lon, cm.lat); assert(r.ok && r.km > 400, 'เดินไกลได้'); const max = TREK.max; TREK.max = 0;
+  let d = 0; while (h.way && d++ < 200) { st.day++; h.event = null; trekDay(st, geo, h); } assert(!h.way && Math.abs(h.pos[0] - cm.lon) < .01 && d >= r.days, `ถึงเชียงใหม่ใน ${d} วัน`);
+  assert(!goTo(st, geo, h, 0, 50).ok, 'นอกเขต'); assert(goTo(st, geo, h, s.lon, s.lat).ok);
+  // โจรไล่ทันนอกเมือง แต่ไม่เข้าเมือง
+  h.way = null; h.pos = h.was = [100.9, 16.3]; h.guards = 0; const band = () => ({ id: 1, k: 'rider', n: 5, pos: [101.1, 16.3], was: [101.1, 16.3], born: st.day, dir: 0 }); assert.equal(T.townAt(st, geo, h.pos), null);
+  h.bands = [band()]; for (let i = 0; i < 4 && !h.event; i++) { st.day++; trekDay(st, geo, h); } assert.equal(h.event, 'ambush'); const p0 = fightOdds(h); h.guards = 30; assert(fightOdds(h) > p0 + .3, 'คนคุ้มกันช่วย');
+  for (const [k] of EVENTS.ambush.choices.entries()) for (let n = 0; n < 6; n++) { const g = structuredClone(h); g.seed = (g.seed || 1) + n * 77; g.guards = n; const o = choose(g, k, st.day, st, geo); if (o.ok) assert(g.money >= 0 && (g.hp ?? 100) > 0 && g.guards >= 0 && !g.event && !/undefined|NaN/.test(o.text), o.text); }
+  h.event = null; h.pos = h.was = [s.lon, s.lat]; h.bands = [{ ...band(), pos: [s.lon + .05, s.lat], was: [s.lon, s.lat] }]; st.day++; trekDay(st, geo, h); assert(!h.event, 'ในเมืองปลอดภัย');
+  // ทุกเรื่องที่เจอ ทุกตัวเลือก
+  for (const id of ['meetTrader', 'meetFolk', ...Object.keys(T.FINDS)]) for (const [k] of EVENTS[id].choices.entries()) { const g = structuredClone(h); g.event = id; g.foe = 1; const o = choose(g, k, st.day, st, geo); assert(o.ok || o.reason); if (o.ok) assert(!/undefined|NaN/.test(o.text), o.text); }
+  h.acts = 0; h.bands = []; st.day = 15; trekDay(st, geo, h); assert.equal(h.acts, 1, 'แรงฟื้นทุก 15 วัน'); TREK.max = max;
+  // ตั้งเมืองฟรี: ไม่มีเงินไม่มีคนก็ตั้งได้ แบบเสียเงินยังเหมือนเดิม
+  Object.assign(h, { money: 0, folk: 0, rice: 0, charge: 100 }); assert.match(townBlock(st, geo, h, 'free'), /ต้องมีเงิน/); assert(!townBlock(st, geo, h, 'self')); h.charge = 10; assert.match(townBlock(st, geo, h, 'self'), /แบต/); h.charge = 100;
+  const pl = planTown(st, geo, h, 'self', 101.3, 16.6); assert(pl.ok, pl.reason); assert(h.money === 0 && h.charge === 40 && h.town.mode === 'free' && townSite(h).pop === TOWN.self.pop);
+  console.log('trek ok: เดินไม่จำกัดระยะ โจรไล่ เมืองปลอดภัย เรื่องระหว่างทาง ตั้งเมืองฟรี'); }

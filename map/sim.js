@@ -99,10 +99,11 @@ const SEA = { res: .25, pad: 12, max: 250000 };
 const LANDWAY = { res: .1, pad: 3, max: 250000, hill: 4, ford: 3, low: .8,
   // the march factors of TERRAIN by the cheap tests only (terrainAt samples eight neighbours for every point, too slow for a search); low = the cheapest cell, for the search's estimate
   cost: (lon, lat) => { const e = elevAt(lon, lat); return (e > .5 ? TERRAIN.valley.march : inBox(lon, lat, DES) ? TERRAIN.desert.march : inBox(lon, lat, STP) ? TERRAIN.steppe.march : wetAt(lon, lat) > .55 ? TERRAIN.forest.march : 1) + e * LANDWAY.hill + (onRiver(lon, lat) ? LANDWAY.ford : 0); } };
+// a and b: a province index, or any { lon, lat }
 export const seaWay = (geo, a, b) => cellWay(geo, a, b, SEA, false), landWay = (geo, a, b) => cellWay(geo, a, b, LANDWAY, true);
 // G.cost(lon, lat), when given, weighs each cell (cheapest way, Dijkstra); without it every cell costs the same (fewest cells)
 function cellWay(geo, a, b, G, land) {
-  const A = geo.seats[a], B = geo.seats[b], R = G.res, x0 = Math.min(A.lon, B.lon) - G.pad, y0 = Math.min(A.lat, B.lat) - G.pad, W = Math.ceil((Math.abs(A.lon - B.lon) + 2 * G.pad) / R), H = Math.ceil((Math.abs(A.lat - B.lat) + 2 * G.pad) / R);
+  const A = a.lon == null ? geo.seats[a] : a, B = b.lon == null ? geo.seats[b] : b, R = G.res, x0 = Math.min(A.lon, B.lon) - G.pad, y0 = Math.min(A.lat, B.lat) - G.pad, W = Math.ceil((Math.abs(A.lon - B.lon) + 2 * G.pad) / R), H = Math.ceil((Math.abs(A.lat - B.lat) + 2 * G.pad) / R);
   if (W * H > G.max) return null;
   const at = i => [x0 + (i % W + .5) * R, y0 + ((i / W | 0) + .5) * R], cx = lon => Math.floor((lon - x0) / R), cy = lat => Math.floor((lat - y0) / R);
   const ok = new Int8Array(W * H), open = (x, y) => x >= 0 && y >= 0 && x < W && y < H && (ok[y * W + x] ||= (geo.provAt(x0 + (x + .5) * R, y0 + (y + .5) * R) < 0) !== land ? 1 : -1) > 0;
