@@ -9,7 +9,7 @@ import { terrainAt, wallAt } from './terrain.js';
 export const TREK = { speed: 30, free: 10, hear: 1200, food: .3, steps: 6, sail: 110, fare: 5, farePer: 100, // กม. ต่อวัน · เกิน free คนเริ่มช้า (สูตร load ใน sim.js ใช้ร่วมกับกองทัพ) · hear = ได้ยินข่าวศึกในรัศมีนี้ · food = ค่าเสบียงคนคุ้มกันต่อคนต่อเดือนที่อยู่บนทาง · ค่าเรือ 5 + 1 ต่อ 100 กม.
   town: 14, sight: 80, drone: 160, chase: 45, touch: 6, max: 16, local: 32, foes: 4, spawn: .22, near: 40, far: 110, wild: 22, life: 60, lost: 300,
   range: 200, prey: 35, fight: 4, news: 90, calm: 40, peace: 5, // town = ระยะที่นับว่าอยู่ในเมือง · calm = วันที่กองเดิมไม่กลับมายุ่ง · peace = วันพักหลังปะทะที่ยังไม่มีกองใหม่ไล่ · local = คนท้องถิ่น (นอกโควตา max) อยู่ในรัศมีนี้รอบตัวเรา ให้เห็นคนเดินตอนซูมใกล้ · wild = โจรไม่ตั้งซุ่มใกล้เมืองกว่านี้
-  hire: 5, hirePay: 10, wage: .2, guard0: 10, guardFame: 5, guardMax: 200, find: .3 };
+  regrow: 720, den: [8, 20], load: 20, loadFar: 300, loadMax: 2.5, hire: 5, hirePay: 10, wage: .2, guard0: 10, guardFame: 5, guardMax: 200, find: .3 };
 export const BANDS = { // w = ความถี่ที่เจอ · speed = กม. ต่อวันตอนรีบ (เดินทางปกติ 80%)
   forest: { name: 'โจรป่า', icon: 'bandit', n: [3, 7], speed: 24, foe: true, w: 5 }, desert: { name: 'ทหารหนีทัพ', icon: 'bandit', n: [7, 14], speed: 22, foe: true, w: 2 }, rider: { name: 'โจรม้า', icon: 'rider', n: [3, 5], speed: 35, foe: true, w: 1 },
   trader: { name: 'กองคาราวาน', icon: 'trader', n: [6, 14], speed: 20, w: 5, meet: 'meetTrader' }, patrol: { name: 'กองลาดตระเวน', icon: 'patrol', n: [15, 40], speed: 32, w: 4, meet: 'meetPatrol' }, folk: { name: 'ชาวบ้านอพยพ', icon: 'folk', n: [4, 12], speed: 15, w: 2, meet: 'meetFolk' },
@@ -60,14 +60,24 @@ const lairs = new WeakMap();
 export function lairOf(geo, i) { let m = lairs.get(geo); if (!m) lairs.set(geo, m = new Map()); if (m.has(i)) return m.get(i); const s = geo.seats[i]; let best = null;
   for (let k = 0; k < 24 && !best; k++) { const a = k * 2.4 + i, d = (TREK.wild + 8 + k * 2) / 111, p = [s.lon + Math.cos(a) * d / Math.cos(s.lat * Math.PI / 180), s.lat + Math.sin(a) * d], t = terrainAt(...p); if (walkAt(geo, ...p) && (t === 'forest' || t === 'valley' || k > 15 && t !== 'plain') && !geo.seats.some(x => !x.filler && km(p, [x.lon, x.lat]) < TREK.wild)) best = p; }
   m.set(i, best); return best; }
+// ซ่องที่ถูกปราบแล้วร้างไป TREK.regrow วัน · คนในซ่อง: จำนวนเดิมเสมอของซ่องนั้น
+const razed = (h, i, day) => day - (h.razed?.[i] ?? -1e9) < TREK.regrow;
+export const denMen = i => TREK.den[0] + (i * 7) % (TREK.den[1] - TREK.den[0] + 1);
+// ซ่องที่เรารู้จัก (เคยเข้ามาในระยะมองเห็น) พร้อมตำแหน่ง สำหรับวาดและแตะ
+export const dens = (st, geo, h) => (h.dens || []).map(i => ({ i, pos: lairOf(geo, i), n: denMen(i), razed: razed(h, i, st.day), near: geo.seats[i]?.name })).filter(d => d.pos);
+// เดินไปบุกซ่อง: ถึงแล้วเปิดเหตุการณ์ raid
+export function raid(st, geo, h, i) { const p = lairOf(geo, i); if (!p || razed(h, i, st.day)) return { ok: false, reason: 'ซ่องนี้ร้างแล้ว' }; const q = goTo(st, geo, h, p[0], p[1]); if (q.ok) h.raid = i; return q; }
+// สินค้าที่คาราวานขน = ของขึ้นชื่อของเมืองต้นทาง · ซื้อแล้วหาบไปขายเมืองอื่น ยิ่งไกลและเมืองนั้นไม่มีของชนิดนี้ยิ่งได้ราคา
+const cargoOf = (geo, i) => GOODS[geo.seats[i]?.res] ? geo.seats[i].res : 'rice', gname = g => `${GOODS[g][1]}${GOODS[g][0]}`;
+export const loadPrice = (geo, h, at) => { const L = h.load, d = km(seatOf(geo, L.from), seatOf(geo, at)); return Math.round(L.paid * Math.min(TREK.loadMax, .9 + d / TREK.loadFar) * (cargoOf(geo, at) === L.good ? .7 : 1)); };
 const trouble = (st, i) => { const p = st.provinces[i]; return p.siege ? 'ถูกล้อม' : p.owner && p.controller !== p.owner ? 'ถูกยึด' : null; };
 // ต้นทางของกองแต่ละชนิด: { pos | at (เมือง), to, why, den (ที่ที่จะกลับไป) } หรือ null ถ้าแถวนี้ไม่มีเหตุให้มีกองชนิดนั้น
 function source(st, geo, h, k) {
   const seats = [...new Set(st.settlements.filter(t => t.seat).map(t => t.prov))].filter(i => km(seatOf(geo, i), h.pos) < TREK.range), pick = l => l[int(h, 0, l.length - 1)]; if (!seats.length) return null;
-  if (BANDS[k].foe && k !== 'desert') { const l = seats.map(i => [i, lairOf(geo, i)]).filter(([, p]) => p && km(p, h.pos) > TREK.near && km(p, h.pos) < TREK.far * 1.5); if (!l.length) return null; const [i, p] = pick(l); return { pos: p, den: p, from: i, why: `ซ่องอยู่ในป่าใกล้${name(geo, i)}` }; }
+  if (BANDS[k].foe && k !== 'desert') { const l = seats.map(i => [i, razed(h, i, st.day) ? null : lairOf(geo, i)]).filter(([, p]) => p && km(p, h.pos) > TREK.near && km(p, h.pos) < TREK.far * 1.5); if (!l.length) return null; const [i, p] = pick(l); return { pos: p, den: p, from: i, why: `ซ่องอยู่ในป่าใกล้${name(geo, i)}` }; }
   if (k === 'desert') { const since = st.day - TREK.life, l = [...(st.log || []).filter(e => e.t === 'shattered' && e.day >= since && seats.includes(e.prov)).map(e => e.prov), ...seats.filter(i => st.provinces[i].siege)]; if (!l.length) return null; const i = pick(l), p = spot(geo, h, seatOf(geo, i), TREK.wild, TREK.wild + 20); return p && { pos: p, from: i, den: seatOf(geo, i), why: `ทหารแตกทัพจากศึกที่${name(geo, i)}` }; }
   if (k === 'folk') { const l = seats.filter(i => trouble(st, i)); if (!l.length) return null; const at = pick(l), safe = seats.filter(i => !trouble(st, i) && wayOf(geo, at, i)).sort((a, b) => km(seatOf(geo, a), seatOf(geo, at)) - km(seatOf(geo, b), seatOf(geo, at)))[0]; return safe != null && { at, to: safe, why: `หนีภัยจาก${name(geo, at)}ที่${trouble(st, at)}` }; }
-  if (k === 'trader') { const pop = i => st.settlements.find(t => t.seat && t.prov === i)?.pop || 1; let r = rnd(h) * seats.reduce((n, i) => n + pop(i), 0); const at = seats.find(i => (r -= pop(i)) < 0) ?? seats[0]; return { at, why: `พ่อค้าจาก${name(geo, at)} ขนของไปขาย` }; }
+  if (k === 'trader') { const pop = i => st.settlements.find(t => t.seat && t.prov === i)?.pop || 1; let r = rnd(h) * seats.reduce((n, i) => n + pop(i), 0); const at = seats.find(i => (r -= pop(i)) < 0) ?? seats[0]; return { at, cargo: cargoOf(geo, at) }; }
   if (k === 'patrol') { const l = seats.filter(i => st.provinces[i].owner); if (!l.length) return null; const at = pick(l); return { at, by: st.provinces[at].owner, round: true, why: `ทหารประจำ${name(geo, at)} ออกตรวจทางแล้วกลับ` }; }
   if (k === 'noble') { const l = seats.filter(i => st.provinces[i].owner && st.countries[st.provinces[i].owner]?.capital != null); if (!l.length) return null; const at = pick(l), cap = st.countries[st.provinces[at].owner].capital;
     return at !== cap && wayOf(geo, at, cap) && km(seatOf(geo, at), seatOf(geo, cap)) < TREK.range * 2 ? { at, to: cap, why: `เจ้าเมือง${name(geo, at)}เข้าเฝ้าที่${name(geo, cap)}` } : { at, why: `ข้าหลวงจาก${name(geo, at)}ไปราชการ` }; }
@@ -79,7 +89,7 @@ function spawn(st, geo, h, all, calm) { // calm = รอบนี้ไม่ม
   let r = rnd(h) * pool.reduce((n, [, b]) => n + b.w, 0); const [k, B] = pool.find(([, b]) => (r -= b.w) < 0) || pool[0], src = source(st, geo, h, k); if (!src) return;
   const b = { id: h.bandId = (h.bandId || 0) + 1, k, n: Math.round(int(h, ...B.n) * (B.foe ? 1 + (h.guards || 0) / 20 : 1)), born: st.day, dir: rnd(h) * 6.28, why: src.why, from: src.from ?? src.at };
   if (src.pos) { b.pos = src.pos; b.den = src.den; if (!inRegion(...b.pos)) return; }
-  else { const way = src.to != null && wayOf(geo, src.at, src.to), go = way ? { to: src.to, way } : route(st, geo, h, src.at); if (!go) return; b.to = go.to; [b.pos, b.way] = cut(go.way, all ? rnd(h) * .9 : 0); if (src.by) b.by = src.by; if (src.round) b.round = true; if (src.wander) b.wander = true; }
+  else { const way = src.to != null && wayOf(geo, src.at, src.to), go = way ? { to: src.to, way } : route(st, geo, h, src.at); if (!go) return; b.to = go.to; [b.pos, b.way] = cut(go.way, all ? rnd(h) * .9 : 0); if (src.by) b.by = src.by; if (src.round) b.round = true; if (src.wander) b.wander = true; if (src.cargo) { b.cargo = src.cargo; b.why = `ขน${gname(b.cargo)}จาก${name(geo, src.at)}ไปขายที่${name(geo, b.to)}`; } }
   b.was = b.pos; h.bands.push(b);
 }
 // ถึงปลายทางแล้วทำอะไรต่อ: ทหารลาดตระเวนเดินกลับเมืองตัวเอง พระธุดงค์ไปต่อ ที่เหลือเข้าเมืองไป
@@ -134,6 +144,9 @@ export function trekDay(st, geo, h) {
   // เดินไปด้วยกัน: ตามเขาไปจนถึงเมือง แล้วรับค่าจ้าง
   if (h.ride) { const t = target(st, geo, h, h.ride.id); if (!t) { h.ride = null; say.push('กองที่เดินไปด้วยหายไปแล้ว'); } else { h.pos = t.pos; if (!t.way) { const pay = h.ride.pay || 0; h.money += pay; h.ride = null; say.push(note(h, day, `🤝 ถึงปลายทางพร้อม${t.army ? 'กองทัพ' : BANDS[t.k].name}แล้ว${pay ? ` ได้ค่าคุ้มกัน ${pay} บาท` : ''}`)); } } }
   h.inTown = h.sail ? null : townAt(st, geo, h.pos);
+  if (!h.sail) for (const t of st.settlements) if (t.seat && km(seatOf(geo, t.prov), h.pos) < TREK.sight + TREK.wild + 60) { const p = lairOf(geo, t.prov); if (p && km(p, h.pos) < TREK.sight && !(h.dens ??= []).includes(t.prov)) { h.dens.push(t.prov); say.push(`👀 เห็นควันไฟของซ่องโจรในป่าใกล้${name(geo, t.prov)}`); } }
+  if (h.raid != null && !h.way) { const i = h.raid, p = lairOf(geo, i); h.raid = null; if (p && km(p, h.pos) < TREK.touch * 2 && !razed(h, i, day)) { const b = { id: h.bandId = (h.bandId || 0) + 1, k: 'forest', n: denMen(i), pos: p, was: p, born: day, dir: 0, den: p, from: i, camp: true }; h.bands.push(b); h.foe = b.id; h.was = h.pos; h.event = 'raid'; return say.length ? say : undefined; } }
+  if (h.load && h.inTown != null && h.inTown !== h.load.from && from !== h.inTown) { const m = loadPrice(geo, h, h.inTown), L = h.load; h.load = null; h.money += m; say.push(note(h, day, `💰 ขาย${gname(L.good)}จาก${name(geo, L.from)}ที่${name(geo, h.inTown)} ได้ ${m} บาท (${m >= L.paid ? 'กำไร' : 'ขาดทุน'} ${Math.abs(m - L.paid)})`)); }
   // เหยียบแผ่นดินใหม่ครั้งแรก: อาจเจอเรื่อง
   const i = geo.provAt(...h.pos); if (moving && !h.sail && i >= 0 && !h.trod.includes(i)) { h.trod.push(i); if (h.inTown == null && rnd(h) < TREK.find) { const ids = Object.keys(FINDS).filter(k => k !== h.lastFind && (!FINDS[k].when || FINDS[k].when(h))); h.event = h.lastFind = ids[int(h, 0, ids.length - 1)]; h.was = h.pos; h.seek = h.ride = null; return say.length ? say : undefined; } }
   if (moving && !h.way) { const n = h.inTown != null && geo.seats[h.inTown].name; say.push(n ? `🚶 ถึง${n}แล้ว` : '🚶 ถึงที่หมายแล้ว'); }
@@ -162,6 +175,8 @@ export function newsOf(st, geo, h, id) {
   return [own.length ? `${name(id)}กำลังรบกับ${own.join(' และ')}` : !rest.length && 'แถวนี้ยังสงบ ไม่มีศึก', rest.length && `ได้ยินว่า${rest.join(' และ')}`, f && `ระวัง${BANDS[f.k].name} ${f.n} คนทาง${compass(h.pos, f.pos)} ราว ${Math.round(km(h.pos, f.pos))} กม.`].filter(Boolean).join(' ');
 }
 const ownArmy = (h, st) => { const a = st?.armies?.find(a => 'a' + a.id === h.foe); return !a || !st.player || a.owner !== st.player ? 'ไม่ใช่กองทัพของเรา' : armyMen(a) < 100 && 'ทหารเหลือน้อยเกินไป'; };
+// ปราบซ่องได้: ซ่องร้าง TREK.regrow วัน โจรของซ่องนั้นที่ยังอยู่ข้างนอกหายไป
+function raze(st, h, b, n) { (h.razed ??= {})[b.from] = st.day; h.bands = h.bands.filter(x => !(x.den && x.from === b.from && BANDS[x.k].foe)); return { money: n * int(h, 5, 8), fame: Math.ceil(n / 2), folk: int(h, 2, 5), guard: -int(h, 0, Math.min(n, Math.floor((h.guards || 0) * .3))), hp: -int(h, 0, 15) }; }
 const toll = h => Math.min(h.money, 5 + (foe(h)?.n || 0) * 2);
 // แพ้: เสียเงินครึ่งหนึ่ง คนคุ้มกันล้มหาย บาดเจ็บ แล้วมีคนหามไปส่งเมืองที่ใกล้ที่สุด (ไม่ตายคาสนาม)
 function beaten(st, geo, h) {
@@ -178,13 +193,19 @@ Object.assign(EVENTS, {
       { label: '🏃 หนี', tip: h => fleeOdds(h), e: (st, geo, h) => { const ok = rnd(h) < fleeOdds(h); calm(h, st); return ok ? ['คุณมุดดงหนามออกมาได้ เสียงฝีเท้าค่อย ๆ ห่างไป', {}] : ['หนีไม่พ้น โดนฟันที่หลังและทิ้งถุงเงินไว้', { money: -Math.ceil(h.money * .3), hp: -20, guard: -Math.ceil((h.guards || 0) * .2) }]; } },
       { label: '💰 จ่ายค่าผ่านทาง', need: h => h.money < 5 && 'ไม่มีเงินจะให้', e: (st, geo, h) => { const m = toll(h); calm(h, st); return ['หัวหน้าโจรนับเงินแล้วหลีกทางให้', { money: -m }]; } },
       { ...kitChoice('drone', 'ปล่อยโดรนบินส่องไฟใส่', .85, ['พวกมันทิ้งดาบวิ่งหนี ร้องว่าผีกระสือ เรื่องเล่ากันไปทั่ว', { fame: 3 }], ['มีคนใจกล้าขว้างหินใส่โดรน แล้วฟันคุณเข้าที่แขนก่อนถอยไป', { hp: -20 }]), run: (st, geo, h) => { h.charge -= KIT.use; gone(h); } }] },
-  meetTrader: { auto: true, title: 'กองคาราวาน', text: h => `พ่อค้าต่างกับเกวียน ${foe(h)?.n || 6} เล่มหยุดพักใต้ต้นไทร เขาชวนแบ่งน้ำและคุยเรื่องราคาของในเมืองข้างหน้า`,
+  meetTrader: { auto: true, title: 'กองคาราวาน', text: h => { const b = foe(h); return `พ่อค้าต่างกับเกวียน ${b?.n || 6} เล่มหยุดพักใต้ต้นไทร ${b?.cargo ? `${b.why} ` : ''}เขาชวนแบ่งน้ำและคุยเรื่องราคาของในเมืองข้างหน้า${h.load ? ` คุณยังหาบ${gname(h.load.good)}อยู่` : ''}`; },
     choices: [
-      { label: 'แลกข่าวราคาและร่วมทุน 20 บาท', need: h => h.money < 20 && 'ต้องมีเงิน 20', e: (st, geo, h) => { calm(h, st); return rnd(h) < .75 ? ['ข่าวของเขาตรง คุณขายต่อได้กำไร', { money: int(h, 6, 14) }] : ['ข่าวเก่าไปสามวัน ของราคาตกเสียแล้ว', { money: -8 }]; } },
-      { label: 'ซื้อข้าวตุน 30 บาท', need: h => h.money < 30 && 'ต้องมีเงิน 30', e: (st, geo, h) => { calm(h, st); return ['ได้ข้าวถูกกว่าในตลาด', { money: -30, rice: 1 }]; } },
+      { label: `ซื้อสินค้าของเขาหนึ่งหาบ ${TREK.load} บาท ไปขายเมืองอื่น`, need: h => h.money < TREK.load ? `ต้องมีเงิน ${TREK.load}` : h.load ? 'หาบของเดิมยังไม่ได้ขาย' : !foe(h)?.cargo && 'กองนี้ไม่มีของขาย',
+        e: (st, geo, h) => { const b = foe(h); calm(h, st); h.load = { good: b.cargo, from: b.from, paid: TREK.load }; return [`ได้${gname(b.cargo)}ของ${name(geo, b.from)}มาหนึ่งหาบ เดินเข้าเมืองอื่นเมื่อไหร่ก็ขายได้ทันที ยิ่งไกลยิ่งได้ราคา เมืองที่มีของชนิดนี้อยู่แล้วให้ราคาต่ำ`, { money: -TREK.load }]; } },
+      { label: 'ซื้อข้าวตุน 30 บาท', need: h => h.money < 30 ? 'ต้องมีเงิน 30' : foe(h)?.cargo && GOODS[foe(h).cargo][2] !== 'food' && 'กองนี้ไม่ได้ขนของกิน', e: (st, geo, h) => { calm(h, st); return ['ได้ข้าวถูกกว่าในตลาด', { money: -30, rice: 1 }]; } },
       { label: 'รับจ้างคุ้มกันไปถึงปลายทาง', need: h => !foe(h)?.way && 'เขาเพิ่งถึงที่หมายแล้ว', e: (st, geo, h) => { const b = foe(h), pay = b.n + Math.min(20, h.guards || 0); h.ride = { id: b.id, pay }; h.way = null; return [`ตกลงกันที่ ${pay} บาทเมื่อถึง${geo.seats[b.to].name} คุณเดินไปกับขบวน`, {}]; } },
-      { label: 'ปล้นกองคาราวาน', harsh: true, tip: h => fightOdds(h), e: (st, geo, h) => { const n = foe(h)?.n || 6, win = rnd(h) < fightOdds(h); if (!win) { calm(h, st); return ['คนคุมเกวียนมีปืน คุณถูกตีจนสลบ', { ...beaten(st, geo, h), fame: -10 }]; } gone(h); return ['ได้ของเต็มมือ แต่ข่าวไปถึงเมืองก่อนคุณ', { money: n * 5, fame: -15 }]; } },
+      { label: 'ปล้นกองคาราวาน', harsh: true, tip: h => fightOdds(h), e: (st, geo, h) => { const n = foe(h)?.n || 6, win = rnd(h) < fightOdds(h); if (!win) { calm(h, st); return ['คนคุมเกวียนมีปืน คุณถูกตีจนสลบ', { ...beaten(st, geo, h), fame: -10 }]; } const g = foe(h)?.cargo, rich = g && GOODS[g][2] !== 'food' ? 8 : 4; gone(h); return [`ได้${g ? gname(g) : 'ของ'}เต็มเกวียน ขายทอดตลาดได้เงินมา แต่ข่าวไปถึงเมืองก่อนคุณ`, { money: n * rich, fame: -15 }]; } },
       { label: 'โบกมือแล้วเดินต่อ', e: (st, geo, h) => { calm(h, st); return ['ต่างคนต่างไป', {}]; } }] },
+  raid: { auto: true, title: 'บุกซ่องโจร', text: h => { const b = foe(h); return `ซ่องโจรซ่อนอยู่หลังดงไผ่ มีเพิงราวสิบหลังกับคอกม้า นับคนได้ราว ${b?.n || 10} คน ยามบนต้นไม้ยังไม่เห็นคุณ ฝ่ายเรามี${h.guards ? `คนคุ้มกัน ${h.guards} คนกับ` : ''}ตัวคุณ`; },
+    choices: [
+      { label: '⚔ บุกเข้าตีตอนเช้ามืด', tip: h => fightOdds(h), e: (st, geo, h) => { const b = foe(h), n = b?.n || 10, win = rnd(h) < fightOdds(h); if (!win) { gone(h); return ['ยามตีเกราะเคาะไม้ทัน โจรกรูออกมาทั้งซ่อง คุณล้มลงกลางวงดาบ ฟื้นขึ้นมาในเมืองที่ใกล้ที่สุด', beaten(st, geo, h)]; } return [`ซ่องแตก เพิงถูกเผาราบ โจรที่ออกหากินอยู่รู้ข่าวก็แตกกระเจิง ได้ของที่ปล้นสะสมไว้และปล่อยเชลย ชาว${name(geo, b.from)}เล่าเรื่องนี้ไปทั่ว`, raze(st, h, b, n)]; } },
+      { label: '🔥 ลอบวางเพลิงแล้วดักทางหนี', tip: h => cl(fightOdds(h) + .15, .05, .9), e: (st, geo, h) => { const b = foe(h), n = b?.n || 10; if (rnd(h) < cl(fightOdds(h) + .15, .05, .9)) { const e = raze(st, h, b, n); return ['ไฟลามทั้งซ่องในคืนลมแรง โจรหนีกระเจิงทิ้งทุกอย่าง แต่ของที่สะสมไว้ไหม้ไปครึ่งหนึ่ง', { ...e, money: Math.round(e.money / 2) }]; } gone(h); return ['ลมเปลี่ยนทิศ ไฟไม่ติด ยามเห็นคุณเสียก่อน ต้องถอยออกมาพร้อมแผล', { hp: -15, guard: -Math.ceil((h.guards || 0) * .1) }]; } },
+      { label: 'ถอยออกมาเงียบ ๆ', e: (st, geo, h) => { gone(h); return ['คุณจำทางเข้าออกไว้ แล้วถอยกลับออกมา', {}]; } }] },
   meetFolk: { auto: true, title: 'ชาวบ้านอพยพ', text: h => `ชาวบ้าน ${foe(h)?.n || 5} ครัวหอบลูกจูงควายหนีเกณฑ์และโจรมา เด็กคนหนึ่งตัวร้อนจัด`,
     choices: [
       { label: 'แบ่งเสบียง 10 บาทและรับเข้าพวก', need: h => h.money < 10 && 'ต้องมีเงิน 10', e: (st, geo, h) => { const n = foe(h)?.n || 5; gone(h); return ['พวกเขาตกลงจะตามคุณไปตั้งถิ่นฐานใหม่', { money: -10, folk: n, fame: 2 }]; } },
