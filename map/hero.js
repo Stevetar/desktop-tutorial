@@ -156,10 +156,37 @@ export function monthEnd(h, day = 0) {
   if (rnd(h) < .4) { const ids = Object.keys(EVENTS).filter(id => open(h, id) && id !== h.last); if (ids.length) h.event = h.last = ids[int(h, 0, ids.length - 1)]; }
   return h.event;
 }
-export function choose(h, k, day = 0, st = null, geo = null) {
+// ---------- พิมพ์เองแทนกดปุ่ม: AI อ่านว่าผู้เล่นทำอะไร (เลือกทางที่ใกล้สุด + ให้คะแนนความเข้าท่า) สูตรเดิมตัดสิน แล้ว AI เล่าผลเป็นฉาก ----------
+// edge: โอกาสที่บวกลบให้ตามความเข้าท่าของสิ่งที่พิมพ์ (fit -1..2) ค่าตั้งต้น
+export const TYPED = { edge: { '-1': -.1, 0: 0, 1: .07, 2: .15 }, max: 400 };
+const sceneOf = (h, E, st) => `${E.title}: ${typeof E.text === 'function' ? E.text(h, st?.day || 0) : E.text}`;
+const selfOf = h => `${title(h)} คนจากอนาคตที่หลงมาสมัยอยุธยา ชื่อเสียง ${h.fame} เงิน ${h.money} บาท สุขภาพ ${h.hp ?? 100} คนคุ้มกัน ${h.guards || 0} คน อุปกรณ์จากอนาคตที่ยังใช้ได้: ${(h.kit || []).map(k => KIT.items[k]).join(' ') || 'ไม่มี'} (แบต ${h.charge ?? 0}%)`;
+export function actPrompt(h, st, said) {
+  const E = EVENTS[h.event], open = E.choices.map((c, k) => c.need?.(h, st) ? null : `${k}: ${c.label}`).filter(Boolean);
+  return `คุณเป็นผู้ช่วยผู้คุมเกมโรลเพลย์ประวัติศาสตร์ไทย อ่านสิ่งที่ผู้เล่นพิมพ์แล้วจับคู่กับทางเลือกของเกม ห้ามตัดสินผล เกมตัดสินเองด้วยสูตร
+ฉาก: ${sceneOf(h, E, st)}
+ตัวผู้เล่น: ${selfOf(h)}
+ทางเลือกที่ทำได้ (เลขนำหน้า):
+${open.join('\n')}
+ผู้เล่นพิมพ์ว่า: "${String(said).slice(0, TYPED.max)}"
+
+ตอบเป็น JSON object เท่านั้น: {"pick": เลขของทางเลือกที่ใกล้กับสิ่งที่ผู้เล่นทำมากที่สุด, "fit": -1 ถ้าวิธีของเขาไม่เข้าท่า เป็นไปไม่ได้ หรือใช้ของที่เขาไม่มี · 0 ถ้าธรรมดา · 1 ถ้ารอบคอบหรือเข้ากับสถานการณ์ · 2 ถ้าฉลาดมากและใช้สิ่งที่เขามีจริงได้เหมาะกับคนสมัยนั้น}`;
+}
+// คำตอบของ AI -> ทางเลือกและโอกาสที่บวกลบ · null ถ้าอ่านไม่ได้หรือเลือกทางที่ทำไม่ได้
+export function actRead(h, st, r) { const E = EVENTS[h.event], k = Number(r?.pick), c = E?.choices[k]; if (!Number.isInteger(k) || !c || c.need?.(h, st)) return null; return { k, fit: [-1, 0, 1, 2].includes(r.fit) ? r.fit : 0, edge: TYPED.edge[[-1, 0, 1, 2].includes(r.fit) ? r.fit : 0] }; }
+export const scenePrompt = (h, scene, said, out) => `คุณเป็นผู้เล่าเรื่องของเกมโรลเพลย์ประวัติศาสตร์ไทยสมัยอยุธยา เล่าฉากสั้น ๆ 3 ถึง 5 ประโยค เป็นภาษาไทย บุรุษที่สอง ("คุณ") มีภาพ เสียง และคำพูดของคนในฉาก
+ฉาก: ${scene}
+ตัวผู้เล่น: ${selfOf(h)}
+สิ่งที่ผู้เล่นทำ (คำของเขาเอง): "${String(said).slice(0, TYPED.max)}"
+ผลที่เกมตัดสินแล้ว ห้ามเปลี่ยน: ${out.said}${out.changes.length ? ` (${out.changes.join(' · ')})` : ''}
+
+เล่าให้สิ่งที่ผู้เล่นทำนำไปสู่ผลนี้อย่างสมเหตุสมผล ห้ามเพิ่มของ รางวัล ความเสียหาย หรือตัวละครสำคัญที่ผลไม่ได้บอก ไม่ต้องบอกตัวเลข ตอบเป็นข้อความล้วน ไม่มีหัวข้อ`;
+// edge = โอกาสที่บวกให้ทางเลือกนี้ (จากการพิมพ์เอง) มีผลกับทุกสูตรโอกาสระหว่างการตัดสินครั้งนี้เท่านั้น
+export function choose(h, k, day = 0, st = null, geo = null, edge = 0) { h.edge = edge; try { return choose0(h, k, day, st, geo); } finally { delete h.edge; } }
+function choose0(h, k, day, st, geo) {
   const E = EVENTS[h.event], c = E?.choices[k]; if (!c) return { ok: false, reason: 'ไม่มีตัวเลือกนี้' };
   const no = c.need?.(h, st); if (no) return { ok: false, reason: no };
-  const [text, e] = c.odds ? c.odds[rnd(h) < c.odds[0] ? 1 : 2] : typeof c.e === 'function' ? c.e(st, geo, h) : c.e, id = h.event;
+  const [text, e] = c.odds ? c.odds[rnd(h) < c.odds[0] + (h.edge || 0) ? 1 : 2] : typeof c.e === 'function' ? c.e(st, geo, h) : c.e, id = h.event;
   h.event = null; c.run?.(st, geo, h); if (c.harsh) trust(h, KIT.harsh); if (e.bend && st) bend(st, h, e.bend); h.done.push(id); if (h.done.length > 60) h.done.shift();
   const d = apply(h, e); return { ok: true, title: E.title, said: text, changes: d ? d.split(' · ') : [], text: note(h, day, `${E.title}: ${text}${d ? ` (${d})` : ''}`) };
 }

@@ -1,7 +1,7 @@
 import { WB, RES_W, WCOLS, WROWS, LAND, SEED, PLAYER as P0, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, marchPos, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
 import { eraWorld, ERAS, LAYOUT } from './era.js';
 import { chronicle } from './history.js';
-import { newHero, act as heroAct, monthEnd, choose, ACTIONS, EVENTS as HEV, KIT, gearUp, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, REST, IN_TOWN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise } from './hero.js';
+import { newHero, act as heroAct, monthEnd, choose, actPrompt, actRead, scenePrompt, TYPED, ACTIONS, EVENTS as HEV, KIT, gearUp, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, REST, IN_TOWN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise } from './hero.js';
 const CARE_BTN = { census: `📜 สักเลก ${CARE.census.cost}฿`, patrol: '🗡 ปราบโจร', temple: `🛕 บูรณะวัด ${CARE.temple.cost}฿`, grain: `🌾 ซื้อข้าว ${CARE.grain.cost}฿`, canal: `🚣 ขุดคลอง ${CARE.canal.cost}฿`, office: `🏛 ตั้งกรมการ ${CARE.office.cost}฿` };
 import { command, PRICE, maxLv, seaWay, landWay, tradeGain, pirateOdds, campOf, UNIT_TYPES, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, armyCost, marchSpeed, pathDays, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, goodsBook, envoyScore, ENVOY, REGION, inRegion, missionScore, ASKS, PLEDGE, TRAITS, MAIL, factionBook, pactWith, matsFor, honor as simHonor, migrate, TERRAIN, oreOdds, freeShips, lairOdds } from './sim.js';
 import { TREK, BANDS, bandSpeed, seek, target, fightOdds, place, goTo, halt, trekDay, goHome, heroSpeed, wages, claimOre, dens, raid, might as trekMight } from './trek.js';
@@ -351,6 +351,17 @@ function heroSay(r, id) {
   if (!r.ok) toast(['✗ ' + r.reason]); else if (r.days) toast([`สั่งแล้ว เสร็จใน ${r.days} วัน${r.cost ? ` (คลัง -${r.cost})` : ''}`]);
   saveSim(); commitSim(false); renderHero();
 }
+// the player types what they do in an event: the model matches it to a choice and rates how fitting it is, the game's formulas decide, then the model tells the outcome as a scene
+let actBusy = false, actDraft = '';
+async function heroActSend(text) {
+  const h = sim.hero; text = String(text || '').trim(); if (!text || actBusy || !h.event) return; if (!sample) return toast(['พิมพ์เองได้เฉพาะในหน้า artifact บน claude.ai ตอนนี้ใช้ปุ่มไปก่อน']);
+  actBusy = true; actDraft = text; renderHero(); const E = HEV[h.event], scene = `${E.title}: ${typeof E.text === 'function' ? E.text(h, sim.day) : E.text}`; let r = null;
+  try { const a = actRead(h, sim, await sample.json(actPrompt(h, sim, text), { modelTier: 'quick', cache: false })); if (!a) throw new Error('bad reply'); r = choose(h, a.k, sim.day, sim, geo, a.edge); if (!r.ok) throw new Error(r.reason); r.typed = text; r.fit = a.fit; }
+  catch (e) { actBusy = false; renderHero(); return toast(['✗ ยังอ่านไม่ออกว่าคุณจะทำอะไร ลองพิมพ์ใหม่ หรือกดปุ่มด้านล่าง']); }
+  actBusy = false; actDraft = ''; heroDone = r; r.telling = true; heroSay(r); if (!h.way && !h.ride) unfold(); saveSim();
+  try { const t = await sample([{ role: 'user', content: scenePrompt(h, scene, text, r) }], { modelTier: 'quick', cache: false }), s = String(t?.text ?? t?.content?.[0]?.text ?? t ?? '').trim(); if (s && heroDone === r) r.said = s.slice(0, 1200); } catch (e) { /* the plain outcome text stays */ }
+  r.telling = false; if (heroDone === r) renderHero();
+}
 async function heroTalkSend(text) {
   const h = sim.hero, who = heroTalk, no = talkBlock(h, who); text = String(text || '').trim(); if (!text || talkBusy) return; if (no) return toast(['✗ ' + no]); if (!sample) return toast(['คุยได้เฉพาะในหน้า artifact บน claude.ai']);
   talkBusy = true; renderHero();
@@ -441,7 +452,7 @@ function renderHero() {
   if (heroJump?.busy) ev.replaceChildren(el('b', '⏩ กำลังข้ามเวลา'), el('p', heroJump.busy));
   else if (heroJump?.done) ev.replaceChildren(...heroJump.done.map((t, i) => el(i ? 'p' : 'b', t)), btn('รับทราบ', () => { heroJump = null; renderHero(); }, 'gold'));
   else if (heroDone && !h.event) { // what the choice did: the outcome, then every value that changed
-    ev.replaceChildren(el('b', heroDone.title), el('p', heroDone.said), ...(heroDone.changes.length ? [el('small', 'สิ่งที่เปลี่ยน'), ...heroDone.changes.map(t => el('p', '• ' + t, /[−-]\d/.test(t) ? 'dis' : 'adv'))] : [el('small', 'ไม่มีอะไรเปลี่ยน')]), btn('รับทราบ', () => { heroDone = null; if ((h.way || h.ride) && !h.event && !h.dead) { h.auto = true; setRunning(true); } else h.auto = false; renderHero(); }, 'gold'));
+    ev.replaceChildren(...[el('b', heroDone.title), heroDone.typed && el('small', `คุณ: ${heroDone.typed}${heroDone.fit > 0 ? ' · วิธีนี้เข้าท่า โอกาสดีขึ้น' : heroDone.fit < 0 ? ' · วิธีนี้ไม่เข้าท่า โอกาสลดลง' : ''}`), el('p', heroDone.said), heroDone.telling && el('small', '✍ กำลังเล่าฉาก…'), ...(heroDone.changes.length ? [el('small', 'สิ่งที่เปลี่ยน'), ...heroDone.changes.map(t => el('p', '• ' + t, /[−-]\d/.test(t) ? 'dis' : 'adv'))] : [el('small', 'ไม่มีอะไรเปลี่ยน')]), btn('รับทราบ', () => { heroDone = null; if ((h.way || h.ride) && !h.event && !h.dead) { h.auto = true; setRunning(true); } else h.auto = false; renderHero(); }, 'gold')].filter(Boolean));
   }
   else if (heroTree && !h.event) { // family tree: every past leader (h.tree) down to the living one, spouse beside, children below, the one who took over in gold
     const yr = d => dTH(d).split(' ').at(-1), who = (p, cls, sub) => { const n = el('div', null, 'kin ' + cls); n.append(el('i', p.name.replace(/^[เแโใไ]/, '')[0]), el('span', p.name), el('small', sub)); return n; };
@@ -455,7 +466,8 @@ function renderHero() {
   }
   else if (h.event) { // the event popup: time stays stopped until a choice is made
     const E = HEV[h.event];
-    ev.replaceChildren(el('b', E.title), el('p', typeof E.text === 'function' ? E.text(h, sim.day) : E.text), ...E.choices.map((c, k) => { const no = c.need?.(h, sim), p = c.odds ? c.odds[0] : c.tip?.(h), tip = p != null && h.ai?.trust >= KIT.advise ? ` · ${h.ai.name}: ${Math.round(p * 100)}%` : ''; return btn(c.label + tip + (no ? ` (${no})` : ''), () => { const r = choose(h, k, sim.day, sim, geo); if (r.ok) heroDone = r; heroSay(r); if (!h.way && !h.ride) unfold(); }, null, no || ''); }));
+    const ta = el('textarea'), go = btn(actBusy ? '…' : '✍ ลงมือ', () => heroActSend(ta.value), 'gold', actBusy ? 'กำลังอ่าน' : ''); ta.rows = 2; ta.value = actDraft; ta.maxLength = TYPED.max; ta.placeholder = sample ? 'พิมพ์ว่าคุณทำอะไร ด้วยคำของคุณเอง เช่น เปิดไฟฉายส่องหน้าหัวหน้าโจรแล้วประกาศว่าข้าคือเทวดา' : 'พิมพ์เองได้เมื่อเปิดในหน้า artifact บน claude.ai'; ta.oninput = () => { actDraft = ta.value; };
+    ev.replaceChildren(el('b', E.title), el('p', typeof E.text === 'function' ? E.text(h, sim.day) : E.text), row(ta, go), el('small', 'หรือเลือกทางลัด'), ...E.choices.map((c, k) => { const no = c.need?.(h, sim), p = c.odds ? c.odds[0] : c.tip?.(h), tip = p != null && h.ai?.trust >= KIT.advise ? ` · ${h.ai.name}: ${Math.round(p * 100)}%` : ''; return btn(c.label + tip + (no ? ` (${no})` : ''), () => { const r = choose(h, k, sim.day, sim, geo); if (r.ok) heroDone = r; heroSay(r); if (!h.way && !h.ride) unfold(); }, null, no || ''); }));
   } else if (heroJump) { // skipping years: the family policy stands in for the monthly choices; the risks are shown before every skip
     const risks = skipRisks(sim, h);
     ev.replaceChildren(el('b', '⏩ ข้ามเวลา'), el('p', `เลือกนโยบายตระกูลแล้วเลือกจำนวนปี โลกยังเดินตามปกติ แต่คุณไม่ได้เลือกการกระทำรายเดือน รายได้เหลือ ${SKIP.income * 100}% ของที่เคยหาได้ (ตอนนี้เฉลี่ยเดือนละ ${Math.max(0, Math.round(h.avg || 0))} บาท) การข้ามหยุดเองเมื่อมีศึกหรือมีเรื่องให้ตัดสินใจ`),

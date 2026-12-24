@@ -162,8 +162,8 @@ const foe = h => h.bands?.find(b => b.id === h.foe), gone = h => { h.bands = (h.
 const ally = h => { const b = h.ride && h.bands?.find(b => b.id === h.ride.id); return b ? b.n * (b.k === 'trader' ? .3 : 1) : 0; };
 export const might = h => 1 + ally(h) + (h.guards || 0) + (h.hp ?? 100) / 100 + (kitNeed(gearUp(h), 'drone') ? 0 : 1.5) + h.kit.length / 4;
 const cl = (v, a, b) => Math.max(a, Math.min(b, v));
-export const fightOdds = h => { const n = foe(h)?.n || 1, m = might(h); return cl(m ** 1.5 / (m ** 1.5 + n ** 1.5), .05, .95); };
-export const fleeOdds = h => { const b = foe(h); return b ? cl(.5 + (heroSpeed(h) - bandSpeed(b)) / 30 - (h.guards || 0) / 200, .1, .9) : 1; };
+export const fightOdds = h => { const n = foe(h)?.n || 1, m = might(h); return cl(m ** 1.5 / (m ** 1.5 + n ** 1.5) + (h.edge || 0), .05, .95); };
+export const fleeOdds = h => { const b = foe(h); return b ? cl(.5 + (heroSpeed(h) - bandSpeed(b)) / 30 - (h.guards || 0) / 200 + (h.edge || 0), .1, .9) : 1; };
 const nearFoe = h => h.bands ? nearest(h, { pos: h.pos }, 150, b => BANDS[b.k].foe && !b.fight) : null;
 const duel = h => { const a = foe(h), b = a?.fight && h.bands.find(x => x.id === a.fight.with); return a && b ? BANDS[a.k].foe ? [a, b] : [b, a] : []; };
 const helpOdds = h => { const [f, v] = duel(h); if (!f || !v) return 1; const m = might(h) + v.n * (v.k === 'patrol' ? 1 : .4); return cl(m ** 1.5 / (m ** 1.5 + f.n ** 1.5), .05, .95); };
