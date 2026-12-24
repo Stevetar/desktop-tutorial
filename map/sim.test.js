@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { SEED, LAND } from './world.js';
 import { eraWorld } from './era.js';
-import { walkAt, landWay } from './sim.js';
+import { tradeReach, walkAt, landWay } from './sim.js';
 import { pathDays, marchSpeed, armyCost, landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor, addRealm, orderGuide, applyOrders, unitOf, resolveProv, canPass, truce, opinion, supplyOf, outbreak, aiPerk, freeShips, lairOdds, seaWay, migrate, tradeGain, pirateOdds, maxLv, BUILDINGS, goodsBook, landlord, envoyScore, GOODS, might, missionScore, missionDays, MAIL, perksOf, perkK, factionBook, matsFor, honor, pactWith, capOf, REGION, provIn } from './sim.js';
 
 const t0 = Date.now(), geo = buildGeo(SEED.sites, landRaster(LAND));
@@ -441,3 +441,6 @@ console.log('ok');
 { const { sites } = eraWorld(SEED, 1657), g = buildGeo(sites, landRaster(LAND)), I = n => g.index[n]; let w = null; for (let x = 98; x < 99.5 && !w; x += .1) for (let y = 17.5; y < 19.5; y += .1) if (g.provAt(x, y) >= 0 && !walkAt(g, x, y)) { w = [x, y]; break; }
   assert.ok(w, 'there are mountains round Chiang Mai'); const p = landWay(g, I('chiangmai'), I('ayutthaya')); assert.ok(p && p.length > 3); assert.ok(p.slice(1, -1).every(q => walkAt(g, ...q)), 'the way never climbs a wall');
   g.seats.forEach((a, i) => { if (a.lon > 97 && a.lon < 109 && a.lat > 8 && a.lat < 22) for (const [j] of g.adj[i]) if (j > i) assert.ok(landWay(g, i, j), `${a.name}-${g.seats[j].name}`); }); }
+// trade envoys come from those who can reach us: an inland realm on the Khorat plateau hears from Lan Xang or Ayutthaya, not from Arakan or Assam beyond the mountains
+{ const { sites, factions } = eraWorld(SEED, 1657), g = buildGeo(sites, landRaster(LAND)), st = newGame(g, factions, { seed: 1, player: null }), p = g.index.phimai ?? g.index.khorat; st.provinces[p].owner = st.provinces[p].controller = 'me'; st.countries.me = { ...structuredClone(st.countries.khmer), capital: p }; st.player = 'me';
+  assert.ok(tradeReach(st, g, 'ayutthaya', 'me') && tradeReach(st, g, 'lanxang', 'me')); for (const far of ['arakan', 'ahom', 'manipur', 'tripura']) assert.ok(!tradeReach(st, g, far, 'me'), far); }

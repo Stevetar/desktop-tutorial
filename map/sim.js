@@ -219,7 +219,7 @@ export const RULES = { truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays:
   factoryGold: 4, factoryChance: .05, gunsDiscount: .2, chinaDays: 360, chinaShips: 3, chinaWreck: .15, chinaProfit: 120,
   // caravans: a land route costs caravanCost a caravan (caravanCap at most), pays caravanRate of what a ship would, and loses a caravan to bandits banditRisk per 1000 km a month (half with our army at home)
   caravanCost: 10, caravanCap: 5, caravanRate: .8, banditRisk: .03,
-  colonyYear: 1820, colonyGap: 2, colonyEnd: 1945, westTech: [[1820, 5], [1870, 6], [1910, 7], [1950, 8]], colonyChance: .45, colonyForce: 2.5, colonyMin: 8000, aiDeals: .08, aiDealKm: 1500, aiBuild: 1500, stewardMin: 150, warChance: .03, warMinDays: 180, offerDays: 60, vassalTax: .1, generalCost: 20, aiRecruit: 3000, harvest: .02, plague: .003,
+  colonyYear: 1820, colonyGap: 2, colonyEnd: 1945, westTech: [[1820, 5], [1870, 6], [1910, 7], [1950, 8]], colonyChance: .45, colonyForce: 2.5, colonyMin: 8000, aiDeals: .08, aiDealKm: 1500, envoyKm: 400, aiBuild: 1500, stewardMin: 150, warChance: .03, warMinDays: 180, offerDays: 60, vassalTax: .1, generalCost: 20, aiRecruit: 3000, harvest: .02, plague: .003,
   // disease (monthly): an outbreak lasts sickMonths in a province, kills sickToll of its people a month and may jump to each neighbour (land: spreadLand, port to port by sea: spreadSea; ×2 from or to a city);
   // a recovered province is immune for immuneDays. Armies in a sick province, or besieging longer than siegeSickDays, lose sickArmy a month
   prospectCost: 40, prospectDays: 60, prospectOdds: .2, plotCost: 50, plotWorks: .7, plotCaught: .4, loreCost: 150, loreDays: 180, strainCost: 30, strainLeak: .2, strainDays: 730,
@@ -978,13 +978,18 @@ function buildNext(st, geo, id, co) {
   for (const town of towns) for (const k of Object.keys(BUILDINGS)) if (k !== 'fort' && (town.b[k] || 0) < maxLv(co, k) && command(st, geo, { type: 'build', by: id, settlement: town.id, building: k }).ok) return true;
   return false;
 }
+// who has a reason to send us a trade envoy: a realm whose land lies within envoyKm of ours (caravans), or one with a port within aiDealKm of a port of ours (ships). One unanswered offer at a time
+export function tradeReach(st, geo, a, b) {
+  const of = id => st.provinces.map((p, i) => i).filter(i => st.provinces[i].controller === id).map(i => geo.seats[i]), A = of(a), B = of(b), close = (X, Y, km) => X.some(x => Y.some(y => dist(x, y) < km));
+  return close(A, B, RULES.envoyKm) || close(A.filter(s => s.coast), B.filter(s => s.coast), RULES.aiDealKm);
+}
 function aiDeals(st, geo, id, co, held, ev) {
   if (rnd(st) > RULES.aiDeals) return; const home = geo.seats[co.capital]; if (!home) return;
   if (co.treasury > RULES.aiBuild && buildNext(st, geo, id, co)) return;
   const near = Object.keys(st.countries).filter(n => n !== id && n !== st.player && st.countries[n].capital != null && !atWar(st, id, n) && dist(home, geo.seats[st.countries[n].capital]) < RULES.aiDealKm)
     .sort((a, b) => dist(home, geo.seats[st.countries[a].capital]) - dist(home, geo.seats[st.countries[b].capital]));
   // a neighbour of the player's sends its envoy to us with a trade pact
-  const me = st.countries[st.player]; if (me && !me.pacts?.includes(id) && !atWar(st, id, st.player) && opinion(st, id, st.player) >= 0 && provIn(geo, co.capital) && dist(home, geo.seats[me.capital]) < RULES.aiDealKm && !(st.day - (co.asked ?? -1e9) < 720)) { co.asked = st.day; return post(st, ev, { kind: 'offer', by: id }); }
+  const me = st.countries[st.player]; if (me && !me.pacts?.includes(id) && !atWar(st, id, st.player) && opinion(st, id, st.player) >= 0 && provIn(geo, co.capital) && tradeReach(st, geo, id, st.player) && !(st.mail || []).some(m => m.kind === 'offer') && !(st.day - (co.asked ?? -1e9) < 720)) { co.asked = st.day; return post(st, ev, { kind: 'offer', by: id }); }
   if (!st.queue.some(q => q.kind === 'mission' && q.by === id)) for (const n of near) if (!co.known?.includes(n) && co.treasury > RULES.missionGift * 3 && command(st, geo, { type: 'mission', by: id, target: n, ask: 'greet', gift: RULES.missionGift }).ok) return;
   const rs = co.routes ??= [], partners = near.filter(n => pactWith(st, id, n)); if (!partners.length || rs.length >= 3) return;
   const port = held.find(i => geo.seats[i].coast), free = freeShips(co);
