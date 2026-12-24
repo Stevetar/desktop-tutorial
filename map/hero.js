@@ -153,7 +153,9 @@ export function monthEnd(h, day = 0) {
   const hungry = h.money < LIVING; if (!hungry) h.money -= LIVING; else { h.money = 0; apply(h, { fame: -2 }); note(h, day, 'เงินไม่พอกิน ต้องขอข้าววัด (ชื่อเสียง -2)'); }
   if (survive(h, day, hungry)) { h.hp = 60; kin(h, day, true); if (h.dead) return null; }
   h.acts = h.pos ? Math.min(ACTS, h.acts + 1) : ACTS; gearUp(h); if (h.kit.includes('solar')) h.charge = Math.min(100, h.charge + KIT.solar);
-  if (rnd(h) < .4) { const ids = Object.keys(EVENTS).filter(id => open(h, id) && id !== h.last); if (ids.length) h.event = h.last = ids[int(h, 0, ids.length - 1)]; }
+  livelihood(h, day);
+  // เดินบนแผนที่จริง (h.pos): ฉากมาจาก scene() แทนการสุ่มรายเดือน
+  if (rnd(h) < .4 && !h.pos) { const ids = Object.keys(EVENTS).filter(id => open(h, id) && id !== h.last); if (ids.length) h.event = h.last = ids[int(h, 0, ids.length - 1)]; }
   return h.event;
 }
 // ---------- พิมพ์เองแทนกดปุ่ม: AI อ่านว่าผู้เล่นทำอะไร (เลือกทางที่ใกล้สุด + ให้คะแนนความเข้าท่า) สูตรเดิมตัดสิน แล้ว AI เล่าผลเป็นฉาก ----------
@@ -732,3 +734,53 @@ function homeYear(h, day) {
   const n = hands(h, day); if (n) note(h, day, `คนในบ้านช่วยกันหาเงินได้ทั้งปี (${apply(h, { money: n * HOME.help })})`);
   if (h.event) return; const ids = Object.keys(HOUSE).filter(id => id !== h.lastHome && (!HOUSE[id].when || HOUSE[id].when(h, day))); if (ids.length) h.event = 'home_' + (h.lastHome = ids[int(h, 0, ids.length - 1)]);
 }
+
+// ---------- เล่าเรื่องทีละฉาก (Tell a Story) ----------
+// ผู้ใช้ติว่าเกมเป็นลูปฟาร์ม (กดรับจ้าง ค้าขาย ซ้ำ ๆ): งานเลี้ยงตัวเดินเองเดือนละครั้ง (h.job) และเรื่องวิ่งมาหาเราเป็นฉากทุก STORY.gap วันตอนอยู่ในเมือง
+// การอัปเกรด (เมือง ครอบครัว ผู้ติดตาม) โผล่มาเป็นข้อเสนอในฉาก ปุ่มเดิมยังอยู่ในแผงให้ดูรวม · ตัวเลขเป็นค่าตั้งต้น
+// gap = วันระหว่างฉาก · again = วันก่อนฉากเดิมกลับมาได้ · lowRice/lowCalm = ขีดที่เรื่องข้าวและวัดจะมาหา
+export const STORY = { gap: 10, again: 120, jobs: ['work', 'trade', 'teach'], lowRice: 3, lowCalm: 50 };
+// งานประจำ: ทำแทนการกดปุ่มเดือนละ ACTS ครั้ง เฉพาะตอนอยู่ในเมือง (เดินทางอยู่ไม่มีรายได้) ทุนไม่พอค้าขายก็กลับไปรับจ้าง
+export function livelihood(h, day = 0) {
+  if (!h.job || (h.pos && h.inTown == null)) return null; const A = ACTIONS[A_OK(h, h.job) ? h.job : 'work'], m = h.money, f = h.fame; let text = '';
+  for (let i = 0; i < ACTS; i++) { const [t, e] = A.run(h); text = t; apply(h, e); }
+  return note(h, day, `งานประจำ: ${text} (เงิน ${h.money - m >= 0 ? '+' : ''}${h.money - m}${h.fame - f ? ` ชื่อเสียง +${h.fame - f}` : ''})`);
+}
+const A_OK = (h, id, arg, st) => !ACTIONS[id].can?.(h, arg, st);
+const later = ['คุณขอคิดดูก่อน เรื่องนี้ไว้วันหลัง', {}];
+// ข้อเสนอจากการกระทำเดิม: รับ = ทำการกระทำนั้นโดยไม่เสียแรง
+const viaAct = (id, title, text, yes) => ({ auto: true, title, text, when: (h, st) => A_OK(h, id, null, st), choices: [{ label: yes, e: (st, geo, h) => ACTIONS[id].run(h, null, st, st?.day || 0) }, { label: 'ยังก่อน', e: later }] });
+// ข้อเสนอจากงานเมือง: รับ = สั่ง rule() ตามเดิม (ราคา เพดาน และระยะรอเดิมทั้งหมด)
+const townOk = (h, st, what) => { const C = CARE[what], T = h.town; return !!(T?.live && st?.countries[TOWN.id]) && h.money >= (C.cost || 0) && (!C.max || (T[what] || 0) < C.max) && (!C.wait || st.day - (T.did?.[what] ?? -1e9) >= C.wait); };
+const viaRule = (what, title, text, yes, done, when) => ({ auto: true, title, text, when: (h, st) => townOk(h, st, what) && (!when || when(h.town)),
+  choices: [{ label: `${yes} (${CARE[what].cost} บาท)`, e: (st, geo, h) => { const r = rule(st, geo, h, what); return [r.ok ? done : r.reason, {}]; } }, { label: 'ยังก่อน', e: later }] });
+const job = (id, text) => ({ label: ACTIONS[id].name, e: [text, {}], run: (st, geo, h) => { h.job = id; } });
+Object.assign(EVENTS, {
+  calling: { auto: true, title: 'จะเลี้ยงตัวอย่างไร', text: 'เงินติดตัวร่อยหรอลงทุกวัน คุณต้องมีงานประจำไว้เลี้ยงปากท้อง งานนี้จะเดินไปเองทุกเดือนตอนคุณอยู่ในเมือง เปลี่ยนทีหลังได้',
+    choices: [job('work', 'นายท่าเรือรับคุณเข้าเป็นลูกมือ งานหนักแต่ได้เงินแน่นอนทุกเดือน'), job('trade', 'คุณเช่าแผงเล็ก ๆ ริมคลอง ซื้อมาขายไปตามที่รู้ว่าของอะไรจะขาดตลาด ทุนยิ่งมากยิ่งได้มาก แต่มีเดือนที่ขาดทุน'), job('teach', 'คุณเปิดสอนเลขและการรักษาที่ศาลาวัด เงินไม่มาก แต่ชื่อของคุณเริ่มเป็นที่พูดถึง')] },
+  s_rally: viaAct('rally', 'คนมาขอตามไปด้วย', 'ชายคนหนึ่งพาลูกเมียมารอหน้าที่พักตั้งแต่เช้า เขาว่าฟังคุณพูดเรื่องบ้านเมืองที่ไม่มีใครถูกเกณฑ์จนตายแล้วนอนไม่หลับ ถ้าคุณจะไปตั้งถิ่นฐานที่ไหน เขากับญาติอีกหลายเรือนขอไปด้วย', 'รับพวกเขาไว้'),
+  s_rice: { ...viaAct('rice', 'พ่อค้าข้าวล่องเรือมาถึง', 'เรือข้าวเปลือกจากหัวเมืองเหนือจอดเทียบท่า พ่อค้าบอกว่าปีนี้น้ำดี ราคายังไม่ขึ้น คนที่จะตามคุณไปต้องมีข้าวกินระหว่างตั้งตัว', `ซื้อเก็บไว้ (${RICE} บาท)`), when: (h, st) => (h.folk || 0) > 0 && !h.town?.live && A_OK(h, 'rice', null, st) },
+  s_marry: viaAct('marry', 'แม่สื่อมาทาบทาม', 'ยายแม่สื่อประจำย่านแวะมานั่งเคี้ยวหมากที่ชานเรือน พูดอ้อมไปอ้อมมาก่อนจะเข้าเรื่อง: มีบ้านหนึ่งเห็นว่าคุณเป็นคนมีวิชา อยากได้เป็นเขย', `ตกลงแต่งงาน (สินสอด ${KIN.marry} บาท)`),
+  s_pupil: viaAct('pupil', 'เด็กหนุ่มมาขอเป็นศิษย์', 'เด็กหนุ่มคนหนึ่งตามคุณมาสามวันแล้ว วันนี้เขากล้าเข้ามากราบ บอกว่าอยากเรียนวิชาทั้งหมดที่คุณมี และจะสืบทอดต่อให้ถึงรุ่นหลัง', `รับเป็นศิษย์เอก (${KIN.pupil} บาท)`),
+  s_grain: viaRule('grain', 'ยุ้งฉางใกล้เกลี้ยง', 'นายยุ้งมาคุกเข่ารายงานว่าข้าวในยุ้งเหลือไม่ถึงสามเดือน ถ้าฝนมาช้ากว่านี้ชาวเมืองจะเริ่มอด มีเรือข้าวจอดรออยู่ที่ท่า', 'ซื้อข้าวเข้ายุ้ง', 'ข้าวถูกขนขึ้นยุ้งทั้งคืน ชาวเมืองเห็นแล้วใจชื้น', T => (T.rice ?? CARE.rice0) < STORY.lowRice),
+  s_temple: viaRule('temple', 'เจ้าอาวาสมาขอแรง', 'หลังคาโบสถ์รั่วมาสองฝน เจ้าอาวาสมาหาคุณด้วยตัวเอง ท่านว่าบ้านเมืองที่วัดทรุดโทรม ใจคนก็ทรุดตาม', 'บูรณะวัด', 'เสียงค้อนดังที่วัดทั้งเดือน คนเฒ่าคนแก่พากันมาช่วยงาน', T => (T.calm ?? CARE.calm0) < STORY.lowCalm),
+  s_census: viaRule('census', 'สมุห์บัญชีเสนอสักเลก', 'สมุห์บัญชีกางบัญชีไพร่ให้ดู ชื่อครึ่งหนึ่งเป็นคนที่ตายไปแล้วหรือหนีเข้าป่า เขาเสนอให้สักเลกใหม่ทั้งเมือง ได้คนเข้าบัญชีเพิ่มแน่ แต่ชาวบ้านจะไม่ชอบ', 'สั่งสักเลก', 'ไพร่ถูกเรียกมาสักข้อมือทีละคน ได้ชื่อเข้าบัญชีเพิ่ม แต่มีเสียงบ่นทั้งตลาด'),
+  s_canal: viaRule('canal', 'นายช่างเสนอขุดคลอง', 'นายช่างเอาไม้ขีดแนวบนพื้นดินให้คุณดู ถ้าขุดคลองจากลำน้ำมาถึงทุ่งด้านนี้ นาที่เคยรอฝนจะทำได้ทุกปี', 'ขุดคลอง', 'ไพร่ลงแรงขุดกันทั้งฤดูแล้ง น้ำไหลเข้าทุ่งเป็นครั้งแรก'),
+  s_office: viaRule('office', 'งานเมืองล้นมือ', 'เรื่องร้องเรียนกองอยู่หน้าเรือนคุณทุกเช้า ตั้งแต่ควายหายถึงโจรปล้น ขุนนางเก่าคนหนึ่งเสนอตัวตั้งกรมการช่วยรับเรื่องแทน', 'ตั้งกรมการเมือง', 'กรมการเริ่มว่าความแทนคุณ เรื่องจุกจิกหายไปจากหน้าเรือน'),
+});
+const SCENES = Object.keys(EVENTS).filter(id => id.startsWith('s_'));
+// เรียกทุกวันตอนอยู่ในเมืองและไม่ได้เดินทาง: ถึงรอบก็ส่งฉากหนึ่งมา (เหตุการณ์เดิมหรือข้อเสนอ) คืน id หรือ null
+export function scene(st, h) {
+  if (h.dead || h.event || h.inTown == null || st.day - (h.beat ?? -1e9) < STORY.gap) return null; h.beat = st.day; if (!h.job) return h.event = 'calling';
+  const seen = h.seen ??= {}, ids = [...Object.keys(EVENTS).filter(id => open(h, id)), ...SCENES.filter(id => EVENTS[id].when(h, st))].filter(id => st.day - (seen[id] ?? -1e9) >= STORY.again);
+  if (!ids.length) return null; const id = ids[int(h, 0, ids.length - 1)]; seen[id] = st.day; return h.event = h.last = id;
+}
+// AI ผู้เล่าเรื่อง: เขียนบทเปิดฉากให้ต่อเนื่องกับเรื่องที่ผ่านมา ห้ามเปลี่ยนข้อเท็จจริงหรือทางเลือก (เกมยังตัดสินเอง)
+export const tellPrompt = (h, st) => { const E = EVENTS[h.event]; return `คุณเป็นผู้เล่าเรื่องของเกมโรลเพลย์ประวัติศาสตร์ไทยสมัยอยุธยา เขียนบทเปิดฉากใหม่ 3 ถึง 5 ประโยค ภาษาไทย บุรุษที่สอง ("คุณ") มีภาพ เสียง กลิ่น และคำพูดของคนในฉาก ให้ต่อเนื่องกับเรื่องที่ผ่านมา
+ตัวผู้เล่น: ${selfOf(h)}
+เรื่องที่ผ่านมา (เก่าไปใหม่):
+${h.log.slice(-5).map(l => '- ' + l.text).join('\n') || '- เพิ่งมาถึงยุคนี้'}
+ฉากนี้: ${sceneOf(h, E, st)}
+ทางเลือกที่ผู้เล่นจะได้เห็น: ${E.choices.map(c => c.label).join(' / ')}
+
+ห้ามเปลี่ยนข้อเท็จจริงของฉาก ห้ามตัดสินใจแทนผู้เล่น ห้ามบอกผลของทางเลือก จบตรงที่ผู้เล่นต้องตัดสินใจ ตอบเป็นข้อความล้วน ไม่มีหัวข้อ`; };

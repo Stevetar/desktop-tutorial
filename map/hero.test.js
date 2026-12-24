@@ -335,7 +335,7 @@ console.log('town2 ok: คลอง กรมการ ส่วยแทนแ�
 
 // เดินบนแผนที่จริง (trek.js): เดินถึงจุดไกลโดยไม่จำกัดระยะ ลงเรือ ถูกไล่และปะทะ เมืองปลอดภัย แรงฟื้น ตั้งเมืองฟรี
 { const T = await import('./trek.js'), { goTo, trekDay, place, TREK, fightOdds, claimOre } = T;
-  const st = mk(), h = st.hero = gearUp(newHero('ก', geo.index.ayutthaya, 7)), s = geo.seats[geo.index.ayutthaya]; delete h.pos; place(st, geo, h); assert.equal(h.inTown, geo.index.ayutthaya, 'เซฟเก่าเริ่มที่เมืองที่อาศัย');
+  const st = mk(), h = st.hero = gearUp(newHero('ก', geo.index.ayutthaya, 7)), s = geo.seats[geo.index.ayutthaya]; h.beat = 1e9; delete h.pos; place(st, geo, h); assert.equal(h.inTown, geo.index.ayutthaya, 'เซฟเก่าเริ่มที่เมืองที่อาศัย');
   const cm = geo.seats.find(x => x.id === 'chiangmai') || geo.seats[geo.index.chiangmai], r = goTo(st, geo, h, cm.lon, cm.lat); assert(r.ok && r.km > 400, 'เดินไกลได้'); const max = TREK.max; TREK.max = 0;
   let d = 0; while (h.way && d++ < 200) { st.day++; h.event = null; trekDay(st, geo, h); } assert(!h.way && Math.abs(h.pos[0] - cm.lon) < .01 && d >= r.days, `ถึงเชียงใหม่ใน ${d} วัน`);
   assert(!goTo(st, geo, h, 0, 50).ok, 'นอกเขต'); assert(goTo(st, geo, h, s.lon, s.lat).ok);
@@ -347,7 +347,7 @@ console.log('town2 ok: คลอง กรมการ ส่วยแทนแ�
   // ทุกเรื่องที่เจอ ทุกตัวเลือก
   for (const id of ['meetTrader', 'meetFolk', 'meetPatrol', 'meetMonk', 'meetLocal', 'meetNoble', 'meetArmy', 'rescue', ...Object.keys(T.FINDS)]) for (const [k] of EVENTS[id].choices.entries()) { const g = structuredClone(h); g.event = id; g.foe = 1; const o = choose(g, k, st.day, st, geo); assert(o.ok || o.reason); if (o.ok) assert(!/undefined|NaN/.test(o.text), o.text); }
   // กองบนแผนที่: โลกเต็มตั้งแต่ต้น ตามไปหาแล้วได้คุย เดินไปด้วยแล้วได้ค่าจ้าง ทหารไล่โจร และเข้าหากองทัพจริงได้
-  { TREK.max = max; const g = st.hero = gearUp(newHero('ข', geo.index.ayutthaya, 11)); place(st, geo, g); assert(g.bands.length >= 8 && new Set(g.bands.map(b => b.k)).size >= 4, 'มีหลายชนิด'); TREK.max = 0;
+  { TREK.max = max; const g = st.hero = gearUp(newHero('ข', geo.index.ayutthaya, 11)); g.beat = 1e9; place(st, geo, g); assert(g.bands.length >= 8 && new Set(g.bands.map(b => b.k)).size >= 4, 'มีหลายชนิด'); TREK.max = 0;
     const at = [100.9, 16.3], put = (k, n, dx, x = {}) => ({ id: 50 + dx * 10, k, n, pos: [at[0] + dx, at[1]], was: at, born: st.day, dir: 0, rest: 1e9, ...x }), run = (n, stop) => { for (let i = 0; i < n && !stop(); i++) { st.day++; trekDay(st, geo, g); } };
     g.pos = g.was = at; g.bands = [put('trader', 8, .4)]; run(3, () => g.event); assert(!g.event, 'กองมิตรไม่บังคับให้คุย'); assert(T.seek(st, geo, g, 54).ok); run(6, () => g.event); assert.equal(g.event, 'meetTrader');
     const way = [[at[0] + 1, at[1]]]; Object.assign(g.bands[0], { way, to: geo.index.ayutthaya }); const m = g.money, i = EVENTS.meetTrader.choices.findIndex(c => /รับจ้าง/.test(c.label)); assert(choose(g, i, st.day, st, geo).ok && g.ride?.pay > 0); const pay = g.ride.pay; run(12, () => !g.ride); assert.equal(g.money, m + pay, 'ถึงแล้วได้ค่าจ้าง');
@@ -380,3 +380,10 @@ import * as T from './trek.js'; import { dist } from './sim.js';
   const p = actPrompt(h, null, 'ส่องไฟฉายใส่หน้ามัน'); assert(p.includes('ส่องไฟฉายใส่หน้ามัน') && p.includes('0: ⚔ สู้') && !p.includes('จ่ายค่าผ่านทาง'), 'ทางที่ทำไม่ได้ไม่อยู่ในรายการ');
   assert.equal(actRead(h, null, { pick: 2, fit: 2 }), null); assert.equal(actRead(h, null, { pick: 'x' }), null); assert.deepEqual(actRead(h, null, { pick: 0, fit: 9 }), { k: 0, fit: 0, edge: 0 }); assert.equal(actRead(h, null, { pick: 0, fit: 2 }).edge, TYPED.edge[2]);
   const o = T.fightOdds(h); h.edge = TYPED.edge[2]; assert(Math.abs(T.fightOdds(h) - o - TYPED.edge[2]) < 1e-9); delete h.edge; const r = choose(h, 0, 1, { day: 1, settlements: [] }, null, .15); assert(r.ok && !('edge' in h)); assert(scenePrompt(h, 'ฉาก', 'ทำ', r).includes(r.said)); console.log('typed ok'); }
+// เล่าเรื่องทีละฉาก: งานประจำเดินเองเฉพาะตอนอยู่ในเมือง · ฉากแรกให้เลือกอาชีพ · ฉากมาตามรอบและไม่ซ้ำเร็ว · ข้อเสนออัปเกรดทำงานจริงผ่านกติกาเดิม
+{ const { scene, livelihood, STORY, tellPrompt } = await import('./hero.js'), h = gearUp(newHero('ก', 0, 3)), st = { day: 1, countries: {}, settlements: [] }; h.pos = [100, 14]; h.inTown = null;
+  assert.equal(scene(st, h), null, 'นอกเมืองไม่มีฉาก'); h.inTown = 0; assert.equal(scene(st, h), 'calling'); assert.equal(scene(st, h), null); assert(choose(h, 0, 1, st, null).ok && h.job === 'work');
+  const m = h.money; assert(livelihood(h, 30) && h.money > m); h.inTown = null; assert.equal(livelihood(h, 60), null, 'เดินทางอยู่ไม่มีรายได้'); h.inTown = 0;
+  const got = []; for (st.day = 20; st.day < 400; st.day++) { const id = scene(st, h); if (id) { got.push([st.day, id]); assert(tellPrompt(h, st).includes(EVENTS[id].title)); const r = choose(h, EVENTS[id].choices.length - 1, st.day, st, null); assert(r.ok && !/undefined|NaN/.test(r.text), r.text); } }
+  assert(got.length >= 5 && got.every(([d, id], i) => got.slice(0, i).every(([e, x]) => x !== id || d - e >= STORY.again) && (!i || d - got[i - 1][0] >= STORY.gap)), JSON.stringify(got));
+  h.fame = 30; h.money = 500; h.event = 's_rally'; const f = h.folk || 0; assert(choose(h, 0, 400, st, null).ok && h.folk > f, 'รับคนตามมาได้จริง'); console.log('story ok', got.length, 'ฉากในหนึ่งปี'); }

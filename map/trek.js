@@ -3,7 +3,7 @@
 // ทุกกองมีที่ไป: คาราวาน ทหารลาดตระเวน ชาวบ้าน พระธุดงค์ ขุนนาง เดินระหว่างเมืองจริง (b.way, b.to) โจรซุ่มในป่า ไล่กองที่อ่อนกว่า หนีกองที่แข็งกว่า ทหารไล่โจร
 // h.seek = กองที่เรากำลังตามไปหา · h.ride = กองที่เราเดินไปด้วย {id, pay} · id เป็นเลข = กองใน h.bands, 'a12' = กองทัพ 12 ของ sim
 // กติกาทั้งหมดเป็นสูตร ไม่มี AI ตัดสิน · ponytail: มีเฉพาะกองรอบตัวผู้เล่น (TREK.max กอง) ไม่ได้จำลองทั้งโลก
-import { EVENTS, ACTIONS, KIT, TOWN, kitNeed, kitChoice, gearUp, note, rnd, int, REST, ACTS } from './hero.js';
+import { EVENTS, ACTIONS, KIT, TOWN, kitNeed, kitChoice, gearUp, note, rnd, int, REST, ACTS, scene } from './hero.js';
 import { dist, landWay, seaWay, inRegion, RULES, armyMen, walkAt, load, TERRAIN, ORE, GOODS } from './sim.js';
 import { terrainAt, wallAt } from './terrain.js';
 export const TREK = { speed: 30, free: 10, hear: 1200, food: .3, steps: 6, sail: 110, fare: 5, farePer: 100, // กม. ต่อวัน · เกิน free คนเริ่มช้า (สูตร load ใน sim.js ใช้ร่วมกับกองทัพ) · hear = ได้ยินข่าวศึกในรัศมีนี้ · food = ค่าเสบียงคนคุ้มกันต่อคนต่อเดือนที่อยู่บนทาง · ค่าเรือ 5 + 1 ต่อ 100 กม.
@@ -115,7 +115,7 @@ const toward = (geo, b, to, d) => { const L = km(b.pos, to), p = L <= d ? [...to
 const away = (geo, b, from, d) => toward(geo, b, lerp(from, b.pos, 1 + 300 / Math.max(1, km(from, b.pos))), d);
 // หนึ่งวัน: ทุกกองและตัวเราขยับพร้อมกันเป็นช่วงย่อย เจอกันเมื่อไหร่เวลาหยุดให้ตัดสินใจ คืนรายการข่าว (ถ้ามี)
 export function trekDay(st, geo, h) {
-  place(st, geo, h); if (h.dead || h.event) return; if (st.day % REST === 0 && st.day % RULES.monthDays) h.acts = Math.min(ACTS, h.acts + 1); const day = st.day, from = h.inTown, moving = !!(h.way || h.seek), say = []; if (moving && !h.sail) h.road = (h.road || 0) + 1; h.was = h.pos; for (const b of h.bands) b.was = b.pos;
+  place(st, geo, h); if (!h.way && !h.seek && !h.ride && !h.sail) scene(st, h); if (h.dead || h.event) return; if (st.day % REST === 0 && st.day % RULES.monthDays) h.acts = Math.min(ACTS, h.acts + 1); const day = st.day, from = h.inTown, moving = !!(h.way || h.seek), say = []; if (moving && !h.sail) h.road = (h.road || 0) + 1; h.was = h.pos; for (const b of h.bands) b.was = b.pos;
   for (const b of h.bands) if (BANDS[b.k].foe && day - b.born >= TREK.life) { if (b.den) b.back = true; else b.n = 0; }
   h.bands = h.bands.filter(b => km(b.pos, h.pos) < (BANDS[b.k].local ? TREK.local * 2 : TREK.lost) && b.n > 0); if (h.sail) h.bands = []; locals(st, geo, h);
   if (!h.sail) for (let k = 0; k < 2; k++) if (rnd(h) < TREK.spawn) spawn(st, geo, h, false, k); // สองรอบต่อวัน: กองที่ถึงเมืองแล้วเข้าเมืองไป ต้องมีกองใหม่ออกมาแทนให้ทัน
