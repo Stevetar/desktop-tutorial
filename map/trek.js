@@ -23,7 +23,7 @@ export const heroSpeed = h => TREK.speed * load(1 + (h.guards || 0), TREK.free);
 export const bandSpeed = b => BANDS[b.k].speed * load(b.n, BANDS[b.k].n[0]);
 export const townAt = (st, geo, pos) => { let best = null, bd = TREK.town; for (const t of st.settlements) if (t.seat) { const d = km(pos, [geo.seats[t.prov].lon, geo.seats[t.prov].lat]); if (d < bd) { bd = d; best = t.prov; } } return best; };
 // เซฟเก่าและเกมใหม่: เริ่มยืนที่เมืองที่อาศัย
-export function place(st, geo, h) { if (!h.pos) { const s = geo.seats[h.prov]; h.pos = h.was = [s.lon, s.lat]; h.way = null; } h.trod ??= [h.prov]; if (h.bv !== 2) { h.bv = 2; h.bands = []; for (let i = 0; i < TREK.max; i++) spawn(st, geo, h, true); locals(st, geo, h); } h.inTown = townAt(st, geo, h.pos); return h; }
+export function place(st, geo, h) { if (!h.pos) { const s = geo.seats[h.prov]; h.pos = h.was = [s.lon, s.lat]; h.way = null; } h.trod ??= [h.prov]; if (h.bv !== 3) { h.bv = 3; h.bands = []; for (let i = 0; i < TREK.max * 3; i++) spawn(st, geo, h, true); locals(st, geo, h); } h.inTown = townAt(st, geo, h.pos); return h; }
 const port = (geo, pos, max) => { let best = -1, bd = max; geo.seats.forEach((s, i) => { const d = s.coast ? km(pos, [s.lon, s.lat]) : 1e9; if (d < bd) { bd = d; best = i; } }); return best; };
 const len = way => { let d = 0; for (let i = 1; i < way.length; i++) d += km(way[i - 1], way[i]); return d; };
 // สั่งเดิน: ทางบกก่อน ถ้าไปไม่ถึงและยืนอยู่เมืองท่า ลงเรือไปท่าที่ใกล้จุดหมาย
@@ -53,23 +53,44 @@ function route(st, geo, h, from) {
   const near = [...new Set(st.settlements.filter(t => t.seat).map(t => t.prov))].filter(i => i !== from && km(seatOf(geo, i), seatOf(geo, from)) < TREK.range && km(seatOf(geo, i), h.pos) < TREK.lost);
   for (let k = 0; k < 3 && near.length; k++) { const to = near[int(h, 0, near.length - 1)], way = wayOf(geo, from, to); if (way && len(way) < 2.5 * km(way[0], way.at(-1))) return { to, way }; } return null;
 }
+// ---------- ทุกกองมีที่มา: ออกจากเมือง จากซ่อง หรือจากสนามรบ แล้วกลับเข้าที่ ไม่มีกองไหนเกิดจากอากาศ ----------
+const name = (geo, i) => geo.seats[i]?.name || 'หมู่บ้าน', spot = (geo, h, pos, min, max) => { for (let k = 0; k < 8; k++) { const a = rnd(h) * 6.28, d = (min + rnd(h) * (max - min)) / 111, p = [pos[0] + Math.cos(a) * d / Math.cos(pos[1] * Math.PI / 180), pos[1] + Math.sin(a) * d]; if (walkAt(geo, ...p)) return p; } return null; };
+// ซ่องโจรของแต่ละเมือง: จุดเดิมเสมอ ในป่าหรือหุบเขา ห่างเมืองทุกเมืองเกิน TREK.wild · ที่ราบโล่งไม่มีซ่อง จึงไม่มีโจรป่า
+const lairs = new WeakMap();
+export function lairOf(geo, i) { let m = lairs.get(geo); if (!m) lairs.set(geo, m = new Map()); if (m.has(i)) return m.get(i); const s = geo.seats[i]; let best = null;
+  for (let k = 0; k < 24 && !best; k++) { const a = k * 2.4 + i, d = (TREK.wild + 8 + k * 2) / 111, p = [s.lon + Math.cos(a) * d / Math.cos(s.lat * Math.PI / 180), s.lat + Math.sin(a) * d], t = terrainAt(...p); if (walkAt(geo, ...p) && (t === 'forest' || t === 'valley' || k > 15 && t !== 'plain') && !geo.seats.some(x => !x.filler && km(p, [x.lon, x.lat]) < TREK.wild)) best = p; }
+  m.set(i, best); return best; }
+const trouble = (st, i) => { const p = st.provinces[i]; return p.siege ? 'ถูกล้อม' : p.owner && p.controller !== p.owner ? 'ถูกยึด' : null; };
+// ต้นทางของกองแต่ละชนิด: { pos | at (เมือง), to, why, den (ที่ที่จะกลับไป) } หรือ null ถ้าแถวนี้ไม่มีเหตุให้มีกองชนิดนั้น
+function source(st, geo, h, k) {
+  const seats = [...new Set(st.settlements.filter(t => t.seat).map(t => t.prov))].filter(i => km(seatOf(geo, i), h.pos) < TREK.range), pick = l => l[int(h, 0, l.length - 1)]; if (!seats.length) return null;
+  if (BANDS[k].foe && k !== 'desert') { const l = seats.map(i => [i, lairOf(geo, i)]).filter(([, p]) => p && km(p, h.pos) > TREK.near && km(p, h.pos) < TREK.far * 1.5); if (!l.length) return null; const [i, p] = pick(l); return { pos: p, den: p, from: i, why: `ซ่องอยู่ในป่าใกล้${name(geo, i)}` }; }
+  if (k === 'desert') { const since = st.day - TREK.life, l = [...(st.log || []).filter(e => e.t === 'shattered' && e.day >= since && seats.includes(e.prov)).map(e => e.prov), ...seats.filter(i => st.provinces[i].siege)]; if (!l.length) return null; const i = pick(l), p = spot(geo, h, seatOf(geo, i), TREK.wild, TREK.wild + 20); return p && { pos: p, from: i, den: seatOf(geo, i), why: `ทหารแตกทัพจากศึกที่${name(geo, i)}` }; }
+  if (k === 'folk') { const l = seats.filter(i => trouble(st, i)); if (!l.length) return null; const at = pick(l), safe = seats.filter(i => !trouble(st, i) && wayOf(geo, at, i)).sort((a, b) => km(seatOf(geo, a), seatOf(geo, at)) - km(seatOf(geo, b), seatOf(geo, at)))[0]; return safe != null && { at, to: safe, why: `หนีภัยจาก${name(geo, at)}ที่${trouble(st, at)}` }; }
+  if (k === 'trader') { const pop = i => st.settlements.find(t => t.seat && t.prov === i)?.pop || 1; let r = rnd(h) * seats.reduce((n, i) => n + pop(i), 0); const at = seats.find(i => (r -= pop(i)) < 0) ?? seats[0]; return { at, why: `พ่อค้าจาก${name(geo, at)} ขนของไปขาย` }; }
+  if (k === 'patrol') { const l = seats.filter(i => st.provinces[i].owner); if (!l.length) return null; const at = pick(l); return { at, by: st.provinces[at].owner, round: true, why: `ทหารประจำ${name(geo, at)} ออกตรวจทางแล้วกลับ` }; }
+  if (k === 'noble') { const l = seats.filter(i => st.provinces[i].owner && st.countries[st.provinces[i].owner]?.capital != null); if (!l.length) return null; const at = pick(l), cap = st.countries[st.provinces[at].owner].capital;
+    return at !== cap && wayOf(geo, at, cap) && km(seatOf(geo, at), seatOf(geo, cap)) < TREK.range * 2 ? { at, to: cap, why: `เจ้าเมือง${name(geo, at)}เข้าเฝ้าที่${name(geo, cap)}` } : { at, why: `ข้าหลวงจาก${name(geo, at)}ไปราชการ` }; }
+  const at = pick(seats); return { at, wander: true, why: `ออกธุดงค์จากวัดใน${name(geo, at)}` };
+}
 // all = เติมโลกครั้งแรก: กองที่เดินทางอยู่กลางทางแล้ว ไม่ได้เพิ่งออกจากเมือง
-function spawn(st, geo, h, all) {
-  const foes = h.bands.filter(b => BANDS[b.k].foe).length, moving = h.way || h.seek, pool = Object.entries(BANDS).filter(([k, B]) => B.local ? false : B.foe ? foes < TREK.foes && (all || moving) : h.bands.filter(b => b.k === k).length < B.w); if (h.bands.filter(b => !BANDS[b.k].local).length >= TREK.max || !pool.length) return;
-  let r = rnd(h) * pool.reduce((n, [, b]) => n + b.w, 0); const [k, B] = pool.find(([, b]) => (r -= b.w) < 0) || pool[0], b = { id: h.bandId = (h.bandId || 0) + 1, k, n: Math.round(int(h, ...B.n) * (B.foe ? 1 + (h.guards || 0) / 20 : 1)), born: st.day, dir: rnd(h) * 6.28 };
-  if (B.foe) {
-    const d = TREK.near + rnd(h) * (TREK.far - TREK.near), a = b.dir; b.pos = [h.pos[0] + Math.cos(a) * d / 111 / Math.cos(h.pos[1] * Math.PI / 180), h.pos[1] + Math.sin(a) * d / 111];
-    if (!walkAt(geo, ...b.pos) || !inRegion(...b.pos) || st.settlements.some(t => t.seat && km(b.pos, seatOf(geo, t.prov)) < TREK.wild)) return;
-  } else {
-    const towns = st.settlements.filter(t => t.seat && km(seatOf(geo, t.prov), h.pos) < TREK.range); if (!towns.length) return; const at = towns[int(h, 0, towns.length - 1)].prov, go = route(st, geo, h, at); if (!go) return;
-    b.to = go.to; [b.pos, b.way] = cut(go.way, all ? rnd(h) * .9 : 0); if (k === 'patrol') { b.by = st.provinces[at].owner; if (!b.by) return; }
-  }
+function spawn(st, geo, h, all, calm) { // calm = รอบนี้ไม่มีโจร
+  const foes = h.bands.filter(b => BANDS[b.k].foe).length, moving = h.way || h.seek, pool = Object.entries(BANDS).filter(([k, B]) => B.local ? false : B.foe ? !calm && foes < TREK.foes && (all || moving) : h.bands.filter(b => b.k === k).length < B.w); if (h.bands.filter(b => !BANDS[b.k].local).length >= TREK.max || !pool.length) return;
+  let r = rnd(h) * pool.reduce((n, [, b]) => n + b.w, 0); const [k, B] = pool.find(([, b]) => (r -= b.w) < 0) || pool[0], src = source(st, geo, h, k); if (!src) return;
+  const b = { id: h.bandId = (h.bandId || 0) + 1, k, n: Math.round(int(h, ...B.n) * (B.foe ? 1 + (h.guards || 0) / 20 : 1)), born: st.day, dir: rnd(h) * 6.28, why: src.why, from: src.from ?? src.at };
+  if (src.pos) { b.pos = src.pos; b.den = src.den; if (!inRegion(...b.pos)) return; }
+  else { const way = src.to != null && wayOf(geo, src.at, src.to), go = way ? { to: src.to, way } : route(st, geo, h, src.at); if (!go) return; b.to = go.to; [b.pos, b.way] = cut(go.way, all ? rnd(h) * .9 : 0); if (src.by) b.by = src.by; if (src.round) b.round = true; if (src.wander) b.wander = true; }
   b.was = b.pos; h.bands.push(b);
 }
-// คนท้องถิ่นรอบตัว: ชาวนา หาบเร่ เดินไปมาในระยะใกล้
-const around = (geo, h, pos, min, max) => { for (let k = 0; k < 8; k++) { const a = rnd(h) * 6.28, d = (min + rnd(h) * (max - min)) / 111, p = [pos[0] + Math.cos(a) * d / Math.cos(pos[1] * Math.PI / 180), pos[1] + Math.sin(a) * d]; if (walkAt(geo, ...p)) return p; } return null; };
+// ถึงปลายทางแล้วทำอะไรต่อ: ทหารลาดตระเวนเดินกลับเมืองตัวเอง พระธุดงค์ไปต่อ ที่เหลือเข้าเมืองไป
+function arrive(st, geo, h, b, day) {
+  if (b.from == null || b.wander) { const go = route(st, geo, h, b.to); if (go) { b.to = go.to; b.way = go.way.slice(1); } else b.rest = day + 5; return; }
+  const back = b.round && wayOf(geo, b.to, b.from); if (back) { b.round = false; b.to = b.from; b.way = back.slice(1); } else b.n = 0;
+}
+// คนท้องถิ่น: ชาวนา หาบเร่ ของหมู่บ้านหรือเมืองที่ใกล้ตัวเราที่สุด เดินอยู่รอบบ้านตัวเอง ที่ไหนไม่มีบ้านคนก็ไม่มีคนเดิน
+const homeNear = (st, h) => { let best = null, bd = TREK.local * 1.5; for (const t of st.settlements) { const d = km([t.lon, t.lat], h.pos); if (d < bd) { bd = d; best = t; } } return best; };
 function locals(st, geo, h) {
-  if (!TREK.max || h.sail) return; for (const [k, B] of Object.entries(BANDS)) if (B.local) while (h.bands.filter(b => b.k === k).length < B.w) { const pos = around(geo, h, h.pos, 5, TREK.local); if (!pos) return; h.bands.push({ id: h.bandId = (h.bandId || 0) + 1, k, n: int(h, ...B.n), pos, was: pos, born: st.day, dir: 0 }); }
+  if (!TREK.max || h.sail) return; const t = homeNear(st, h); if (!t) return; for (const [k, B] of Object.entries(BANDS)) if (B.local) while (h.bands.filter(b => b.k === k).length < B.w) { const pos = spot(geo, h, [t.lon, t.lat], 1, 8); if (!pos) return; h.bands.push({ id: h.bandId = (h.bandId || 0) + 1, k, n: int(h, ...B.n), pos, was: pos, born: st.day, dir: 0, den: [t.lon, t.lat], why: `ชาว${t.name || 'บ้านแถวนี้'}` }); }
 }
 // กองทัพจริงของ sim อยู่ตรงไหนระหว่างสองเมือง (ตำแหน่งเดียวกับที่หน้าจอวาด)
 export function armyAt(st, geo, a) { const way = a.path && wayOf(geo, a.prov, a.path[0]), e = way && geo.adj[a.prov].find(x => x[0] === a.path[0]); return e ? cut(way, Math.min(1, a.km / e[1]))[0] : seatOf(geo, a.prov); }
@@ -85,14 +106,15 @@ const away = (geo, b, from, d) => toward(geo, b, lerp(from, b.pos, 1 + 300 / Mat
 // หนึ่งวัน: ทุกกองและตัวเราขยับพร้อมกันเป็นช่วงย่อย เจอกันเมื่อไหร่เวลาหยุดให้ตัดสินใจ คืนรายการข่าว (ถ้ามี)
 export function trekDay(st, geo, h) {
   place(st, geo, h); if (h.dead || h.event) return; if (st.day % REST === 0 && st.day % RULES.monthDays) h.acts = Math.min(ACTS, h.acts + 1); const day = st.day, from = h.inTown, moving = !!(h.way || h.seek), say = []; if (moving && !h.sail) h.road = (h.road || 0) + 1; h.was = h.pos; for (const b of h.bands) b.was = b.pos;
-  h.bands = h.bands.filter(b => (!BANDS[b.k].foe || day - b.born < TREK.life) && km(b.pos, h.pos) < (BANDS[b.k].local ? TREK.local * 2 : TREK.lost) && b.n > 0); if (h.sail) h.bands = []; locals(st, geo, h);
-  if (!h.sail && rnd(h) < TREK.spawn) spawn(st, geo, h);
+  for (const b of h.bands) if (BANDS[b.k].foe && day - b.born >= TREK.life) { if (b.den) b.back = true; else b.n = 0; }
+  h.bands = h.bands.filter(b => km(b.pos, h.pos) < (BANDS[b.k].local ? TREK.local * 2 : TREK.lost) && b.n > 0); if (h.sail) h.bands = []; locals(st, geo, h);
+  if (!h.sail) for (let k = 0; k < 2; k++) if (rnd(h) < TREK.spawn) spawn(st, geo, h, false, k); // สองรอบต่อวัน: กองที่ถึงเมืองแล้วเข้าเมืองไป ต้องมีกองใหม่ออกมาแทนให้ทัน
   const peace = day < (h.peace || 0), mine = (h.sail ? TREK.sail : heroSpeed(h) * pace(h.pos)) / TREK.steps, power = might(h), S = TREK.steps;
   // ศึกของคนอื่นที่ครบเวลา: ใครแพ้หายไป
   for (const b of h.bands) if (b.fight && day >= b.fight.until) { const o = h.bands.find(x => x.id === b.fight.with); b.fight = null; if (!o || !BANDS[b.k].foe) continue; o.fight = null; const win = rnd(h) < b.n / (b.n + o.n * (o.k === 'patrol' ? 2 : .5)), [w, l] = win ? [b, o] : [o, b]; l.n = 0; w.n = Math.max(1, w.n - int(h, 0, 2)); if (km(b.pos, h.pos) < TREK.news) say.push(`⚔ ${BANDS[w.k].name}เอาชนะ${BANDS[l.k].name}ได้`); }
   h.bands = h.bands.filter(b => b.n > 0);
   if (h.seek) { const t = target(st, geo, h, h.seek); if (!t || km(t.pos, h.pos) > TREK.lost) { h.seek = h.way = null; say.push('👀 คลาดกันแล้ว ไม่เห็นกองนั้น'); } else h.way = landWay(geo, P(h.pos), P(t.pos))?.slice(1) || null; }
-  for (const b of h.bands) { b.dir += (rnd(h) - .5) * 1.2; if (BANDS[b.k].local) { if (!b.way && day >= (b.rest || 0)) { const p = around(geo, h, h.pos, 3, TREK.local); if (p) b.way = [p]; } } else if (!BANDS[b.k].foe && !b.way && day >= (b.rest || 0)) { const go = route(st, geo, h, b.to); if (go) { b.to = go.to; b.way = go.way.slice(1); } else b.rest = day + 5; } }
+  for (const b of h.bands) { b.dir += (rnd(h) - .5) * 1.2; if (BANDS[b.k].local) { if (!b.way && day >= (b.rest || 0)) { const p = spot(geo, h, b.den || h.pos, 2, 14); if (p) b.way = [p]; } } else if (!BANDS[b.k].foe && !b.way && day >= (b.rest || 0)) arrive(st, geo, h, b, day); }
   for (let s = 0; s < S && !h.event; s++) {
     if (h.seek && !h.sail) { const t = target(st, geo, h, h.seek); if (!t) { h.seek = h.way = null; } else if (km(t.pos, h.pos) > 25 || !toward(geo, h, t.pos, mine)) walk(h, mine); if (t && km(t.pos, h.pos) < TREK.touch) { meet(h, t, true); break; } }
     else if (h.way) walk(h, mine);
@@ -103,6 +125,7 @@ export function trekDay(st, geo, h) {
       const cop = nearest(h, b, TREK.prey, x => x.k === 'patrol'), scared = d < TREK.prey && power > 2 * b.n && !safe && h.seek !== b.id ? h : d < TREK.prey && h.seek === b.id && power > 1.3 * b.n ? h : null, run = cop || scared;
       const prey = nearest(h, b, TREK.prey, x => (x.k === 'trader' || x.k === 'folk') && !x.fight && x.n < b.n * 3); b.hunt = !run && !safe && !guarded && d < TREK.chase && !peace && day >= (b.calm || 0);
       if (run) { if (!away(geo, b, run.pos, v)) b.dir += 2; } else if (b.hunt) toward(geo, b, h.pos, v); else if (prey) { toward(geo, b, prey.pos, v); if (km(b.pos, prey.pos) < TREK.touch) clash(b, prey, day); }
+      else if (b.den && (b.back || km(b.pos, b.den) > TREK.far)) { if (!toward(geo, b, b.den, v * .6)) b.dir += 2; if (b.back && km(b.pos, b.den) < TREK.touch) b.n = 0; } // หมดรอบออกหากิน: กลับซ่อง (ทหารหนีทัพ: กลับเข้าเมืองไปเป็นชาวบ้าน)
       else { const to = [b.pos[0] + Math.cos(b.dir), b.pos[1] + Math.sin(b.dir)]; if (!toward(geo, b, to, v * .4)) b.dir += 2; }
       if (b.hunt && km(b.pos, h.pos) < TREK.touch) { meet(h, b, false); break; }
     }
