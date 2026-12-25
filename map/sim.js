@@ -850,7 +850,7 @@ export function step(st, geo) {
       const born = broke ? -s.pop * .01 : st.sick?.[s.prov] ? 0 : (room > 0 ? 1 : .5) * (s.pop * RULES.birth * Math.min(2, 1 + .25 * (s.b.hospital || 0) + .1 * (tech - 2)));
       const rural = broke ? 0 : Math.floor(Math.min(room, Math.max(0, p.pop - 200), p.pop * RULES.ruralPull * Math.min(1, (1 + (s.b.farm || 0) + (s.b.market || 0)) / 4) * (L.grow ?? 1)));
       p.pop -= rural; s.pop = Math.round(s.pop + born + rural); if (o === st.player) s.flow = { born: Math.round(born), rural, in: {}, out: 0 }; else delete s.flow;
-      if (s.pop < 50) { st.settlements.splice(i, 1); ev.push({ t: 'abandoned', settlement: s.id }); }
+      if (s.pop < 50 && !(s.seat && o === st.player && st.countries[o]?.capital === s.prov)) { st.settlements.splice(i, 1); ev.push({ t: 'abandoned', settlement: s.id }); }
     }
     for (const p of st.provinces) if (p.pop < RULES.rural) p.pop += Math.ceil(p.pop * RULES.birth); // the countryside fills up again by its own births
     { // folk walk from the worse-off chief town to a better neighbour: farms, markets and physicians draw them; plague, siege, occupation, war, heavy tax and levies, and an empty treasury drive them out

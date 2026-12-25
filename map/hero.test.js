@@ -359,8 +359,8 @@ console.log('town2 ok: คลอง กรมการ ส่วยแทนแ�
   { const w = st.wars, g = structuredClone(h); g.pos = [s.lon, s.lat]; g.bands = []; st.wars = [['france', 'britain'], ['ayutthaya', 'ava']]; const t = T.newsOf(st, geo, g, 'ayutthaya'); assert.match(t, /กำลังรบกับ/); assert(!t.includes(st.countries.france?.name || 'france'), t); st.wars = [['france', 'britain']]; assert.match(T.newsOf(st, geo, g, 'ayutthaya'), /ไม่มีศึก/); st.wars = w;
     assert(T.bandSpeed({ k: 'trader', n: 14 }) < T.bandSpeed({ k: 'trader', n: 6 }) && T.heroSpeed({ guards: 100 }) < T.heroSpeed({ guards: 0 })); const cost = road => { const x = { guards: 20, money: 100, road, log: [] }; T.wages(x, 0); return 100 - x.money; }; assert.equal(cost(0), 4); assert.equal(cost(30), 10); }
   // ตั้งเมืองฟรี: ไม่มีเงินไม่มีคนก็ตั้งได้ แบบเสียเงินยังเหมือนเดิม
-  Object.assign(h, { money: 0, folk: 0, rice: 0, charge: 100 }); assert.match(townBlock(st, geo, h, 'free'), /ต้องมีเงิน/); h.fame = 0; assert.match(townBlock(st, geo, h, 'self'), /ครัวเรือน/, 'ไม่มีคนก็ตั้งเมืองไม่ได้'); h.fame = 30; assert(!townBlock(st, geo, h, 'self')); h.charge = 10; assert.match(townBlock(st, geo, h, 'self'), /แบต/); h.charge = 100;
-  const pl = planTown(st, geo, h, 'self', 101.3, 16.6); assert(pl.ok, pl.reason); assert(h.money === 0 && h.charge === 40 && h.town.mode === 'free' && townSite(h).pop === 75, 'พลเมืองมาจากชื่อเสียง 30 = 15 ครัวเรือน');
+  Object.assign(h, { money: 0, folk: 0, rice: 0, charge: 100 }); assert.match(townBlock(st, geo, h, 'free'), /ต้องมีเงิน/); h.fame = 0; h.charge = 0; assert.equal(townBlock(st, geo, h, 'self'), undefined, 'ตั้งเองด้วย AI ได้เสมอ ไม่มีเงื่อนไข'); h.fame = 30; h.charge = 100;
+  const pl = planTown(st, geo, h, 'self', 101.3, 16.6); assert(pl.ok, pl.reason); assert(h.money === 0 && h.charge === 100 && h.town.mode === 'free' && townSite(h).pop === 75, 'พลเมืองมาจากชื่อเสียง 30 = 15 ครัวเรือน');
   console.log('trek ok: เดินไม่จำกัดระยะ โจรไล่ เมืองปลอดภัย เรื่องระหว่างทาง ตั้งเมืองฟรี กองบนแผนที่'); }
 import * as T from './trek.js'; import { dist } from './sim.js';
 // ทุกกองมีที่มา: เติมโลกแล้วทุกกองบอกได้ว่ามาจากไหน โจรเริ่มที่ซ่องในป่า (ไม่ใช่ข้างตัวเรา) ชาวบ้านอพยพมีเฉพาะตอนมีเมืองถูกล้อม และกองที่ถึงปลายทางเข้าเมืองไป
@@ -415,3 +415,6 @@ import * as T from './trek.js'; import { dist } from './sim.js';
   let quit = 0; for (let i = 0; i < 5; i++) { const l = audience(st, h); assert(l.some(c => c.id === 's_temple')); const name = officer(st, h, 'abbot'); assert(/^หลวงพ่อ./.test(name)); if (/ทิ้งตำแหน่ง/.test(adjourn(st, h))) quit++; st.day += AUD.every; }
   assert(quit === 1 && h.aud.loyal.abbot === AUD.loyal0 - AUD.snub, `ลาออกครั้งเดียวแล้วคนใหม่มาแทน ${quit}`);
   st.armies.push({ id: 1, owner: TOWN.id, prov: 0, units: { musket: 1000 }, morale: 1 }); assert(audience(st, h).some(c => c.id === 'a_ammo' && /พอรบ 0 วัน/.test(c.why)), 'กระสุนหมดมีคนมาทูล'); adjourn(st, h); console.log('court ok'); }
+// เมืองคนเดียวกับ AI: ไม่มีผู้ติดตามหรือชื่อเสียงก็ตั้งได้ พลเมือง 1 คน มีแรงเครื่องจักร TOWN.self.bots ให้สร้างโรงเลื่อยหลังแรก
+{ const { planTown, townSite, selfPop, TOWN } = await import('./hero.js'), h = gearUp(newHero('ก', 0, 3)); h.fame = 0; h.folk = 0; h.money = 0; h.charge = 0; assert.equal(selfPop(h), 1);
+  const geo = { provAt: () => 0, seats: [{ lon: 0, lat: 0 }] }, st = { day: 0, provinces: [{}], countries: {} }, r = planTown(st, geo, h, 'self', 5, 5); assert(r.ok && townSite(h).pop === 1 && /แค่คุณกับ/.test(r.text), r.reason); assert(TOWN.self.bots >= 60); console.log('alone ok'); }
