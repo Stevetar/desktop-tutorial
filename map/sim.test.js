@@ -41,7 +41,7 @@ assert.equal(st.armies.filter(a => a.owner === 'fort').reduce((n, a) => n + army
 // villages: free placement, validated, claim unowned land, grow, buildings pay off
 {
   const g = newGame(geo, SEED.factions), fo = g.countries.fort, home = geo.seats[P('fort')];
-  Object.values(g.countries).forEach(c => c.auto = false); fo.treasury = 1e4; fo.manpower = 1e4;
+  Object.values(g.countries).forEach(c => c.auto = false); fo.treasury = 1e4; fo.manpower = 1e4; fo.stock = { wood: 1e4, stone: 1e4 };
   const found = (lon, lat) => command(g, geo, { type: 'found', by: 'fort', lon, lat });
   assert.equal(found(home.lon, home.lat).ok, false, 'too close to the fort itself');
   assert.equal(found(101, 10).ok, false, 'not at sea (Gulf of Siam)');
@@ -138,7 +138,7 @@ assert.equal(st.armies.filter(a => a.owner === 'fort').reduce((n, a) => n + army
 // sea: no land route = ships; transports are built in ports; villages across a strait need ships
 {
   assert.ok(route(geo, P('fort'), P('edo'), true), 'Japan by sea');
-  const g = newGame(geo, SEED.factions); Object.values(g.countries).forEach(c => c.auto = false); const fo = g.countries.fort; fo.treasury = 1e4; fo.manpower = 1e4;
+  const g = newGame(geo, SEED.factions); Object.values(g.countries).forEach(c => c.auto = false); const fo = g.countries.fort; fo.treasury = 1e4; fo.manpower = 1e4; fo.stock = { wood: 1e4, stone: 1e4 };
   const a = g.armies.find(x => x.owner === 'fort'); a.units = { levy: 1000 }; fo.ships = 9;
   assert.match(command(g, geo, { type: 'move', army: a.id, to: P('edo'), by: 'fort' }).reason, /เรือ 10 ลำ/);
   const inland = g.provinces.findIndex((p, i) => p.controller === 'fort' && !geo.seats[i].coast), port = g.provinces.findIndex((p, i) => p.controller === 'fort' && geo.seats[i].coast);
@@ -150,14 +150,14 @@ assert.equal(st.armies.filter(a => a.owner === 'fort').reduce((n, a) => n + army
   for (let d = 0; d < mv.days + 2 && a.prov !== P('edo'); d++) step(g, geo); assert.equal(a.prov, P('edo'), `sailed to Edo in ~${mv.days} days`);
   // some realm with wild land just over the water (not reachable by land)
   const [who, j] = Object.keys(g.countries).flatMap(id => g.provinces.flatMap((p, i) => p.owner === id ? geo.sea[i].map(([k]) => [id, k]) : [])).find(([id, k]) => !g.provinces[k].owner && geo.seats[k].filler && !geo.adj[k].some(([m]) => g.provinces[m].owner === id));
-  const co = g.countries[who], spot = geo.seats[j], found = () => command(g, geo, { type: 'found', by: who, lon: spot.lon, lat: spot.lat }); co.treasury = co.manpower = 1e4;
+  const co = g.countries[who], spot = geo.seats[j], found = () => command(g, geo, { type: 'found', by: who, lon: spot.lon, lat: spot.lat }); co.treasury = co.manpower = 1e4; co.stock = { wood: 1e4, stone: 1e4 };
   co.ships = 0; assert.equal(found().ok, false, 'overseas needs ships'); co.ships = 1; const r = found(); assert.ok(r.ok, `${who}: ${r.reason}`);
   assert.deepEqual(invariants(g, geo), []);
 }
 
 // projects: time + money + prerequisites + one tech level at a time → a new unit only its inventor can raise
 {
-  const g = newGame(geo, SEED.factions); Object.values(g.countries).forEach(c => c.auto = false); const fo = g.countries.fort; fo.treasury = 1e4; fo.manpower = 1e5; fo.tech.land = 3;
+  const g = newGame(geo, SEED.factions); Object.values(g.countries).forEach(c => c.auto = false); const fo = g.countries.fort; fo.treasury = 1e4; fo.manpower = 1e5; fo.stock = { wood: 1e4, stone: 1e4 }; fo.tech.land = 3;
   const pj = c => command(g, geo, { type: 'project', by: 'fort', ...c });
   assert.match(pj({ id: 'tank', name: 'รถถัง', tech: 9 }).reason, /ระดับ 3/, 'tanks are far beyond musket tech');
   assert.equal(pj({ id: 'levy', name: 'x', tech: 3 }).ok, false, 'no overriding built-in units');
@@ -322,7 +322,7 @@ console.log(`war soak: ${a.s.wars.length} wars open, battle-days ${a.seen.battle
   console.log(`terrain: ${Object.keys(TERRAIN).map(k => k + ' ' + geo.seats.filter(x => x.terrain === k).length).join(', ')} · town 1000 → plain ${b.pop} / valley ${a.pop} · valley defender lost ${hl} (open land ${gl}), siege ${hs} (open ${gs}) days`); }
 // tech builds higher and faster: tech 2 stops at level 3, tech 8 reaches level 6 and builds in under half the time; forts stay at 3
 {
-  const g = newGame(geo, SEED.factions); Object.values(g.countries).forEach(c => c.auto = false); const fo = g.countries.fort, s = g.settlements.find(x => g.provinces[x.prov].controller === 'fort'); fo.treasury = 1e6; fo.goods = ['rice', 'iron', 'silk'];
+  const g = newGame(geo, SEED.factions); Object.values(g.countries).forEach(c => c.auto = false); const fo = g.countries.fort, s = g.settlements.find(x => g.provinces[x.prov].controller === 'fort'); fo.treasury = 1e6; fo.goods = ['rice', 'iron', 'silk']; fo.manpower = 1e5; fo.stock = { wood: 1e4, stone: 1e4 };
   const b = k => command(g, geo, { type: 'build', by: 'fort', settlement: s.id, building: k }); fo.tech.land = 2; s.b = { farm: 3, fort: 3 }; const slow = BUILDINGS.farm.days;
   assert.equal(b('farm').ok, false, 'tech 2 stops at level 3'); fo.tech.land = 8; assert.equal(maxLv(fo, 'farm'), 6); assert.equal(b('fort').ok, false, 'forts stay at 3');
   const r = b('farm'); assert.ok(r.ok && r.days < slow / 1.8, `tech 8 builds in ${r.days} days`); for (let d = 0; d <= r.days; d++) step(g, geo); assert.equal(s.b.farm, 4); assert.deepEqual(invariants(g, geo), []);
@@ -393,7 +393,7 @@ console.log(`war soak: ${a.s.wars.length} wars open, battle-days ${a.seen.battle
 { const g = newGame(geo, SEED.factions, { player: 'fort' }); Object.values(g.countries).forEach(c => c.auto = false); const fo = g.countries.fort; assert.equal(perkK(fo), 0); assert.equal(factionBook(g).length, 1); fo.story = 'ทีม AI และหุ่นยนต์จากอนาคต';
   assert.equal(perkK(fo), 1); fo.crew = RULES.crew / 2; assert.equal(perkK(fo), .5); assert.equal(perksOf(fo).strange, -RULES.strange); assert.ok(factionBook(g)[0].cons.length >= 4); g.day = 359; step(g, geo); assert.ok(fo.crew < RULES.crew / 2, 'the crew ages');
   const town = g.settlements.find(x => x.prov === fo.capital); fo.treasury = 1e5; fo.tech.land = 2; assert.match(command(g, geo, { type: 'build', by: 'fort', settlement: town.id, building: 'works' }).reason, /เทค 5/); fo.tech.land = 8; fo.goods = [];
-  assert.match(command(g, geo, { type: 'build', by: 'fort', settlement: town.id, building: 'works' }).reason, /เหล็ก/); assert.deepEqual(matsFor(BUILDINGS.power, 1), ['iron', 'coal']); fo.goods = ['iron']; assert.ok(command(g, geo, { type: 'build', by: 'fort', settlement: town.id, building: 'works' }).ok);
+  assert.match(command(g, geo, { type: 'build', by: 'fort', settlement: town.id, building: 'works' }).reason, /เหล็ก/); assert.deepEqual(matsFor(BUILDINGS.power, 1), ['iron', 'coal']); fo.goods = ['iron']; fo.manpower = 1e5; fo.stock = { wood: 1e4, stone: 1e4 }; assert.ok(command(g, geo, { type: 'build', by: 'fort', settlement: town.id, building: 'works' }).ok);
   const c0 = capOf(town); town.b.mill = 1; assert.equal(capOf(town), c0 + BUILDINGS.mill.cap); town.b.press = 1; const crew = fo.crew; g.day = 719; step(g, geo); assert.equal(fo.crew, crew, 'a press keeps the knowledge'); assert.deepEqual(invariants(g, geo), []); }
 // caravans: a land route needs a pact, pays less than ships, and stops when the road crosses an enemy
 { const g = newGame(geo, SEED.factions, { player: 'fort' }); Object.values(g.countries).forEach(c => c.auto = false); const fo = g.countries.fort; RULES.banditRisk = 0; fo.treasury = 1e4;
@@ -444,3 +444,7 @@ console.log('ok');
 // trade envoys come from those who can reach us: an inland realm on the Khorat plateau hears from Lan Xang or Ayutthaya, not from Arakan or Assam beyond the mountains
 { const { sites, factions } = eraWorld(SEED, 1657), g = buildGeo(sites, landRaster(LAND)), st = newGame(g, factions, { seed: 1, player: null }), p = g.index.phimai ?? g.index.khorat; st.provinces[p].owner = st.provinces[p].controller = 'me'; st.countries.me = { ...structuredClone(st.countries.khmer), capital: p }; st.player = 'me';
   assert.ok(tradeReach(st, g, 'ayutthaya', 'me') && tradeReach(st, g, 'lanxang', 'me')); for (const far of ['arakan', 'ahom', 'manipur', 'tripura']) assert.ok(!tradeReach(st, g, far, 'me'), far); }
+// the player's realm builds from its own stock: no wood, no farm; a sawmill first, its wood then pays for the farm; a smithy's tools cut the labour; AI realms never build hand buildings
+{ const { PRICE, BUILDINGS, RULES } = await import('./sim.js'), co = { goods: [], fx: {} }, s = { b: {} };
+  assert.deepEqual(PRICE.mats(co, s, 'sawmill'), {}); assert.deepEqual(PRICE.mats(co, s, 'farm'), { wood: 15 }); assert.deepEqual(PRICE.mats(co, { b: { farm: 1 } }, 'farm'), { wood: 30, stone: 15 }); assert.deepEqual(PRICE.mats(co, s, 'fort'), { wood: 50, stone: 25 });
+  const w0 = PRICE.work(co, s, 'farm'); co.fx.smithy = 2; assert.equal(PRICE.work(co, s, 'farm'), Math.ceil(w0 * (1 - 2 * RULES.toolCut))); assert(BUILDINGS.sawmill.hand && BUILDINGS.quarry.out[0] === 'stone'); console.log('stock ok'); }

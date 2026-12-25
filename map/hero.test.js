@@ -53,7 +53,7 @@ const run = (st, g, h, months, pick = 1) => { for (let d = 0; d < months * 30; d
 { // 2ก เมืองขึ้น: ส่งส่วย ไม่ถูกเรียกส่วยซ้ำ แล้วประกาศอิสระ = สงครามกู้เอกราชของระบบเดิม
   const [st, g, h] = found('vassal', 101.6, 15.6); const co = st.countries.hero; assert.equal(co.overlord, 'ayutthaya'); assert.equal(co.tribute, .2);
   assert(rule(st, g, h, 'tax', 'high').ok && co.taxRate === 1.3 && rule(st, g, h, 'levy', 8).ok && co.levy === 8); assert(rule(st, g, h, 'chest').ok && co.treasury === 30);
-  assert(rule(st, g, h, 'recruit', 100).ok, 'เกณฑ์ไพร่'); const f = rule(st, g, h, 'fort'); assert(f.ok || /เงินไม่พอ/.test(f.reason), f.reason);
+  assert(rule(st, g, h, 'recruit', 100).ok, 'เกณฑ์ไพร่'); const f = rule(st, g, h, 'fort'); assert(f.ok || /เงินไม่พอ|วัตถุดิบไม่พอ/.test(f.reason), f.reason);
   const pop0 = st.settlements.find(t => t.prov === h.prov).pop; run(st, g, h, 12); assert(!h.town.asked && !atWar(st, 'hero', 'ayutthaya'), 'เมืองขึ้นปลอดภัย');
   assert(st.armies.some(a => a.owner === 'hero' && a.units.levy >= 100));
   assert(rule(st, g, h, 'free').ok && atWar(st, 'hero', 'ayutthaya') && !co.overlord); townMonth(st, g, h); assert.equal(h.town.mode, 'free');

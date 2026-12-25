@@ -105,17 +105,18 @@ function explore() {
   seenR ??= geo.adj.map(l => Math.min(4, Math.max(1, ...l.map(([, km]) => km / 111 * .7))));
   return sim.seen.filter(i => inRegion(geo.seats[i].lon, geo.seats[i].lat)).map(i => [geo.seats[i].lon, geo.seats[i].lat, seenR[i]]);
 }
+const MAT_ICON = { wood: '🪵', stone: '🪨' };
 function simView() {
   const factions = {}, co = sim.countries[sim.player];
   for (const [id, c] of Object.entries(sim.countries)) factions[id] = { name: c.name, color: c.color, army: { tech: c.tech.land } };
   const capOf = {}; for (const [id, c] of Object.entries(sim.countries)) capOf[c.capital] ??= id; // province -> the realm whose capital it is
-  const sites = sim.settlements.map(t => { const p = sim.provinces[t.prov]; return { realm: t.seat ? capOf[t.prov] : undefined, land: geo.seats[t.prov]?.terrain, good: geo.seats[t.prov]?.res, deep: seesDeep(co, geo.seats[t.prov]?.deep) ? geo.seats[t.prov].deep : undefined, id: 's' + t.id, name: t.name, lon: t.lon, lat: t.lat, owner: p.controller || 'neutral', pop: t.pop, kind: simKind(t) === 'city' ? 'city' : 'town', walls: t.b.fort || 0, industry: 0, buildings: Object.keys(t.b).filter(k => k !== 'fort'), blv: t.b, status: p.siege ? 'siege' : 'ok' }; });
+  const sites = sim.settlements.map(t => { const p = sim.provinces[t.prov]; return { realm: t.seat ? capOf[t.prov] : undefined, land: geo.seats[t.prov]?.terrain, good: geo.seats[t.prov]?.res, deep: seesDeep(co, geo.seats[t.prov]?.deep) ? geo.seats[t.prov].deep : undefined, id: 's' + t.id, name: t.name, lon: t.lon, lat: t.lat, owner: p.controller || 'neutral', pop: t.pop, kind: simKind(t) === 'city' ? 'city' : 'town', walls: t.b.fort || 0, industry: 0, buildings: [...Object.keys(t.b).filter(k => k !== 'fort'), ...(sim.queue.some(q => q.kind === 'build' && q.settlement === t.id) ? ['site'] : [])], blv: t.b, status: p.siege ? 'siege' : 'ok' }; });
   const foes = co ? sim.wars.filter(w => w.includes(sim.player)).map(w => cname(w[0] === sim.player ? w[1] : w[0])) : [];
   const LBL = { recruit: q => `เกณฑ์ ${unitOf(sim, q.unit)?.name || q.unit} ${q.men} นาย`, found: q => 'ตั้ง' + q.name, build: q => 'สร้าง' + (SB[q.building]?.name || q.building), prospect: q => 'สำรวจแร่ที่' + simName(q.prov), ships: q => `ต่อเรือ ${q.n} ลำ`, project: q => 'โครงการ' + q.name, lore: () => 'ศึกษาตำราโรค', mission: q => `คณะทูตไป${cname(q.target)} (${ASKS[q.ask]?.[0] || q.ask})` };
   const tasks = sim.queue.filter(q => q.by === sim.player && q.start != null).map((q, k) => ({ id: 'q' + k, label: (LBL[q.kind]?.(q) || q.kind), kind: 'build', start: q.start, days: q.due - q.start, at: q.settlement ? 's' + q.settlement : q.prov != null ? atProv(q.prov) : undefined }));
   if (co?.move) tasks.push({ id: 'camp', label: '⛺ ย้ายค่าย', kind: 'build', start: sim.day, days: co.move.due - sim.day });
   const events = sim.log.filter(mine).map(e => { const f = LOGTXT[e.t]?.(e); return f && { ep: dTH(e.day), text: f[0], kind: f[1], ...(f[2] ? { at: f[2] } : {}) }; }).filter(Boolean);
-  return { meta: { episode: 0, pending: '', treaties: [] }, res: co ? { treasury: Math.floor(co.treasury), manpower: co.manpower, ships: co.ships, techLand: co.tech.land, ...(foes.length ? { wars: foes.join(', ') } : {}) } : {},
+  return { meta: { episode: 0, pending: '', treaties: [] }, res: co ? { treasury: Math.floor(co.treasury), manpower: co.manpower, ships: co.ships, techLand: co.tech.land, ...(co.stock ? { wood: Math.floor(co.stock.wood || 0), stone: Math.floor(co.stock.stone || 0) } : {}), ...(foes.length ? { wars: foes.join(', ') } : {}) } : {},
     sites, fleets: simFleets(), factions, events, explored: sim.player || sim.hero ? explore() : [[100, 15, 400]], clock: { day: sim.day }, tasks, mods: [], arrows: [], armies: [] };
 }
 // fleets drawn from the sim: each realm's ships patrol off its home port; an army on a sea leg sails as a transport fleet
@@ -288,7 +289,7 @@ function townActs(o) {
   const t = sim.settlements.find(x => 's' + x.id === o.id), co = sim.countries[sim.player]; if (!t || !co) return [];
   const b = (text, fn) => { const e = el('button', text, 'hrel'); e.onclick = fn; return e; }, row = (...k) => { const r = el('div', null, 'acts'); r.append(...k.filter(Boolean)); return r; };
   const units = Object.entries(UNIT_TYPES).filter(([, u]) => u.tech <= co.tech.land).slice(-2), coast = geo.seats[t.prov].coast, era = Object.entries(SB).filter(([, B]) => B.tech && B.tech <= co.tech.land && (!B.coast || coast));
-  const bb = ([k, B]) => { const lv = t.b[k] || 0, lack = co.goods ? matsFor(B, lv + 1).filter(g => !co.goods.includes(g)) : [], e = b(lv >= maxLv(co, k) ? `🏗 ${B.name} ${lv} (สูงสุด)` : `🏗 ${B.name}${lv ? ' ' + (lv + 1) : ''}/${maxLv(co, k)} (👷 ${PRICE.work(co, t, k)} คน)${lack.length ? ' ขาด' + lack.map(g => GOODS[g][0]).join(' ') : ''}`, () => order({ type: 'build', settlement: t.id, building: k })); if (B.note) e.title = B.note; return e; };
+  const bb = ([k, B]) => { const lv = t.b[k] || 0, lack = co.goods ? matsFor(B, lv + 1).filter(g => !co.goods.includes(g)) : [], e = b(lv >= maxLv(co, k) ? `🏗 ${B.name} ${lv} (สูงสุด)` : `🏗 ${B.name}${lv ? ' ' + (lv + 1) : ''}/${maxLv(co, k)} (👷 ${PRICE.work(co, t, k)}${Object.entries(PRICE.mats(co, t, k)).map(([g, n]) => ` ${MAT_ICON[g]} ${n}`).join('')})${lack.length ? ' ขาด' + lack.map(g => GOODS[g][0]).join(' ') : ''}`, () => order({ type: 'build', settlement: t.id, building: k })); if (B.note) e.title = B.note; return e; };
   const flowLine = t => { const f = t.flow; if (!f) return null; const ins = Object.entries(f.in), n = f.born + f.rural + ins.reduce((k, x) => k + x[1], 0) - f.out;
     return el('p', `คนเดือนนี้ ${n >= 0 ? '+' : ''}${n}: เกิด ${f.born} · ย้ายจากชนบท ${f.rural}${ins.map(([i, k]) => ` · มาจาก${simName(+i)} ${k}`).join('')}${f.out ? ` · ย้ายออก ${f.out}` : ''}`, 'dim'); };
   return [row(...units.map(([k, u]) => b(`🪖 ${u.name} 500 (${PRICE.recruit(co, u, 500)}฿)`, () => order({ type: 'recruit', prov: t.prov, unit: k, men: 500 }))), geo.seats[t.prov].coast && b(`⛵ ต่อเรือ 1 ลำ (${PRICE.ships(co, 1)}฿)`, () => order({ type: 'ships', prov: t.prov, n: 1 }))),
@@ -788,7 +789,7 @@ const KICON = { war: '⚔', trade: '⚖', build: '⚒', diplo: '✉', story: '�
 const RES_LABEL = { shells127: 'กระสุน 127 มม.', oilPerMonth: 'น้ำมัน/ด.', steelKgPerMonth: 'เหล็กกล้า กก./ด.', ironKgPerMonth: 'เหล็ก กก./ด.', partsPerMonth: 'ชิ้นส่วน/ด.',
   oil: 'น้ำมัน', steelKg: 'เหล็กกล้า กก.', ironKg: 'เหล็ก กก.', parts: 'ชิ้นส่วน',
   riflemen: 'ทหารปืน', sailors: 'ทหารเรือ', sharpshooters: 'แม่นปืน', crew: 'ลูกเรือ', inspectionTeam: 'ทีมตรวจ', antibioticBatch: 'ยาปฏิชีวนะ', rice: 'ข้าว' };
-if (SIM) Object.assign(RES_LABEL, { treasury: 'เงิน', manpower: 'กำลังพล', ships: 'เรือ', techLand: 'เทค', wars: 'รบกับ' });
+if (SIM) Object.assign(RES_LABEL, { treasury: 'เงิน', manpower: 'กำลังพล', ships: 'เรือ', techLand: 'เทค', wars: 'รบกับ', wood: '🪵 ไม้', stone: '🪨 หิน' });
 const RES_ORDER = ['shells127', 'oil', 'steelKg', 'ironKg', 'parts', 'crew', 'rice', 'antibioticBatch', 'riflemen', 'sailors', 'sharpshooters'];
 const RES_WARN = { shells127: v => v < 100, crew: v => v < 120 };
 const BUILD_TH = { shipyard: 'อู่ต่อเรือ', factory: 'โรงงาน', refinery: 'โรงกลั่น', airfield: 'สนามบิน', radar: 'สถานีเรดาร์', hospital: 'โรงพยาบาล', school: 'โรงเรียน',

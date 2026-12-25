@@ -220,7 +220,7 @@ export const RULES = { truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays:
   factoryGold: 4, factoryChance: .05, gunsDiscount: .2, chinaDays: 360, chinaShips: 3, chinaWreck: .15, chinaProfit: 120,
   // caravans: a land route costs caravanCost a caravan (caravanCap at most), pays caravanRate of what a ship would, and loses a caravan to bandits banditRisk per 1000 km a month (half with our army at home)
   caravanCost: 10, caravanCap: 5, caravanRate: .8, banditRisk: .03,
-  colonyYear: 1820, colonyGap: 2, colonyEnd: 1945, westTech: [[1820, 5], [1870, 6], [1910, 7], [1950, 8]], colonyChance: .45, colonyForce: 2.5, colonyMin: 8000, aiDeals: .08, aiDealKm: 1500, envoyKm: 400, workPer: 2, aiBuild: 1500, stewardMin: 150, warChance: .03, warMinDays: 180, offerDays: 60, vassalTax: .1, generalCost: 20, aiRecruit: 3000, harvest: .02, plague: .003,
+  colonyYear: 1820, colonyGap: 2, colonyEnd: 1945, westTech: [[1820, 5], [1870, 6], [1910, 7], [1950, 8]], colonyChance: .45, colonyForce: 2.5, colonyMin: 8000, aiDeals: .08, aiDealKm: 1500, envoyKm: 400, workPer: 2, toolCut: .15, stockCap: 2000, aiBuild: 1500, stewardMin: 150, warChance: .03, warMinDays: 180, offerDays: 60, vassalTax: .1, generalCost: 20, aiRecruit: 3000, harvest: .02, plague: .003,
   // disease (monthly): an outbreak lasts sickMonths in a province, kills sickToll of its people a month and may jump to each neighbour (land: spreadLand, port to port by sea: spreadSea; ×2 from or to a city);
   // a recovered province is immune for immuneDays. Armies in a sick province, or besieging longer than siegeSickDays, lose sickArmy a month
   prospectCost: 40, prospectDays: 60, prospectOdds: .2, plotCost: 50, plotWorks: .7, plotCaught: .4, loreCost: 150, loreDays: 180, strainCost: 30, strainLeak: .2, strainDays: 730,
@@ -249,11 +249,14 @@ const dear = (co, what) => { const g = BUILD_NEEDS[what]; return !g || !co.goods
 // what an order costs this realm now; the commands and the buttons both read these, so a label never differs from the charge
 export const PRICE = { ships: (co, n) => Math.ceil(n * RULES.shipCost * dear(co, 'ships') * Math.max(.5, 1 - .1 * (co.fx?.shipyard || 0))), build: (co, s, k) => Math.ceil(BUILDINGS[k].cost * ((s.b[k] || 0) + 1) * dear(co, k)),
   // ฝ่ายผู้เล่นสร้างด้วยแรงคน ไม่ใช้เงิน (เงินไว้ซื้อขายเท่านั้น): แรงงานที่ต้องกันไว้จนสร้างเสร็จ = ราคาเดิม × RULES.workPer คน
-  work: (co, s, k) => Math.ceil(BUILDINGS[k].cost * ((s.b[k] || 0) + 1) * dear(co, k) * RULES.workPer),
+  work: (co, s, k) => Math.ceil(BUILDINGS[k].cost * ((s.b[k] || 0) + 1) * dear(co, k) * RULES.workPer * Math.max(.4, 1 - RULES.toolCut * (co.fx?.smithy || 0))),
+  // what the player's realm must have in stock to build: wood for everything but the first sawmill, stone as well for forts, later-age buildings and every level above 1
+  mats: (co, s, k) => { const B = BUILDINGS[k], lv = (s.b[k] || 0) + 1, n = B.cost * lv; return k === 'sawmill' && lv === 1 ? {} : { wood: n, ...(k !== 'quarry' && (lv > 1 || B.tech || k === 'fort') ? { stone: Math.ceil(n / 2) } : {}) }; },
   recruit: (co, u, men) => Math.ceil(men / 1000 * u.cost * (u.tech >= 3 && co.goods?.includes('iron') ? 1 - RULES.ironDiscount : 1) * (u.tech >= 3 ? Math.max(.5, 1 - .1 * (co.fx?.foundry || 0) - (co.guns ? RULES.gunsDiscount : 0)) : 1) * perksOf(co).recruit) };
 // what a level of a building needs in the realm's goods: iron past the old crafts (level 4+, or a building of tech 5+), coal for the heaviest (level 6+, or tech 7+)
 export const matsFor = (B, lv) => [(lv > RULES.maxLevel || B.tech >= 5) && 'iron', (lv > 5 || B.tech >= 7) && 'coal'].filter(Boolean);
 // buildings live in a settlement; level 1-3; effects are per level
+export const STOCK = { wood: 'ไม้', stone: 'หิน' };
 export const BUILDINGS = {
   farm: { name: 'ไร่นา', cost: 15, days: 60, cap: 5000, growth: 1 },
   market: { name: 'ตลาด', cost: 30, days: 90, cap: 3000, tax: .25 },
@@ -265,6 +268,9 @@ export const BUILDINGS = {
   mill: { name: 'โรงสีและคลองส่งน้ำ', cost: 50, days: 120, tech: 4, cap: 8000, note: 'เมืองเลี้ยงคนได้อีก 8,000 ต่อระดับ' }, press: { name: 'โรงพิมพ์', cost: 60, days: 120, tech: 4, note: 'ค้นคว้าเร็วขึ้น 10% ต่อระดับ ความรู้ไม่หายไปกับคน' },
   works: { name: 'โรงงาน', cost: 80, days: 150, tech: 5, cap: 5000, note: 'เงิน +4 ต่อเดือนต่อระดับ' }, harbour: { name: 'ท่าเรือน้ำลึก', cost: 100, days: 180, tech: 6, coast: true, note: 'เส้นทางค้าจากท่านี้ได้เงิน +25% ต่อระดับ' },
   telegraph: { name: 'โทรเลข', cost: 80, days: 120, tech: 6, note: 'ตั้งในเมืองหลวง: คณะทูตไปถึงในวันเดียว' }, power: { name: 'โรงไฟฟ้า', cost: 120, days: 180, tech: 7, cap: 20000, note: 'เมืองเลี้ยงคนได้อีก 20,000 ต่อระดับ' },
+  // hand: built only by the player's realm, with its own hands. out = [stock item, amount per level per month] into co.stock; the smithy's tools cut the labour of every build
+  sawmill: { name: 'โรงเลื่อย', cost: 10, days: 30, hand: true, out: ['wood', 20], note: 'ได้ไม้ 20 ต่อเดือนต่อระดับ' }, quarry: { name: 'บ่อหิน', cost: 15, days: 45, hand: true, out: ['stone', 10], note: 'ได้หิน 10 ต่อเดือนต่อระดับ' },
+  smithy: { name: 'โรงตีเหล็ก', cost: 20, days: 60, hand: true, note: 'ทำเครื่องมือ: งานก่อสร้างใช้คนน้อยลง 15% ต่อระดับ' },
   university: { name: 'มหาวิทยาลัย', cost: 150, days: 240, tech: 8, note: 'ค่าค้นคว้าถูกลง 15% ต่อระดับ' },
 };
 // better tools build higher and faster: one more level of every building per techPerLevel tech above 2 (tech 8 = level 6), and each tech above 2 cuts building time (÷ 1 + techBuild × levels)
@@ -731,8 +737,11 @@ export function command(st, geo, c) {
       const lack = co.goods ? matsFor(B, (s.b[c.building] || 0) + 1).filter(g => !co.goods.includes(g)) : []; if (lack.length) return no(`ต้องมี${lack.map(g => GOODS[g][0]).join('และ')}ก่อน (คุมแหล่ง หรือซื้อผ่านเรือค้าหรือคาราวาน ดูที่เมนูทรัพยากร)`);
       if (st.queue.some(q => q.kind === 'build' && q.settlement === s.id)) return no('เมืองนี้กำลังก่อสร้างอยู่');
       const hands = c.by === st.player, cost = hands ? 0 : PRICE.build(co, s, c.building), men = hands ? PRICE.work(co, s, c.building) : 0;
+      const need = hands ? PRICE.mats(co, s, c.building) : {}, have = co.stock ??= {}, short = Object.keys(need).filter(g => (have[g] || 0) < need[g]);
+      if (short.length) return no(`วัตถุดิบไม่พอ: ${short.map(g => `${STOCK[g]} ${need[g]} (มี ${Math.floor(have[g] || 0)})`).join(' ')} · ${short.includes('wood') ? 'สร้างโรงเลื่อยก่อน' : 'สร้างบ่อหินก่อน'}`);
+      if (c.building && B.hand && !hands) return no('สร้างได้เฉพาะฝ่ายผู้เล่น');
       if (hands ? co.manpower < men : co.treasury < cost) return no(hands ? `แรงงานไม่พอ (ต้องใช้ ${men} คน มี ${Math.floor(co.manpower)})` : `เงินไม่พอ (ต้องใช้ ${cost})`);
-      const days = Math.round(B.days * fast(co) / (1 + RULES.techBuild * Math.max(0, co.tech.land - 2))); co.treasury -= cost; co.manpower -= men; st.queue.push({ kind: 'build', by: c.by, settlement: s.id, building: c.building, start: st.day, due: st.day + days, ...(men ? { men } : {}) });
+      const days = Math.round(B.days * fast(co) / (1 + RULES.techBuild * Math.max(0, co.tech.land - 2))); co.treasury -= cost; co.manpower -= men; for (const g in need) have[g] -= need[g]; st.queue.push({ kind: 'build', by: c.by, settlement: s.id, building: c.building, start: st.day, due: st.day + days, ...(men ? { men } : {}) });
       return { ok: true, days, cost, men };
     }
     default: return no('ไม่รู้จักคำสั่ง');
@@ -819,7 +828,8 @@ export function step(st, geo) {
     const pop = popBy(st), trade = {}; // resources: food adds to the town's tax, trade goods pay gold, and the realm's set of goods is kept for the army bonuses
     for (const c of Object.values(st.countries)) { c.goods = []; delete c.bought; delete c.fx; }
     for (const [id, c] of Object.entries(st.countries)) if (c.factory?.k === 'allow') trade[id] = (trade[id] || 0) + RULES.factoryGold;
-    for (const t of st.settlements) { const c = st.countries[st.provinces[t.prov].controller]; if (!c) continue; for (const k of ['foundry', 'shipyard', 'press', 'university']) if (t.b[k]) (c.fx ??= {})[k] = Math.max(c.fx[k] || 0, t.b[k]); if (t.b.works && !st.provinces[t.prov].closed) trade[st.provinces[t.prov].controller] = (trade[st.provinces[t.prov].controller] || 0) + RULES.goodTrade * t.b.works; }
+    for (const t of st.settlements) { const c = st.countries[st.provinces[t.prov].controller]; if (!c) continue; for (const k in t.b) if (BUILDINGS[k]?.out && st.provinces[t.prov].controller === st.player) { const [g, n] = BUILDINGS[k].out, S = c.stock ??= {}; S[g] = Math.min(RULES.stockCap, (S[g] || 0) + n * t.b[k]); }
+      for (const k of ['foundry', 'shipyard', 'press', 'university', 'smithy']) if (t.b[k]) (c.fx ??= {})[k] = Math.max(c.fx[k] || 0, t.b[k]); if (t.b.works && !st.provinces[t.prov].closed) trade[st.provinces[t.prov].controller] = (trade[st.provinces[t.prov].controller] || 0) + RULES.goodTrade * t.b.works; }
     st.provinces.forEach((p, i) => { const g = geo.seats[i].res, dg = geo.seats[i].deep, c = st.countries[p.controller]; if (!c) return; if (!c.goods.includes(g)) c.goods.push(g); if (seesDeep(c, dg) && !c.goods.includes(dg)) c.goods.push(dg); if (p.mine && !c.goods.includes(p.mine)) c.goods.push(p.mine);
       if (p.closed) { pop[p.controller].tax -= p.pop * (1 - RULES.closedTax); return; } // closed gates: no trade, no market days
       if (GOODS[g][2] === 'trade') trade[p.controller] = (trade[p.controller] || 0) + RULES.goodTrade;
@@ -979,7 +989,7 @@ function colonial(st, geo, ev) {
 // the richest treasury use: one building in the biggest town. The AI's own habit, and what the player's steward does (co.steward)
 function buildNext(st, geo, id, co) {
   const towns = st.settlements.filter(t => st.provinces[t.prov].controller === id).sort((a, b) => b.pop - a.pop).slice(0, id === st.player ? 5 : 1);
-  for (const town of towns) for (const k of Object.keys(BUILDINGS)) if (k !== 'fort' && (town.b[k] || 0) < maxLv(co, k) && command(st, geo, { type: 'build', by: id, settlement: town.id, building: k }).ok) return true;
+  for (const town of towns) for (const k of Object.keys(BUILDINGS)) if (k !== 'fort' && !BUILDINGS[k].hand && (town.b[k] || 0) < maxLv(co, k) && command(st, geo, { type: 'build', by: id, settlement: town.id, building: k }).ok) return true;
   return false;
 }
 // who has a reason to send us a trade envoy: a realm whose land lies within envoyKm of ours (caravans), or one with a port within aiDealKm of a port of ours (ships). One unanswered offer at a time

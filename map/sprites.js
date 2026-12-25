@@ -89,6 +89,15 @@ export const SPRITES = {
   shipyard: [50, 38, ({ px, roof, wall }) => { px(WT[1], 0, 33, 50, 5); px(WT[0], 0, 33, 50, 1); for (let x = 2; x < 50; x += 7) px(WT[0], x, 35, 3, 1); for (let x = 14; x < 46; x += 5) { px(WD[2], x, 27, 2, 8); px(WD[0], x, 27, 1, 8); } px(WD[1], 12, 31, 36, 1);
     for (let i = 0; i < 9; i++) { const x = 15 + i * 3.5 | 0, h = 9 - Math.abs(i - 4) ; px(WD[1], x, 27 - h, 1, h); px(WD[0], x, 27 - h, 1, 1); } px(WD[2], 13, 26, 33, 2); px(WD[0], 13, 26, 33, 1); px(WD[3], 12, 24, 2, 3); px(WD[3], 45, 23, 2, 4); px(PL[1], 16, 22, 26, 1);
     wall(PL, 0, 18, 11, 15, 3); roof(TH, 2, 9, 0, 12, 11, 18); px(DK, 3, 24, 5, 9); px(WD[1], 30, 4, 1, 20); px(WD[0], 30, 4, 1, 20); px(WD[1], 30, 5, 12, 1); px(WD[2], 31, 6, 1, 1); px(WD[2], 32, 7, 1, 1); px(ST[2], 41, 6, 1, 8); px(MT[1], 40, 14, 3, 2); px(GD[1], 29, 2, 3, 2); }],
+  // what the player's realm builds by hand: an open saw shed with its log pile, a stone pit with a hoist, a forge with a stone chimney, and the bamboo scaffold of a building going up
+  sawmill: [44, 32, ({ px, roof }) => { stilts(px, [6, 18, 30], 16, 14); roof(TH, 6, 28, 0, 36, 4, 16); px(WD[1], 8, 24, 22, 2); px(WD[0], 8, 24, 22, 1); px(ST[0], 12, 19, 1, 6); px(ST[1], 13, 19, 1, 6);
+    for (const [x, y] of [[34, 26], [38, 26], [36, 22]]) { px(WD[1], x, y, 5, 4); px(WD[0], x, y, 5, 1); px(SK[0], x + 1, y + 1, 2, 2); px(WD[3], x, y + 3, 5, 1); } px(WD[2], 33, 30, 11, 2); }],
+  quarry: [44, 32, ({ px, blob }) => { blob(ST, 14, 24, 13, 9, true); px(DK, 8, 22, 12, 4); px(ST[3], 6, 25, 18, 2); for (const [x, y] of [[26, 24], [32, 24], [29, 19], [36, 26]]) { px(ST[1], x, y, 6, 5); px(ST[0], x, y, 6, 1); px(ST[0], x, y, 1, 5); px(ST[3], x, y + 4, 6, 1); }
+    px(WD[2], 22, 4, 2, 22); px(WD[0], 22, 4, 1, 22); for (let i = 0; i < 12; i++) px(WD[1], 23 + i, 4 + Math.round(i / 3), 2, 1); px(SK[2], 34, 8, 1, 9); px(ST[1], 32, 17, 5, 4); px(ST[0], 32, 17, 5, 1); }],
+  smithy: [40, 34, ({ px, roof, wall }) => { wall(PL, 4, 18, 26, 14, 4); px(DK, 8, 21, 9, 11); px(RD[0], 10, 27, 5, 3); px(GD[1], 11, 26, 3, 2); px(GD[0], 12, 25, 1, 1); px(ST[2], 20, 28, 6, 2); px(ST[0], 19, 26, 8, 2); px(ST[3], 22, 30, 2, 2);
+    roof(TH, 6, 26, 0, 32, 7, 18); bricks(px, ST, 30, 6, 7, 26); px(DK, 31, 5, 5, 2); px(ST[0], 30, 6, 7, 1); }],
+  site: [40, 34, ({ px }) => { px(MU[2], 2, 30, 36, 3); px(MU[1], 2, 30, 36, 1); for (const x of [5, 15, 25, 34]) { px(WD[1], x, 6, 1, 25); px(WD[0], x, 6, 1, 3); } for (const y of [10, 18, 26]) { px(WD[1], 4, y, 32, 1); px(WD[2], 4, y + 1, 32, 1); }
+    for (let i = 0; i < 9; i++) { px(WD[2], 6 + i, 25 - i); px(WD[2], 33 - i, 17 - i); } px(PL[1], 8, 22, 24, 8); px(PL[2], 8, 22, 24, 1); px(PL[1], 8, 15, 14, 7); px(DK, 17, 24, 5, 6); px(SK[1], 27, 27, 6, 3); px(SK[0], 27, 27, 6, 1); }],
   mill: [46, 38, ({ px, roof, wall }) => { px(WT[1], 0, 32, 46, 6); px(WT[0], 0, 32, 46, 1); for (let x = 3; x < 46; x += 6) px(WT[0], x, 35, 3, 1); px(ST[2], 0, 30, 46, 2); px(ST[0], 0, 30, 46, 1); wall(WH, 14, 14, 24, 16, 99); for (const x of [18, 30]) win(px, x, 18, 4, 5); px(WD[2], 24, 21, 5, 9); px(WD[0], 24, 21, 5, 1);
     roof(TL, 16, 35, 11, 40, 5, 14); px(TL[3], 11, 14, 30, 1); px(BR[1], 33, 2, 4, 6); px(BR[0], 33, 2, 4, 1); const cx = 8, cy = 24; for (let a = 0; a < 16; a++) { const an = a * Math.PI / 8, x = Math.round(cx + Math.cos(an) * 8), y = Math.round(cy + Math.sin(an) * 8); px(WD[a % 2 ? 1 : 2], x, y, 2, 2); }
     for (let a = 0; a < 8; a++) { const an = a * Math.PI / 4; for (let r = 1; r < 8; r++) px(WD[r > 5 ? 0 : 1], Math.round(cx + Math.cos(an) * r), Math.round(cy + Math.sin(an) * r), 1, 1); } px(MT[1], cx, cy, 2, 2); px(WT[0], 2, 33, 12, 1); px(CN[0], 5, 31, 2, 1); px(GR[1], 40, 27, 5, 3); px(LF[0], 41, 26, 3, 1); }],
@@ -300,7 +309,7 @@ export const SPRITES = {
 export const ERA = { modern: 1870, future: 2050 };
 const WALLS = [null, 'palisade', 'wall', 'wall'];
 // b: the sprite for each thing the player builds (keys = sim.js BUILDINGS). ponytail: every old-era culture shares one set; give a kit its own `b` when one is drawn
-const LATE = { foundry: 'foundry', shipyard: 'shipyard', mill: 'mill', press: 'press', works: 'works', harbour: 'harbour', telegraph: 'telegraph', power: 'power', university: 'university' };
+const LATE = { sawmill: 'sawmill', quarry: 'quarry', smithy: 'smithy', site: 'site', foundry: 'foundry', shipyard: 'shipyard', mill: 'mill', press: 'press', works: 'works', harbour: 'harbour', telegraph: 'telegraph', power: 'power', university: 'university' };
 const OLD = { farm: 'paddy', market: 'market', barracks: 'barracks', hospital: 'apoth', fort: 'keep', ...LATE };
 const kit = (house, house2, landmark, tree, walls = WALLS, b = OLD) => ({ house, house2, landmark, tree, walls, b });
 export const KITS = {
