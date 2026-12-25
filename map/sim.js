@@ -249,13 +249,32 @@ const dear = (co, what) => { const g = BUILD_NEEDS[what]; return !g || !co.goods
 // what an order costs this realm now; the commands and the buttons both read these, so a label never differs from the charge
 export const PRICE = { ships: (co, n) => Math.ceil(n * RULES.shipCost * dear(co, 'ships') * Math.max(.5, 1 - .1 * (co.fx?.shipyard || 0))), build: (co, s, k) => Math.ceil(BUILDINGS[k].cost * ((s.b[k] || 0) + 1) * dear(co, k)),
   // ฝ่ายผู้เล่นสร้างด้วยแรงคน ไม่ใช้เงิน (เงินไว้ซื้อขายเท่านั้น): แรงงานที่ต้องกันไว้จนสร้างเสร็จ = ราคาเดิม × RULES.workPer คน
-  work: (co, s, k) => Math.ceil(BUILDINGS[k].cost * ((s.b[k] || 0) + 1) * dear(co, k) * RULES.workPer * Math.max(.4, 1 - RULES.toolCut * (co.fx?.smithy || 0))),
+  work: (co, s, k) => Math.ceil(BUILDINGS[k].cost * ((s.b[k] || 0) + 1) * dear(co, k) * RULES.workPer * Math.max(.4, 1 - RULES.toolCut * (co.fx?.smithy || 0)) * (co.know?.tools ? .8 : 1)),
   // what the player's realm must have in stock to build: wood for everything but the first sawmill, stone as well for forts, later-age buildings and every level above 1
   mats: (co, s, k) => { const B = BUILDINGS[k], lv = (s.b[k] || 0) + 1, n = B.cost * lv; return k === 'sawmill' && lv === 1 ? {} : { wood: n, ...(k !== 'quarry' && (lv > 1 || B.tech || k === 'fort') ? { stone: Math.ceil(n / 2) } : {}) }; },
-  recruit: (co, u, men) => Math.ceil(men / 1000 * u.cost * (u.tech >= 3 && co.goods?.includes('iron') ? 1 - RULES.ironDiscount : 1) * (u.tech >= 3 ? Math.max(.5, 1 - .1 * (co.fx?.foundry || 0) - (co.guns ? RULES.gunsDiscount : 0)) : 1) * perksOf(co).recruit) };
+  recruit: (co, u, men) => Math.ceil(men / 1000 * u.cost * (u.tech >= 3 && co.goods?.includes('iron') ? 1 - RULES.ironDiscount : 1) * (u.tech >= 3 ? Math.max(.5, 1 - .1 * (co.fx?.foundry || 0) - (co.guns ? RULES.gunsDiscount : 0)) : 1) * perksOf(co).recruit * (co.know?.drill ? .85 : 1)) };
 // what a level of a building needs in the realm's goods: iron past the old crafts (level 4+, or a building of tech 5+), coal for the heaviest (level 6+, or tech 7+)
 export const matsFor = (B, lv) => [(lv > RULES.maxLevel || B.tech >= 5) && 'iron', (lv > 5 || B.tech >= 7) && 'coal'].filter(Boolean);
 // buildings live in a settlement; level 1-3; effects are per level
+// the player's tech tree: each study needs a building of ours (need), earlier studies (after), stock (mats) and time; one study at a time. What is known sits in co.know
+// starting values. era is the capstone: needs every other study, can be repeated, each time raises the realm's tech by one (and so opens the next age's buildings and levels)
+export const TREE = {
+  forestry: { name: 'วิชาป่าไม้', need: { sawmill: 1 }, mats: { wood: 40 }, days: 60, give: 'โรงเลื่อยได้ไม้เพิ่ม 50%' },
+  masonry: { name: 'วิชาช่างหิน', need: { quarry: 1 }, mats: { wood: 40, stone: 20 }, days: 60, give: 'บ่อหินได้หินเพิ่ม 50%' },
+  tools: { name: 'เครื่องมือเหล็ก', need: { smithy: 1 }, after: ['forestry'], mats: { wood: 60, stone: 30 }, days: 90, give: 'งานก่อสร้างใช้คนน้อยลง 20%' },
+  rig: { name: 'รอกและนั่งร้าน', need: { smithy: 1 }, after: ['masonry'], mats: { wood: 80, stone: 20 }, days: 90, give: 'ก่อสร้างเร็วขึ้น 30%' },
+  plan: { name: 'วิชาผังเมือง', need: { market: 1 }, after: ['rig'], mats: { wood: 100, stone: 80 }, days: 120, give: 'สิ่งก่อสร้างทุกอย่างขึ้นได้อีก 1 ระดับ' },
+  drill: { name: 'ตำราพิชัยสงคราม', need: { barracks: 1 }, after: ['tools'], mats: { wood: 80, stone: 40 }, days: 120, give: 'เกณฑ์ทหารถูกลง 15%' },
+  era: { name: 'ก้าวสู่ยุคถัดไป', need: { market: 2 }, after: ['forestry', 'masonry', 'tools', 'rig', 'plan', 'drill'], mats: { wood: 150, stone: 100 }, days: 180, again: true, give: 'เทคของอาณาจักร +1 เปิดสิ่งก่อสร้างและระดับของยุคใหม่' },
+};
+// why a study can't start now (or null); what it costs (era costs more each age)
+export const studyMats = (co, id) => Object.fromEntries(Object.entries(TREE[id].mats).map(([g, n]) => [g, n * (id === 'era' ? Math.max(1, co.tech.land - 1) : 1)]));
+export function studyBlock(st, by, id) { const co = st.countries[by], T = TREE[id]; if (!co || !T) return 'ไม่รู้จักวิชานี้'; if (by !== st.player) return 'เฉพาะฝ่ายผู้เล่น';
+  if (co.know?.[id] && !T.again) return 'รู้แล้ว'; if (id === 'era' && co.tech.land >= 10) return 'ถึงยุคสูงสุดแล้ว'; if (st.queue.some(q => q.kind === 'study' && q.by === by)) return 'กำลังศึกษาวิชาอื่นอยู่';
+  const miss = (T.after || []).filter(a => !co.know?.[a]); if (miss.length) return `ต้องรู้${miss.map(a => TREE[a].name).join(' ')}ก่อน`;
+  for (const [k, lv] of Object.entries(T.need)) if (!st.settlements.some(s => (s.b[k] || 0) >= lv && st.provinces[s.prov].controller === by)) return `ต้องมี${BUILDINGS[k].name}ระดับ ${lv}`;
+  if (id === 'era') { const lack = lacks(co, co.tech.land + 1); if (lack.length) return `ยุคถัดไปต้องมี${lack.join(' และ ')}ก่อน (ยึดหรือค้าขาย)`; }
+  const need = studyMats(co, id), short = Object.keys(need).filter(g => (co.stock?.[g] || 0) < need[g]); return short.length ? `วัตถุดิบไม่พอ: ${short.map(g => `${STOCK[g]} ${need[g]}`).join(' ')}` : null; }
 export const STOCK = { wood: 'ไม้', stone: 'หิน' };
 export const BUILDINGS = {
   farm: { name: 'ไร่นา', cost: 15, days: 60, cap: 5000, growth: 1 },
@@ -275,7 +294,7 @@ export const BUILDINGS = {
 };
 // better tools build higher and faster: one more level of every building per techPerLevel tech above 2 (tech 8 = level 6), and each tech above 2 cuts building time (÷ 1 + techBuild × levels)
 // ponytail: forts stay at maxLevel, the siege rules are written for walls 0 to 3
-export const maxLv = (co, k) => RULES.maxLevel + (k === 'fort' ? 0 : Math.floor(Math.max(0, (co?.tech?.land || 2) - 2) / RULES.techPerLevel));
+export const maxLv = (co, k) => RULES.maxLevel + (k === 'fort' ? 0 : Math.floor(Math.max(0, (co?.tech?.land || 2) - 2) / RULES.techPerLevel) + (co?.know?.plan ? 1 : 0));
 // unit types: the built-in ones plus those a realm invented through a project (st.units, recruitable only by their inventor)
 export const unitOf = (st, u) => UNIT_TYPES[u] || st.units?.[u];
 export const kind = s => s.pop < 2000 ? 'village' : s.pop < 10000 ? 'town' : 'city';
@@ -722,6 +741,10 @@ export function command(st, geo, c) {
       const ai = fast(co), fx = co.fx || {}, cost = Math.round(RULES.projectCost * (tech - 1) * (co.goods?.includes('coal') ? .7 : 1) * ai * Math.max(.4, 1 - .15 * (fx.university || 0))), days = Math.round(RULES.projectDays * (tech - 1) * ai * Math.max(.5, 1 - .1 * (fx.press || 0))); if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost})`);
       co.treasury -= cost; st.queue.push({ kind: 'project', by: c.by, id: c.id, name: String(c.name).slice(0, 40), tech, start: st.day, due: st.day + days }); return { ok: true, days, cost };
     }
+    case 'study': { // { by, id }: the player's realm studies one branch of its tech tree (TREE)
+      const why = studyBlock(st, c.by, c.id); if (why) return no(why); const co = st.countries[c.by], need = studyMats(co, c.id); for (const g in need) co.stock[g] -= need[g];
+      st.queue.push({ kind: 'study', by: c.by, id: c.id, start: st.day, due: st.day + TREE[c.id].days }); return { ok: true, days: TREE[c.id].days };
+    }
     case 'prospect': { // { by, prov }: send prospectors into our own hills. ponytail: one try per province, odds by terrain (TERRAIN.ore)
       const co = st.countries[c.by], p = st.provinces[c.prov]; if (!co || !p) return no('คำสั่งสำรวจไม่ครบ'); if (p.controller !== c.by) return no('สำรวจได้เฉพาะแดนที่เราคุม');
       if (p.mine || p.dug) return no(p.mine ? `เจอ${GOODS[p.mine][0]}ที่นี่แล้ว` : 'สำรวจที่นี่แล้ว ไม่เจออะไร'); if (st.queue.some(q => q.kind === 'prospect' && q.prov === c.prov)) return no('กำลังสำรวจอยู่');
@@ -741,7 +764,7 @@ export function command(st, geo, c) {
       if (short.length) return no(`วัตถุดิบไม่พอ: ${short.map(g => `${STOCK[g]} ${need[g]} (มี ${Math.floor(have[g] || 0)})`).join(' ')} · ${short.includes('wood') ? 'สร้างโรงเลื่อยก่อน' : 'สร้างบ่อหินก่อน'}`);
       if (c.building && B.hand && !hands) return no('สร้างได้เฉพาะฝ่ายผู้เล่น');
       if (hands ? co.manpower < men : co.treasury < cost) return no(hands ? `แรงงานไม่พอ (ต้องใช้ ${men} คน มี ${Math.floor(co.manpower)})` : `เงินไม่พอ (ต้องใช้ ${cost})`);
-      const days = Math.round(B.days * fast(co) / (1 + RULES.techBuild * Math.max(0, co.tech.land - 2))); co.treasury -= cost; co.manpower -= men; for (const g in need) have[g] -= need[g]; st.queue.push({ kind: 'build', by: c.by, settlement: s.id, building: c.building, start: st.day, due: st.day + days, ...(men ? { men } : {}) });
+      const days = Math.round(B.days * fast(co) / (1 + RULES.techBuild * Math.max(0, co.tech.land - 2)) * (co.know?.rig ? .7 : 1)); co.treasury -= cost; co.manpower -= men; for (const g in need) have[g] -= need[g]; st.queue.push({ kind: 'build', by: c.by, settlement: s.id, building: c.building, start: st.day, due: st.day + days, ...(men ? { men } : {}) });
       return { ok: true, days, cost, men };
     }
     default: return no('ไม่รู้จักคำสั่ง');
@@ -777,6 +800,7 @@ export function step(st, geo) {
       if (!p.owner) { p.owner = p.controller = q.by; ev.push({ t: 'claimed', by: q.by, prov: q.prov }); }
       const s = { id: st.nextId++, name: q.name, prov: q.prov, lon: q.lon, lat: q.lat, pop: RULES.settlers, b: {} }; st.settlements.push(s); ev.push({ t: 'founded', by: q.by, settlement: s.id });
     }
+    if (q.kind === 'study') { const co = st.countries[q.by]; if (co) { (co.know ??= {})[q.id] = true; if (q.id === 'era') co.tech.land = Math.min(10, co.tech.land + 1); ev.push({ t: 'study', by: q.by, id: q.id }); } }
     if (q.kind === 'project') { (st.units ??= {})[q.id] = { name: q.name, tech: q.tech, cost: Math.round(10 * 1.6 ** (q.tech - 2)), by: q.by }; const co = st.countries[q.by]; co.tech.land = Math.max(co.tech.land, q.tech); ev.push({ t: 'project', by: q.by, unit: q.id }); }
     if (q.kind === 'mission' && st.countries[q.by]) { const co = st.countries[q.by], t = st.countries[q.target], say = (ok, text, x = {}) => [q.by, q.target].includes(st.player) && ev.push({ t: 'mission', by: q.by, target: q.target, ask: q.ask, ok, text, ...x }); // realms among themselves: no news
       if (!t) { co.ships += q.ships || 0; say(false, 'อาณาจักรนั้นไม่อยู่แล้ว คณะทูตกลับมามือเปล่า'); continue; }
@@ -828,7 +852,7 @@ export function step(st, geo) {
     const pop = popBy(st), trade = {}; // resources: food adds to the town's tax, trade goods pay gold, and the realm's set of goods is kept for the army bonuses
     for (const c of Object.values(st.countries)) { c.goods = []; delete c.bought; delete c.fx; }
     for (const [id, c] of Object.entries(st.countries)) if (c.factory?.k === 'allow') trade[id] = (trade[id] || 0) + RULES.factoryGold;
-    for (const t of st.settlements) { const c = st.countries[st.provinces[t.prov].controller]; if (!c) continue; for (const k in t.b) if (BUILDINGS[k]?.out && st.provinces[t.prov].controller === st.player) { const [g, n] = BUILDINGS[k].out, S = c.stock ??= {}; S[g] = Math.min(RULES.stockCap, (S[g] || 0) + n * t.b[k]); }
+    for (const t of st.settlements) { const c = st.countries[st.provinces[t.prov].controller]; if (!c) continue; for (const k in t.b) if (BUILDINGS[k]?.out && st.provinces[t.prov].controller === st.player) { const [g, n] = BUILDINGS[k].out, S = c.stock ??= {}; S[g] = Math.min(RULES.stockCap, (S[g] || 0) + n * t.b[k] * (c.know?.[g === 'wood' ? 'forestry' : 'masonry'] ? 1.5 : 1)); }
       for (const k of ['foundry', 'shipyard', 'press', 'university', 'smithy']) if (t.b[k]) (c.fx ??= {})[k] = Math.max(c.fx[k] || 0, t.b[k]); if (t.b.works && !st.provinces[t.prov].closed) trade[st.provinces[t.prov].controller] = (trade[st.provinces[t.prov].controller] || 0) + RULES.goodTrade * t.b.works; }
     st.provinces.forEach((p, i) => { const g = geo.seats[i].res, dg = geo.seats[i].deep, c = st.countries[p.controller]; if (!c) return; if (!c.goods.includes(g)) c.goods.push(g); if (seesDeep(c, dg) && !c.goods.includes(dg)) c.goods.push(dg); if (p.mine && !c.goods.includes(p.mine)) c.goods.push(p.mine);
       if (p.closed) { pop[p.controller].tax -= p.pop * (1 - RULES.closedTax); return; } // closed gates: no trade, no market days
@@ -1268,7 +1292,7 @@ export function invariants(st, geo) {
     if (sid.has(s.id) || ids.has(s.id)) bad.push(`dup settlement ${s.id}`); sid.add(s.id);
     if (!(s.prov >= 0 && s.prov < n)) bad.push(`settlement ${s.id} off map`);
     if (!Number.isInteger(s.pop) || s.pop < 0) bad.push(`settlement ${s.id} pop ${s.pop}`);
-    for (const [k, l] of Object.entries(s.b)) if (!BUILDINGS[k] || !(l >= 1 && l <= RULES.maxLevel + 4)) bad.push(`settlement ${s.id} building ${k}=${l}`);
+    for (const [k, l] of Object.entries(s.b)) if (!BUILDINGS[k] || !(l >= 1 && l <= RULES.maxLevel + 5)) bad.push(`settlement ${s.id} building ${k}=${l}`);
     if (!s.seat) { if (geo.provAt(s.lon, s.lat) !== s.prov) bad.push(`settlement ${s.id} not on its province`); if (st.settlements.some(o => o !== s && dist(o, s) < RULES.spacingKm)) bad.push(`settlement ${s.id} too close`); }
   }
   if (st.log.length > RULES.logMax) bad.push('log too long');
