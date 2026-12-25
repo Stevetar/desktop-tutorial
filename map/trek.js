@@ -9,7 +9,7 @@ import { terrainAt, wallAt } from './terrain.js';
 export const TREK = { speed: 30, free: 10, hear: 1200, food: .3, steps: 6, sail: 110, fare: 5, farePer: 100, // กม. ต่อวัน · เกิน free คนเริ่มช้า (สูตร load ใน sim.js ใช้ร่วมกับกองทัพ) · hear = ได้ยินข่าวศึกในรัศมีนี้ · food = ค่าเสบียงคนคุ้มกันต่อคนต่อเดือนที่อยู่บนทาง · ค่าเรือ 5 + 1 ต่อ 100 กม.
   town: 14, sight: 80, drone: 160, chase: 45, touch: 6, max: 16, local: 32, foes: 4, spawn: .22, near: 40, far: 110, wild: 22, life: 60, lost: 300,
   range: 200, prey: 35, fight: 4, news: 90, calm: 40, peace: 5, // town = ระยะที่นับว่าอยู่ในเมือง · calm = วันที่กองเดิมไม่กลับมายุ่ง · peace = วันพักหลังปะทะที่ยังไม่มีกองใหม่ไล่ · local = คนท้องถิ่น (นอกโควตา max) อยู่ในรัศมีนี้รอบตัวเรา ให้เห็นคนเดินตอนซูมใกล้ · wild = โจรไม่ตั้งซุ่มใกล้เมืองกว่านี้
-  regrow: 720, den: [8, 20], load: 20, loadFar: 300, loadMax: 2.5, hire: 5, hirePay: 10, wage: .2, guard0: 10, guardFame: 5, guardMax: 200, find: .3 };
+  npc: true, regrow: 720, den: [8, 20], load: 20, loadFar: 300, loadMax: 2.5, hire: 5, hirePay: 10, wage: .2, guard0: 10, guardFame: 5, guardMax: 200, find: .3 };
 export const BANDS = { // w = ความถี่ที่เจอ · speed = กม. ต่อวันตอนรีบ (เดินทางปกติ 80%)
   forest: { name: 'โจรป่า', icon: 'bandit', n: [3, 7], speed: 24, foe: true, w: 5 }, desert: { name: 'ทหารหนีทัพ', icon: 'bandit', n: [7, 14], speed: 22, foe: true, w: 2 }, rider: { name: 'โจรม้า', icon: 'rider', n: [3, 5], speed: 35, foe: true, w: 1 },
   trader: { name: 'กองคาราวาน', icon: 'trader', n: [6, 14], speed: 20, w: 5, meet: 'meetTrader' }, patrol: { name: 'กองลาดตระเวน', icon: 'patrol', n: [15, 40], speed: 32, w: 4, meet: 'meetPatrol' }, folk: { name: 'ชาวบ้านอพยพ', icon: 'folk', n: [4, 12], speed: 15, w: 2, meet: 'meetFolk' },
@@ -113,9 +113,16 @@ export function seek(st, geo, h, id) {
 }
 const toward = (geo, b, to, d) => { const L = km(b.pos, to), p = L <= d ? [...to] : lerp(b.pos, to, d / L); if (!walkAt(geo, ...p) && walkAt(geo, ...b.pos)) return false; b.pos = p; return true; };
 const away = (geo, b, from, d) => toward(geo, b, lerp(from, b.pos, 1 + 300 / Math.max(1, km(from, b.pos))), d);
+// ตัวเอกเป็น NPC (TREK.npc): ผู้เล่นไม่สั่งเดินแล้ว เขาอยู่ประจำเมืองของตัวเอง ถ้ายังไม่มีก็เมืองที่อยู่ตอนนี้ อยู่นอกเมืองเมื่อไหร่ก็เดินกลับเอง
+// ponytail: ทางบกไปไม่ถึง (ต้องลงเรือ) ก็ย้ายไปเลย ไม่จำลองการนั่งเรือกลับ
+export function home(st, geo, h) {
+  if (h.way || h.seek || h.ride || h.sail || h.raid) return; let to = h.town?.live ? [h.town.lon, h.town.lat] : null; if (to ? km(h.pos, to) < 3 : h.inTown != null) return;
+  if (!to) { let bd = 1e9; for (const s of geo.seats) { const d = km(h.pos, [s.lon, s.lat]); if (d < bd) { bd = d; to = [s.lon, s.lat]; } } }
+  if (!goTo(st, geo, h, to[0], to[1]).ok) { h.pos = h.was = to; h.inTown = townAt(st, geo, h.pos); }
+}
 // หนึ่งวัน: ทุกกองและตัวเราขยับพร้อมกันเป็นช่วงย่อย เจอกันเมื่อไหร่เวลาหยุดให้ตัดสินใจ คืนรายการข่าว (ถ้ามี)
 export function trekDay(st, geo, h) {
-  place(st, geo, h); if (!h.way && !h.seek && !h.ride && !h.sail) scene(st, h); if (h.dead || h.event) return; if (st.day % REST === 0 && st.day % RULES.monthDays) h.acts = Math.min(ACTS, h.acts + 1); const day = st.day, from = h.inTown, moving = !!(h.way || h.seek), say = []; if (moving && !h.sail) h.road = (h.road || 0) + 1; h.was = h.pos; for (const b of h.bands) b.was = b.pos;
+  place(st, geo, h); if (TREK.npc && !h.event) home(st, geo, h); if (!h.way && !h.seek && !h.ride && !h.sail) scene(st, h); if (h.dead || h.event) return; if (st.day % REST === 0 && st.day % RULES.monthDays) h.acts = Math.min(ACTS, h.acts + 1); const day = st.day, from = h.inTown, moving = !!(h.way || h.seek), say = []; if (moving && !h.sail) h.road = (h.road || 0) + 1; h.was = h.pos; for (const b of h.bands) b.was = b.pos;
   for (const b of h.bands) if (BANDS[b.k].foe && day - b.born >= TREK.life) { if (b.den) b.back = true; else b.n = 0; }
   h.bands = h.bands.filter(b => km(b.pos, h.pos) < (BANDS[b.k].local ? TREK.local * 2 : TREK.lost) && b.n > 0); if (h.sail) h.bands = []; locals(st, geo, h);
   if (!h.sail) for (let k = 0; k < 2; k++) if (rnd(h) < TREK.spawn) spawn(st, geo, h, false, k); // สองรอบต่อวัน: กองที่ถึงเมืองแล้วเข้าเมืองไป ต้องมีกองใหม่ออกมาแทนให้ทัน
