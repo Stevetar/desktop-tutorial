@@ -352,6 +352,8 @@ function heroSay(r, id) {
   saveSim(); commitSim(false); renderHero();
 }
 // the player types what they do in an event: the model matches it to a choice and rates how fitting it is, the game's formulas decide, then the model tells the outcome as a scene
+// declared here, above every caller: the first renderHero runs during start-up, and a save that was waiting on an event read `sample` before its old declaration further down (start-up died, map blank, no AI)
+let sample = null;
 let actBusy = false, actDraft = '', told = null;
 // the narrator: once per scene the model rewrites the opening so it follows from the story so far; the plain text shows until it arrives and stays if the call fails
 const tellKey = () => `${sim.hero.event}:${sim.hero.beat}:${sim.hero.log.length}`;
@@ -1749,7 +1751,7 @@ setInterval(() => { if (db && pending.size) patches.filter(p => pending.has(p.ep
 
 // ---------- in-map host: the page asks Claude (viewer's own account) to run the RP; chat + story memory live in the db ----------
 let hostTier = 'default'; // 'inherit' (the model the viewer uses in their Claude app) when the viewer supports it
-let sample = null, chatMsgs = [], memory = '', chatCtl = null, rulesCache = null, live = null;
+let chatMsgs = [], memory = '', chatCtl = null, rulesCache = null, live = null;
 const enc = new TextEncoder(), bytes = t => enc.encode(t).length;
 const known = s => (state.explored || []).some(([x, y, r]) => Math.hypot(x - s.lon, y - s.lat) < r);
 const PATCH_RE = /```\s*worldpatch\s*\n([\s\S]*?)```/, MEM_RE = /```\s*memory(-full)?\s*\n([\s\S]*?)```/, MEM_MAX = 12000, CHOICE_RE = /```\s*choices\s*\n([\s\S]*?)```/;
