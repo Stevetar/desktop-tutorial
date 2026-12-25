@@ -1101,7 +1101,7 @@ function armyInfo(a) {
   const mods = modifiers(state, a.owner).filter(m => ['land', 'all'].includes(m.type));
   const order = el('button', 'สั่งการหน่วยนี้ทางแชท', 'gold'); order.onclick = () => { $('chatIn').value = `สั่ง${a.label}${a.owner === PLAYER ? '' : ' (' + fac.name + ')'}: `; grow(); openDock(true); $('chatIn').focus(); };
   info.replaceChildren(el('h3', `${'★'.repeat(a.stars || 0)} ${a.label}`), el('p', fac?.name || a.owner, 'dim'),
-    el('p', `กำลังพล ${fmt(a.men)} นาย · กำลังรบ ${fmt(a.power)}`), ...(SIM ? [armyRoad(a.id)] : []), el('p', `เทค ${a.tech} · ${LAND_TECH[a.tech] || ''}`), el('p', `ขวัญกำลังใจ ${Math.round(a.morale)}%${a.battle ? ' · ⚔ กำลังรบ' : ''}`),
+    el('p', `กำลังพล ${fmt(a.men)} นาย · กำลังรบ ${fmt(a.power)}`), ...(SIM ? [el('small', `ซูมเข้าจะเห็นเป็นแถวทหาร 1 ตัว = ${fmt(troopPer(a.men))} นาย`)] : []), ...(SIM ? [armyRoad(a.id)] : []), el('p', `เทค ${a.tech} · ${LAND_TECH[a.tech] || ''}`), el('p', `ขวัญกำลังใจ ${Math.round(a.morale)}%${a.battle ? ' · ⚔ กำลังรบ' : ''}`),
     ...(near ? [el('p', `ใกล้ ${near.name}`, 'dim')] : []),
     ...(a.path ? (() => { const end = a.path.at(-1), dest = state.sites.find(s => Math.hypot(s.lon - end[0], s.lat - end[1]) < .3); return [el('p', `🚩 กำลังเดินทัพ${dest ? 'ไป ' + dest.name : ''} · ถึงในอีก ${Math.max(0, Math.ceil(a.dep + a.days - simDay))} วัน${a.via?.length ? ' · ทางช้าเพราะผ่าน ' + a.via.join(' ') : ''}`)]; })() : []),
     ...(a.general ? [el('p', `แม่ทัพ: ${a.general.name} · ฝีมือ ${'★'.repeat(a.general.skill) || '-'} (+${a.general.skill * 10}%)`)] : []),
@@ -1648,6 +1648,28 @@ function drawMarch(a, lon, lat) { // dashed route from where the army is now to 
   const [bx, by] = route.at(-1), [px, py] = route.at(-2) || [bx - 1, by], an = Math.atan2(by - py, bx - px);
   ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx - 12 * Math.cos(an - .45), by - 12 * Math.sin(an - .45)); ctx.lineTo(bx - 12 * Math.cos(an + .45), by - 12 * Math.sin(an + .45)); ctx.fill();
 }
+// up close an army is its men: one pixel figure per TROOP.per men (more men per figure when the army is huge, so never over TROOP.max figures), drawn in ranks by unit type
+// in battle the two sides stand apart and face each other, gun lines smoke and the front ranks push. ponytail: a picture of the numbers only, the sim's formula decides everything
+const TROOP = { min: 250, per: 100, max: 60 }, troopCols = men => clamp(Math.ceil(Math.sqrt(Math.ceil(men / troopPer(men)) * 2)), 4, 8), troopKind = tech => tech >= 9 ? 'armor' : tech >= 3 ? 'gun' : 'spear', TROOPS = {};
+const troopPer = men => Math.max(TROOP.per, Math.ceil(men / TROOP.max / 100) * 100);
+function troopImg(kind, col, f) {
+  const key = kind + col + f; if (TROOPS[key]) return TROOPS[key];
+  const w = kind === 'armor' ? 10 : 6, c = document.createElement('canvas'); c.width = w; c.height = 8; const g = c.getContext('2d'), px = (k, x, y, a = 1, b = 1) => { g.fillStyle = k; g.fillRect(x, y, a, b); };
+  if (kind === 'armor') { px('#4a5a3a', 1, 3, 8, 3); px(col, 3, 1, 4, 2); px('#2a3320', 7, 2, 3, 1); px('#23272c', 1, 6, 8, 2); px('#6b7078', 2 + f, 6, 1, 1); px('#6b7078', 5 + f, 6, 1, 1); }
+  else { px('#e6c66a', 2, 0, 2, 1); px('#c9a444', 1, 1, 4, 1); px('#e8c39a', 2, 2, 2, 1); px(col, 1, 3, 4, 3); px('#00000044', 1, 5, 4, 1); px('#3a2a1a', f ? 2 : 1, 6, 1, 2); px('#3a2a1a', f ? 3 : 4, 6, 1, 2);
+    if (kind === 'spear') { px('#eef2f4', 5, 0, 1, 2); px('#6b4a2a', 5, 2, 1, 6); } else { px('#23272c', 4, 3, 1, 1); px('#23272c', 5, 1, 1, 2); } }
+  return TROOPS[key] = c;
+}
+function drawTroops(a, x, y, all) {
+  const col = state.factions[a.owner]?.color || '#bbb', per = troopPer(a.men), P = 2, f = Math.floor(now / 200) % 2, here = a.battle ? all.filter(o => o.battle && o.lon === a.lon && o.lat === a.lat) : [a];
+  const owners = [...new Set(here.map(o => o.owner))], side = owners.indexOf(a.owner) % 2, face = a.battle ? (side ? -1 : 1) : 1, mates = here.filter(o => o.owner === a.owner), row0 = mates.slice(0, mates.indexOf(a)).reduce((n, o) => n + Math.ceil(Math.ceil(o.men / troopPer(o.men)) / troopCols(o.men)) + 1, 0), COLS = troopCols(a.men);
+  const cw = 7 * P + 2, ch = 9 * P + 1, cx = x + (a.battle ? (side ? 1 : -1) * (COLS * cw / 2 + 9 * P) : 0) - COLS * cw / 2, cy = y - 44 - row0 * ch; let i = 0; ctx.imageSmoothingEnabled = false;
+  for (const u of [...a.units].sort((p, q) => q.tech - p.tech)) { const kind = troopKind(u.tech), n = Math.max(1, Math.round(u.count / per)), w = kind === 'armor' ? 10 : 6;
+    for (let k = 0; k < n; k++, i++) { const c = i % COLS, rw = Math.floor(i / COLS), col2 = face > 0 ? COLS - 1 - c : c, front = c === 0, push = a.battle && front && kind !== 'gun' ? (f ? face * P : 0) : 0, bob = a.path && (i + f) % 2 ? -1 : 0;
+      const px = Math.round(cx + col2 * cw + push), py = Math.round(cy - rw * ch + bob), img = troopImg(kind, col, a.path || a.battle ? (i + f) % 2 : 0);
+      if (face < 0) { ctx.save(); ctx.translate(px + w * P, py); ctx.scale(-1, 1); ctx.drawImage(img, 0, 0, w * P, 8 * P); ctx.restore(); } else ctx.drawImage(img, px, py, w * P, 8 * P);
+      if (a.battle && kind !== 'spear' && !RM.matches) { const ph = (now / 900 + i * .37) % 1; if (ph < .35 && c < 3) { ctx.fillStyle = `rgba(240,240,230,${.6 * (1 - ph / .35)})`; ctx.beginPath(); ctx.arc(px + (face > 0 ? w * P + 2 : -2) + face * ph * 10, py + 3 * P - ph * 8, 2 + ph * 6, 0, 7); ctx.fill(); } } } }
+}
 function drawCounters() {
   counterHits = [];
   if (cam.s < 6) return;
@@ -1664,7 +1686,7 @@ function drawCounters() {
     const x = X(lon), y = Y(lat); if (!onScreen(x, y, 80)) continue;
     const off = cam.s > 700 ? cityR(anim.sites[state.sites.find(s => s.lon === a.lon && s.lat === a.lat)?.id]?.n || 20) * cam.s + 10 : 14;
     const cy = place(x - 30, y + off, false); if (SIM && sim.hero && cam.s > 90) { const c = sprite(UNIT.army), u = clamp(cam.s / 900, 1, 2.2) / c.k; ctx.imageSmoothingEnabled = false; ctx.drawImage(c, Math.round(x + 34), Math.round(cy + 10 - c.height * u), c.width * u, c.height * u); }
-    counterHits.push(['army', [a], counter(x - 30, cy, a, false)]);
+    counterHits.push(['army', [a], counter(x - 30, cy, a, false)]); if (SIM && cam.s >= TROOP.min) drawTroops(a, x, y, stacksCache);
   }
   if (cam.s > 600) return; // up close the ship sprites speak for themselves
   const groups = []; // one counter per owner per cluster of nearby fleets
