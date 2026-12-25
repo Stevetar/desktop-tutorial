@@ -680,7 +680,12 @@ for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev
 const X = lon => (lon - cam.lon) * cam.s + W / 2, Y = lat => (cam.lat - lat) * cam.s + H / 2;
 const S_MIN = 1, S_MAX = 9000; // ponytail: no wrap at the date line; the Pacific edge just stops
 // in the new world the camera stays over the region (REGION in sim.js): no zooming out to the whole globe, no panning past its edges
-function clampCam() { const B = SIM ? REGION : WB, lo = SIM ? Math.min(W / (B.lon1 - B.lon0), H / (B.lat1 - B.lat0)) * .8 : S_MIN; cam.s = clamp(cam.s, Math.max(S_MIN, lo), S_MAX); cam.lon = clamp(cam.lon, B.lon0, B.lon1); cam.lat = clamp(cam.lat, B.lat0, B.lat1); }
+function clampCam() {
+  if (!SIM) { cam.s = clamp(cam.s, S_MIN, S_MAX); cam.lon = clamp(cam.lon, WB.lon0, WB.lon1); cam.lat = clamp(cam.lat, WB.lat0, WB.lat1); return; }
+  // ponytail: the screen edges, not just the centre, stay inside REGION, so nothing west of Burma is ever on screen
+  const B = REGION, lo = Math.max(W / (B.lon1 - B.lon0), H / (B.lat1 - B.lat0)); cam.s = clamp(cam.s, Math.max(S_MIN, lo), S_MAX);
+  const dx = W / 2 / cam.s, dy = H / 2 / cam.s; cam.lon = clamp(cam.lon, B.lon0 + dx, Math.max(B.lon0 + dx, B.lon1 - dx)); cam.lat = clamp(cam.lat, B.lat0 + dy, Math.max(B.lat0 + dy, B.lat1 - dy));
+}
 function flyTo(lon, lat, s, dur = 1600) { cam.fly = RM.matches ? null : { a: { lon: cam.lon, lat: cam.lat, s: cam.s }, b: { lon, lat, s }, t0: now, dur }; if (RM.matches) Object.assign(cam, { lon, lat, s }); }
 // px from the middle of the screen up to the middle of the part of the map left free by the header, the dock and the hero panel
 const midOff = () => { const under = Math.max(0, ...['dock', 'hero'].map(id => $(id).getBoundingClientRect()).map(r => r.width > W * .7 && r.top > H * .3 ? H - r.top : 0)); return (under - $('top').getBoundingClientRect().bottom) / 2; };
