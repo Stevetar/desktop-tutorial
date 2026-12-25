@@ -1,7 +1,7 @@
 import { WB, RES_W, WCOLS, WROWS, LAND, SEED, PLAYER as P0, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, marchPos, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
 import { eraWorld, ERAS, LAYOUT } from './era.js';
 import { chronicle } from './history.js';
-import { newHero, act as heroAct, monthEnd, choose, actPrompt, actRead, scenePrompt, tellPrompt, STORY, TYPED, ACTIONS, EVENTS as HEV, KIT, gearUp, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, REST, IN_TOWN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise } from './hero.js';
+import { newHero, act as heroAct, monthEnd, choose, actPrompt, actRead, scenePrompt, tellPrompt, cues, raise, cuePrompt, STORY, TYPED, ACTIONS, EVENTS as HEV, KIT, gearUp, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, REST, IN_TOWN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise } from './hero.js';
 const CARE_BTN = { census: `📜 สักเลก ${CARE.census.cost}฿`, patrol: '🗡 ปราบโจร', temple: `🛕 บูรณะวัด ${CARE.temple.cost}฿`, grain: `🌾 ซื้อข้าว ${CARE.grain.cost}฿`, canal: `🚣 ขุดคลอง ${CARE.canal.cost}฿`, office: `🏛 ตั้งกรมการ ${CARE.office.cost}฿` };
 import { command, PRICE, maxLv, seaWay, landWay, tradeGain, pirateOdds, campOf, UNIT_TYPES, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, armyCost, marchSpeed, pathDays, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, goodsBook, envoyScore, ENVOY, REGION, inRegion, missionScore, ASKS, PLEDGE, TRAITS, MAIL, factionBook, pactWith, matsFor, honor as simHonor, migrate, TERRAIN, oreOdds, freeShips, lairOdds } from './sim.js';
 import { TREK, BANDS, bandSpeed, seek, target, fightOdds, place, goTo, halt, trekDay, goHome, heroSpeed, wages, claimOre, dens, raid, might as trekMight } from './trek.js';
@@ -304,9 +304,22 @@ function townActs(o) {
 }
 // after every sim day: a town under construction is finished on its day; a new month restores the actions, runs the town's month and may raise an event, which stops the clock (true = stop stepping)
 function heroDay() { const h = sim.hero; if (!h) return false; const gen = h.gen; if (heroMonth()) { if (h.gen !== gen) goHome(sim, geo, h); return true; } return heroTrek(); }
+// events follow the situation, never a timer over a random pool: once a day hero.js cues() lists what is really the case now (low granary, people fleeing, war …).
+// With the model, it reads the state, picks which of those matters most and opens the scene; without it the most urgent one comes up. Choices and effects stay the game's
+let cueBusy = false;
+async function heroCue() {
+  const h = sim.hero, list = cues(sim, h); if (!list.length || cueBusy) return;
+  const came = () => { setRunning(false); saveSim(); renderHero(); };
+  if (!sample || list[0].id === 'calling') { if (raise(sim, h, list[0].id)) came(); return; }
+  cueBusy = true; let pick = list[0].id, text = '';
+  try { const r = await sample.json(cuePrompt(h, sim, list), { modelTier: 'quick', cache: false }); if (list.some(c => c.id === r?.pick)) pick = r.pick; text = String(r?.text || '').trim(); } catch (e) { /* the most urgent one, plain text */ }
+  cueBusy = false; if (sim.hero !== h || !(raise(sim, h, pick) || raise(sim, h, list[0].id))) return;
+  if (text && h.event === pick) told = { key: tellKey(), text: text.slice(0, 1200) }; came();
+}
 // one day on the road (trek.js). A walk ordered while the clock was stopped stops it again a day after arriving, so the last leg is seen
 function heroTrek() {
   const h = sim.hero, road = () => h.way || h.seek || h.ride, still = !road(), news = trekDay(sim, geo, h); if (news) toast(news);
+  if (!h.event && !road()) heroCue();
   if (h.event) { setRunning(false); return true; }
   if (!road()) unfold(); if (h.auto && still) { h.auto = false; setRunning(false); return true; } return false;
 }
@@ -484,7 +497,7 @@ function renderHero() {
     const E = HEV[h.event]; $('toasts').replaceChildren();
     const ta = el('textarea'), go = btn(actBusy ? '…' : '✍ ลงมือ', () => heroActSend(ta.value), 'gold', actBusy ? 'กำลังอ่าน' : ''); ta.rows = 2; ta.value = actDraft; ta.maxLength = TYPED.max; ta.placeholder = sample ? 'พิมพ์ว่าคุณทำอะไร ด้วยคำของคุณเอง เช่น เปิดไฟฉายส่องหน้าหัวหน้าโจรแล้วประกาศว่าข้าคือเทวดา' : 'พิมพ์เองได้เมื่อเปิดในหน้า artifact บน claude.ai'; ta.oninput = () => { actDraft = ta.value; };
     heroTell();
-    ev.replaceChildren(el('b', E.title), el('p', told?.key === tellKey() && told.text || (typeof E.text === 'function' ? E.text(h, sim.day) : E.text)), row(ta, go), el('small', 'หรือเลือกทางลัด'), ...E.choices.map((c, k) => { const no = c.need?.(h, sim), p = c.odds ? c.odds[0] : c.tip?.(h), tip = p != null && h.ai?.trust >= KIT.advise ? ` · ${h.ai.name}: ${Math.round(p * 100)}%` : ''; return btn(c.label + tip + (no ? ` (${no})` : ''), () => { const r = choose(h, k, sim.day, sim, geo); if (r.ok) heroDone = r; heroSay(r); if (!h.way && !h.ride) unfold(); }, null, no || ''); }));
+    ev.replaceChildren(...[el('b', E.title), el('p', told?.key === tellKey() && told.text || (typeof E.text === 'function' ? E.text(h, sim.day) : E.text)), HEV[h.event] === E && h.why && h.last === h.event && el('small', `สถานการณ์: ${h.why}`), row(ta, go), el('small', 'หรือเลือกทางลัด'), ...E.choices.map((c, k) => { const no = c.need?.(h, sim), p = c.odds ? c.odds[0] : c.tip?.(h), tip = p != null && h.ai?.trust >= KIT.advise ? ` · ${h.ai.name}: ${Math.round(p * 100)}%` : ''; return btn(c.label + tip + (no ? ` (${no})` : ''), () => { const r = choose(h, k, sim.day, sim, geo); if (r.ok) heroDone = r; heroSay(r); if (!h.way && !h.ride) unfold(); }, null, no || ''); })].filter(Boolean));
   } else if (heroJump) { // skipping years: the family policy stands in for the monthly choices; the risks are shown before every skip
     const risks = skipRisks(sim, h);
     ev.replaceChildren(el('b', '⏩ ข้ามเวลา'), el('p', `เลือกนโยบายตระกูลแล้วเลือกจำนวนปี โลกยังเดินตามปกติ แต่คุณไม่ได้เลือกการกระทำรายเดือน รายได้เหลือ ${SKIP.income * 100}% ของที่เคยหาได้ (ตอนนี้เฉลี่ยเดือนละ ${Math.max(0, Math.round(h.avg || 0))} บาท) การข้ามหยุดเองเมื่อมีศึกหรือมีเรื่องให้ตัดสินใจ`),

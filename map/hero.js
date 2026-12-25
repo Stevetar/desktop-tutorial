@@ -768,13 +768,47 @@ Object.assign(EVENTS, {
   s_canal: viaRule('canal', 'นายช่างเสนอขุดคลอง', 'นายช่างเอาไม้ขีดแนวบนพื้นดินให้คุณดู ถ้าขุดคลองจากลำน้ำมาถึงทุ่งด้านนี้ นาที่เคยรอฝนจะทำได้ทุกปี', 'ขุดคลอง', 'ไพร่ลงแรงขุดกันทั้งฤดูแล้ง น้ำไหลเข้าทุ่งเป็นครั้งแรก'),
   s_office: viaRule('office', 'งานเมืองล้นมือ', 'เรื่องร้องเรียนกองอยู่หน้าเรือนคุณทุกเช้า ตั้งแต่ควายหายถึงโจรปล้น ขุนนางเก่าคนหนึ่งเสนอตัวตั้งกรมการช่วยรับเรื่องแทน', 'ตั้งกรมการเมือง', 'กรมการเริ่มว่าความแทนคุณ เรื่องจุกจิกหายไปจากหน้าเรือน'),
 });
-const SCENES = Object.keys(EVENTS).filter(id => id.startsWith('s_'));
-// เรียกทุกวันตอนอยู่ในเมืองและไม่ได้เดินทาง: ถึงรอบก็ส่งฉากหนึ่งมา (เหตุการณ์เดิมหรือข้อเสนอ) คืน id หรือ null
-export function scene(st, h) {
-  if (h.dead || h.event || h.inTown == null || st.day - (h.beat ?? -1e9) < STORY.gap) return null; h.beat = st.day; if (!h.job) return h.event = 'calling';
-  const seen = h.seen ??= {}, ids = [...Object.keys(EVENTS).filter(id => open(h, id)), ...SCENES.filter(id => EVENTS[id].when(h, st))].filter(id => st.day - (seen[id] ?? -1e9) >= STORY.again);
-  if (!ids.length) return null; const id = ids[int(h, 0, ids.length - 1)]; seen[id] = st.day; return h.event = h.last = id;
+// ---------- เหตุการณ์ตามสถานการณ์ (ผู้ใช้สั่ง: เอาเหตุการณ์วนออกให้หมด เรื่องต้องมาจากสภาพจริง และให้ AI วิเคราะห์) ----------
+// ไม่มีการสุ่มจากกองเหตุการณ์อีกแล้ว: เรื่องจะเกิดก็ต่อเมื่อเงื่อนไขใน CUES เป็นจริงตอนนั้น (คืนประโยคบอกสภาพจริงพร้อมตัวเลข) เรียงตามความเร่งด่วน
+// AI อ่านสภาพแล้วเลือกว่าเรื่องไหนควรมาก่อนและเล่าเปิดฉาก (cuePrompt) แต่ทางเลือกและผลยังเป็นของเกม · ไม่มี AI ก็หยิบเรื่องเร่งด่วนที่สุด
+const myTown = (h, st) => h.town?.live && st?.countries?.[TOWN.id] ? h.town : null, foesOf = st => (st?.wars || []).filter(w => w.includes(TOWN.id)).map(w => w[0] === TOWN.id ? w[1] : w[0]);
+const viaTown = (title, text, picks) => ({ auto: true, title, text, choices: [...picks.map(([label, what, v, done]) => ({ label, e: (st, geo, h) => { const r = rule(st, geo, h, what, typeof v === 'function' ? v(st) : v); return [r.ok ? done : r.reason, {}]; } })), { label: 'ยังไม่ทำอะไร', e: later }] });
+Object.assign(EVENTS, {
+  s_war: viaTown('ข่าวศึกมาถึงเมือง', 'ม้าเร็วควบเข้าประตูเมืองตั้งแต่ฟ้ายังไม่สาง ข้าศึกประกาศจะมาเหยียบเมืองนี้ กรมการเมืองมารอฟังคำสั่งของคุณ', [['เกณฑ์ไพร่ 200 คนขึ้นรักษาเมือง', 'recruit', 200, 'กลองเกณฑ์ดังทั้งเมือง ชายฉกรรจ์ถูกเรียกมารับอาวุธ'], ['ส่งคนไปเจรจาขอสงบศึก', 'peace', st => foesOf(st)[0], 'ทูตถือสาส์นออกจากเมืองไปแล้ว']]),
+  s_flee: viaTown('ไพร่หนีเข้าป่า', 'เรือนร้างเพิ่มขึ้นทุกคุ้ม สมุห์บัญชีว่าคนหนีเพราะภาษีและการเกณฑ์แรง ถ้าปล่อยไว้กำลังคนของเมืองจะหดลงเรื่อย ๆ', [['ลดภาษีลงเป็นอัตราเบา', 'tax', 'low', 'ประกาศลดภาษีถูกอ่านที่ตลาด คนเริ่มกลับมา'], ['ลดการเกณฑ์แรงเหลือปีละ 4 เดือน', 'levy', '4', 'ไพร่ได้กลับไปทำนาของตัวเองมากขึ้น']]),
+});
+const CUES = {
+  calling: h => !h.job && 'ตัวเอกยังไม่มีงานเลี้ยงตัว',
+  s_war: (h, st) => myTown(h, st) && foesOf(st).length && `เมืองกำลังรบกับ${foesOf(st).map(f => st.countries[f]?.name || f).join(' และ ')} กำลังคนที่เรียกได้ ${Math.round(st.countries[TOWN.id].manpower)} คน`,
+  s_grain: (h, st) => { const T = myTown(h, st); return T && townOk(h, st, 'grain') && (T.rice ?? CARE.rice0) < STORY.lowRice && `ข้าวในยุ้งเหลือ ${T.rice ?? CARE.rice0} เดือน${T.starve ? ' ชาวเมืองเริ่มอดอยาก' : ''}`; },
+  s_flee: (h, st) => { const T = myTown(h, st), co = T && st.countries[TOWN.id]; return T && (T.flee ?? 0) >= CARE.fleeBad && ((co.taxRate ?? 1) > TAX.low[0] || (co.levy ?? 6) > 4) && `ไพร่หนี ${Math.round(T.flee)}% ภาษี${Object.values(TAX).find(v => v[0] === (co.taxRate ?? 1))?.[1] || 'ปกติ'} เกณฑ์แรงปีละ ${co.levy ?? 6} เดือน`; },
+  s_temple: (h, st) => { const T = myTown(h, st); return T && townOk(h, st, 'temple') && (T.calm ?? CARE.calm0) < STORY.lowCalm && `ความสงบของเมืองเหลือ ${Math.round(T.calm ?? CARE.calm0)}`; },
+  s_office: (h, st) => { const T = myTown(h, st); return T && townOk(h, st, 'office') && T.bandits && 'โจรชุมรอบเมืองและยังไม่มีกรมการพอดูแล'; },
+  s_canal: (h, st) => { const T = myTown(h, st); return T && townOk(h, st, 'canal') && (T.rice ?? CARE.rice0) < CARE.rice0 && `ข้าวในยุ้งมีแค่ ${T.rice ?? CARE.rice0} เดือน นาไม่พอเลี้ยงเมือง และมีเงินพอขุดคลอง`; },
+  s_census: (h, st) => { const T = myTown(h, st); return T && townOk(h, st, 'census') && foesOf(st).length && 'มีศึกแต่บัญชีไพร่ไม่ครบ เรียกคนได้น้อยกว่าที่ควร'; },
+  s_rally: (h, st) => !h.town && (h.folk || 0) < TOWN.folk && A_OK(h, 'rally', null, st) && `ชื่อเสียง ${h.fame} มีคนพร้อมตาม ${h.folk || 0} จาก ${TOWN.folk} ครัวเรือนที่ต้องใช้ตั้งเมือง`,
+  s_rice: (h, st) => !h.town && (h.folk || 0) > 0 && (h.rice || 0) < TOWN.rice && A_OK(h, 'rice', null, st) && `มีคนตาม ${h.folk} ครัวเรือน แต่ข้าวมีแค่ ${h.rice || 0} จาก ${TOWN.rice} เดือนที่ต้องใช้ตั้งเมือง`,
+  s_marry: (h, st) => A_OK(h, 'marry', null, st) && `ยังโสด ชื่อเสียง ${h.fame} และมีเงินพอสินสอด`,
+  s_pupil: (h, st) => !h.kids?.length && A_OK(h, 'pupil', null, st) && 'ยังไม่มีผู้สืบทอดตระกูล',
+};
+// เรื่องที่สภาพตอนนี้เรียกร้อง (เรียงตามความเร่งด่วน) ว่างถ้ายังไม่ถึงรอบ ไม่ได้อยู่ในเมือง หรือไม่มีอะไรต้องตัดสินใจ
+export function cues(st, h) {
+  if (h.dead || h.event || h.inTown == null || st.day - (h.beat ?? -1e9) < STORY.gap) return []; const seen = h.seen ??= {};
+  return Object.keys(CUES).filter(id => st.day - (seen[id] ?? -1e9) >= STORY.again).map(id => ({ id, why: CUES[id](h, st) })).filter(c => c.why);
 }
+// ยกเรื่องหนึ่งขึ้นมาให้ตัดสินใจ (id ต้องมาจาก cues) เก็บสภาพจริงไว้ใน h.why ให้หน้าจอและ AI ใช้
+export function raise(st, h, id) { const c = cues(st, h).find(c => c.id === id); if (!c) return null; h.seen[id] = h.beat = st.day; h.why = c.why; return h.event = h.last = id; }
+// ไม่มี AI: เรื่องเร่งด่วนที่สุดก่อน
+export const scene = (st, h) => { const c = cues(st, h)[0]; return c ? raise(st, h, c.id) : null; };
+// AI วิเคราะห์สถานการณ์: เลือกเรื่องจากรายการที่เกมยืนยันว่าเป็นจริง แล้วเขียนบทเปิดฉาก ห้ามแต่งเรื่องนอกรายการ
+export const cuePrompt = (h, st, list) => `คุณเป็นผู้คุมเกมบริหารอาณาจักรสมัยอยุธยา อ่านสถานการณ์แล้วเลือกเรื่องเดียวที่ควรมาถึงผู้เล่นตอนนี้ จากรายการเท่านั้น (ทุกข้อเป็นจริงในเกมตอนนี้) เลือกเรื่องที่สำคัญและเข้ากับเรื่องที่ผ่านมาที่สุด
+ตัวเอก: ${selfOf(h)}
+เรื่องที่ผ่านมา (เก่าไปใหม่):
+${h.log.slice(-5).map(l => '- ' + l.text).join('\n') || '- เพิ่งมาถึงยุคนี้'}
+รายการ:
+${list.map(c => `${c.id}: ${EVENTS[c.id].title} · สภาพจริง: ${c.why} · ทางเลือกที่ผู้เล่นจะได้: ${EVENTS[c.id].choices.map(x => x.label).join(' / ')}`).join('\n')}
+
+ตอบเป็น JSON object เท่านั้น: {"pick": "รหัสเรื่องจากรายการ", "text": "บทเปิดฉาก 3 ถึง 5 ประโยค ภาษาไทย บุรุษที่สอง มีภาพ เสียง และคำพูดของคน อ้างตัวเลขจากสภาพจริง ห้ามเปลี่ยนข้อเท็จจริง ห้ามบอกผลของทางเลือก จบตรงที่ต้องตัดสินใจ"}`;
 // AI ผู้เล่าเรื่อง: เขียนบทเปิดฉากให้ต่อเนื่องกับเรื่องที่ผ่านมา ห้ามเปลี่ยนข้อเท็จจริงหรือทางเลือก (เกมยังตัดสินเอง)
 export const tellPrompt = (h, st) => { const E = EVENTS[h.event]; return `คุณเป็นผู้เล่าเรื่องของเกมโรลเพลย์ประวัติศาสตร์ไทยสมัยอยุธยา เขียนบทเปิดฉากใหม่ 3 ถึง 5 ประโยค ภาษาไทย บุรุษที่สอง ("คุณ") มีภาพ เสียง กลิ่น และคำพูดของคนในฉาก ให้ต่อเนื่องกับเรื่องที่ผ่านมา
 ตัวผู้เล่น: ${selfOf(h)}
