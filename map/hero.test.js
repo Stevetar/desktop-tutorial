@@ -86,10 +86,10 @@ const run = (st, g, h, months, pick = 1) => { for (let d = 0; d < months * 30; d
   const cap = st.settlements.find(t => t.prov === h.prov), day = st.day; T.rice = .5; T.calm = 60; let pop = cap.pop; townMonth(st, g, h); assert(T.starve && T.rice === 0 && T.calm < 60 && cap.pop < pop, 'ข้าวหมดต้องอดอยาก');
   st.day = 3600; townMonth(st, g, h); st.day = day; assert(T.rice > 5 && !T.starve && /เก็บเกี่ยว/.test(h.log.map(l => l.text).join()), 'ต้นปีต้องได้ข้าว');
   T.calm = 20; sc.treasury = 100; townMonth(st, g, h); assert(T.bandits && sc.treasury < 100, 'โจรต้องปล้นคลัง');
-  h.money = 0; assert.match(rule(st, g, h, 'census').reason, /เงิน/); h.money = 1000; const mp = sc.manpower, calm = T.calm, fame = h.fame, rice = T.rice;
-  assert(rule(st, g, h, 'census').ok && sc.manpower > mp && T.calm === calm - 5 && h.money === 950); assert.match(rule(st, g, h, 'census').reason, /ปีละครั้ง/);
+  h.money = 1000; sc.manpower = Math.max(sc.manpower, 200); const mp = sc.manpower, calm = T.calm, fame = h.fame, rice = T.rice;
+  assert(rule(st, g, h, 'census').ok && sc.manpower > mp && T.calm === calm - 5 && h.money === 1000); assert.match(rule(st, g, h, 'census').reason, /ปีละครั้ง/);
   const men = st.armies.filter(a => a.owner === 'hero'), keep = men.map(a => a.prov); men.forEach(a => a.prov = -1); assert.match(rule(st, g, h, 'patrol').reason, /ทหาร/); men.forEach((a, i) => a.prov = keep[i]); assert(rule(st, g, h, 'patrol').ok && T.calm === calm + 5); assert.match(rule(st, g, h, 'patrol').reason, /เดือนนี้/);
-  assert(rule(st, g, h, 'temple').ok && h.money === 750 && h.fame === fame + 5 && T.calm === calm + 10); assert(rule(st, g, h, 'grain').ok && T.rice === rice + 2 && h.money === 650);
+  const mp2 = sc.manpower; assert(rule(st, g, h, 'temple').ok && h.money === 1000 && sc.manpower === mp2 - CARE.temple.work && h.fame === fame + 5 && T.calm === calm + 10); assert(rule(st, g, h, 'grain').ok && T.rice === rice + 2 && h.money === 900);
 }
 { // ตั้งเมืองใหม่หลังเสียเมือง: จุดใหม่ได้ id ไม่ซ้ำ ประเทศ hero ถูกตั้งใหม่ได้
   const [st, g, h] = found('free', 101.6, 15.6); run(st, g, h, 42); assert(h.town.lost, 'ต้องเสียเมืองก่อน'); const old = townSite(h);
@@ -395,3 +395,7 @@ import * as T from './trek.js'; import { dist } from './sim.js';
   h.beat = 1e9; T.place(st, geo, h); h.pos = h.was = [s.lon + .4, s.lat + .3]; h.bands = []; let d = 0; while (d++ < 60 && (h.inTown == null || h.way)) { st.day++; h.event = null; h.bands = h.bands.filter(b => !T.BANDS[b.k].foe); T.trekDay(st, geo, h); }
   assert(h.inTown != null && !h.way && d < 60, 'กลับเข้าเมืองเอง'); const c = geo.seats[geo.index.ayutthaya]; h.town = { live: true, lon: c.lon, lat: c.lat }; const far = () => Math.hypot(h.pos[0] - c.lon, h.pos[1] - c.lat); d = 0; while (d++ < 200 && far() > .05) { st.day++; h.event = null; h.bands = h.bands.filter(b => !T.BANDS[b.k].foe); T.trekDay(st, geo, h); }
   assert(far() <= .05, `กลับไปอยู่เมืองของตัวเอง: ห่าง ${far()} องศา หลัง ${d} วัน`); console.log('npc ok'); }
+// เงินกองเดียว: มีเมืองแล้ว เงินของตัวเอกกับคลังเมืองเท่ากันเสมอ ใครได้หรือจ่ายก็เข้าออกกองเดียว · งานก่อสร้างใช้แรงงาน ไม่ใช้เงิน
+{ const { purse, rule, CARE, TOWN } = await import('./hero.js'), h = gearUp(newHero('ก', 0, 3)), st = { day: 400, countries: { [TOWN.id]: { treasury: 20.5, manpower: 100, capital: 0 } }, settlements: [], armies: [], wars: [] }; h.money = 30; h.town = { live: true };
+  purse(st, h); assert(h.money === 50 && st.countries.hero.treasury === 50.5, 'รวมกอง'); st.countries.hero.treasury -= 10.25; h.money += 5; purse(st, h); assert(h.money === 45 && Math.abs(st.countries.hero.treasury - 45.25) < 1e-9, 'สองฝั่งจ่ายและได้ในกองเดียว');
+  const m = h.money; assert(rule(st, null, h, 'canal').ok && h.money === m && st.countries.hero.manpower === 100 - CARE.canal.work, 'ขุดคลองใช้แรงงาน'); st.countries.hero.manpower = 5; assert.match(rule(st, null, h, 'office').reason, /แรงงาน/); console.log('purse ok'); }

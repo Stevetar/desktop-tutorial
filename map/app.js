@@ -1,8 +1,9 @@
 import { WB, RES_W, WCOLS, WROWS, LAND, SEED, PLAYER as P0, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, marchPos, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
 import { eraWorld, ERAS, LAYOUT } from './era.js';
 import { chronicle } from './history.js';
-import { newHero, act as heroAct, monthEnd, choose, actPrompt, actRead, scenePrompt, tellPrompt, selfPop, cues, raise, cuePrompt, STORY, TYPED, ACTIONS, EVENTS as HEV, KIT, gearUp, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, REST, IN_TOWN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise } from './hero.js';
-const CARE_BTN = { census: `📜 สักเลก ${CARE.census.cost}฿`, patrol: '🗡 ปราบโจร', temple: `🛕 บูรณะวัด ${CARE.temple.cost}฿`, grain: `🌾 ซื้อข้าว ${CARE.grain.cost}฿`, canal: `🚣 ขุดคลอง ${CARE.canal.cost}฿`, office: `🏛 ตั้งกรมการ ${CARE.office.cost}฿` };
+import { newHero, act as heroAct, monthEnd, choose, actPrompt, actRead, scenePrompt, tellPrompt, selfPop, purse, cues, raise, cuePrompt, STORY, TYPED, ACTIONS, EVENTS as HEV, KIT, gearUp, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, REST, IN_TOWN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise } from './hero.js';
+// building works take labour (👷 men from the town's manpower), only buying costs money
+const CARE_BTN = { census: '📜 สักเลก', patrol: '🗡 ปราบโจร', temple: `🛕 บูรณะวัด 👷${CARE.temple.work}`, grain: `🌾 ซื้อข้าว ${CARE.grain.cost}฿`, canal: `🚣 ขุดคลอง 👷${CARE.canal.work}`, office: `🏛 ตั้งกรมการ 👷${CARE.office.work}` };
 import { command, PRICE, maxLv, seaWay, landWay, tradeGain, pirateOdds, campOf, UNIT_TYPES, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, armyCost, marchSpeed, pathDays, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, goodsBook, envoyScore, ENVOY, REGION, inRegion, missionScore, ASKS, PLEDGE, TRAITS, MAIL, factionBook, pactWith, matsFor, honor as simHonor, migrate, TERRAIN, oreOdds, freeShips, lairOdds } from './sim.js';
 import { TREK, BANDS, bandSpeed, seek, target, fightOdds, place, goTo, halt, trekDay, goHome, heroSpeed, wages, claimOre, dens, raid, might as trekMight } from './trek.js';
 import { sprite, kitOf, landmarks, ERA, REALM, UNIT } from './sprites.js';
@@ -287,7 +288,7 @@ function townActs(o) {
   const t = sim.settlements.find(x => 's' + x.id === o.id), co = sim.countries[sim.player]; if (!t || !co) return [];
   const b = (text, fn) => { const e = el('button', text, 'hrel'); e.onclick = fn; return e; }, row = (...k) => { const r = el('div', null, 'acts'); r.append(...k.filter(Boolean)); return r; };
   const units = Object.entries(UNIT_TYPES).filter(([, u]) => u.tech <= co.tech.land).slice(-2), coast = geo.seats[t.prov].coast, era = Object.entries(SB).filter(([, B]) => B.tech && B.tech <= co.tech.land && (!B.coast || coast));
-  const bb = ([k, B]) => { const lv = t.b[k] || 0, lack = co.goods ? matsFor(B, lv + 1).filter(g => !co.goods.includes(g)) : [], e = b(lv >= maxLv(co, k) ? `🏗 ${B.name} ${lv} (สูงสุด)` : `🏗 ${B.name}${lv ? ' ' + (lv + 1) : ''}/${maxLv(co, k)} (${PRICE.build(co, t, k)}฿)${lack.length ? ' ขาด' + lack.map(g => GOODS[g][0]).join(' ') : ''}`, () => order({ type: 'build', settlement: t.id, building: k })); if (B.note) e.title = B.note; return e; };
+  const bb = ([k, B]) => { const lv = t.b[k] || 0, lack = co.goods ? matsFor(B, lv + 1).filter(g => !co.goods.includes(g)) : [], e = b(lv >= maxLv(co, k) ? `🏗 ${B.name} ${lv} (สูงสุด)` : `🏗 ${B.name}${lv ? ' ' + (lv + 1) : ''}/${maxLv(co, k)} (👷 ${PRICE.work(co, t, k)} คน)${lack.length ? ' ขาด' + lack.map(g => GOODS[g][0]).join(' ') : ''}`, () => order({ type: 'build', settlement: t.id, building: k })); if (B.note) e.title = B.note; return e; };
   const flowLine = t => { const f = t.flow; if (!f) return null; const ins = Object.entries(f.in), n = f.born + f.rural + ins.reduce((k, x) => k + x[1], 0) - f.out;
     return el('p', `คนเดือนนี้ ${n >= 0 ? '+' : ''}${n}: เกิด ${f.born} · ย้ายจากชนบท ${f.rural}${ins.map(([i, k]) => ` · มาจาก${simName(+i)} ${k}`).join('')}${f.out ? ` · ย้ายออก ${f.out}` : ''}`, 'dim'); };
   return [row(...units.map(([k, u]) => b(`🪖 ${u.name} 500 (${PRICE.recruit(co, u, 500)}฿)`, () => order({ type: 'recruit', prov: t.prov, unit: k, men: 500 }))), geo.seats[t.prov].coast && b(`⛵ ต่อเรือ 1 ลำ (${PRICE.ships(co, 1)}฿)`, () => order({ type: 'ships', prov: t.prov, n: 1 }))),
@@ -319,7 +320,7 @@ async function heroCue() {
 // one day on the road (trek.js). A walk ordered while the clock was stopped stops it again a day after arriving, so the last leg is seen
 function heroTrek() {
   const h = sim.hero, road = () => h.way || h.seek || h.ride, still = !road(), news = trekDay(sim, geo, h); if (news) toast(news);
-  if (!h.event && !road()) heroCue();
+  purse(sim, h); if (!h.event && !road()) heroCue();
   if (h.event) { setRunning(false); return true; }
   if (!road()) unfold(); if (h.auto && still) { h.auto = false; setRunning(false); return true; } return false;
 }
@@ -403,7 +404,7 @@ function heroTap(x, y) { // the player is choosing where the town goes
   heroSpot = null; heroPick = null; $('toasts').replaceChildren(); toast([r.text]); heroSay(r);
 }
 function renderHero() {
-  const h = SIM && sim?.hero, box = $('hero'), ev = $('heroEv'); ev.hidden = !h?.event && !heroAsk && !heroJump && !heroTree && !heroDone; box.hidden = !h || !ev.hidden; $('dock').hidden = !!h && (!sim.player || !ev.hidden); if (!h) return; // one thing at a time: while a decision is open the panel and the chat step aside
+  const h = SIM && sim?.hero, box = $('hero'), ev = $('heroEv'); if (h) purse(sim, h); ev.hidden = !h?.event && !heroAsk && !heroJump && !heroTree && !heroDone; box.hidden = !h || !ev.hidden; $('dock').hidden = !!h && (!sim.player || !ev.hidden); if (!h) return; // one thing at a time: while a decision is open the panel and the chat step aside
   const T = h.town, co = T?.live && sim.countries[TOWN.id]; box.classList.toggle('town', !!sim.player);
   // sit right above the chat dock whatever its height (a chat line above the input made the two overlap on phones)
   box.style.bottom = sim.player && !$('dock').hidden ? `calc(var(--gut) + var(--sb) + var(--kb) + ${$('dock').offsetHeight + 8}px)` : '';
@@ -464,7 +465,7 @@ function renderHero() {
       pick('ภาษี:', Object.entries(TAX).map(([k, v]) => [k, v[0], v[1]]), co.taxRate ?? 1, 'tax'), pick('เกณฑ์แรงงาน (เดือน/ปี):', Object.entries(LEVY).map(([k, v]) => [k, v[0], k]), co.levy ?? 6, 'levy'),
       row(el('small', `😌 ความสงบ ${Math.round(T.calm ?? CARE.calm0)}${T.bandits ? ' (โจรชุม)' : ''} · 🏃 ไพร่หนี ${Math.round(T.flee ?? 0)}% · 🌾 ข้าวในยุ้ง ${T.rice ?? CARE.rice0} เดือน${T.starve ? ' (อดอยาก)' : ''}`)),
       row(...['census', 'patrol', 'temple', 'grain', 'canal', 'office'].map(k => btn(CARE_BTN[k] + (CARE[k].max ? ` ${T[k] || 0}/${CARE[k].max}` : ''), () => heroSay(rule(sim, geo, h, k)))), btn(T.suai ? '📦 ส่วยแทนแรง (เปิดอยู่)' : '📦 ส่วยแทนแรง', () => heroSay(rule(sim, geo, h, 'suai')))),
-      row(btn('⚔ เกณฑ์ไพร่ 200', () => heroSay(rule(sim, geo, h, 'recruit', 200))), btn('🧱 สร้างป้อม', () => heroSay(rule(sim, geo, h, 'fort'))), btn(`💰 โอน ${TOWN.chest} บาทเข้าคลัง (+${TOWN.chestGold})`, () => heroSay(rule(sim, geo, h, 'chest'))), co.overlord && free,
+      row(btn('⚔ เกณฑ์ไพร่ 200', () => heroSay(rule(sim, geo, h, 'recruit', 200))), btn('🧱 สร้างป้อม', () => heroSay(rule(sim, geo, h, 'fort'))), co.overlord && free,
         ...foes.map(f => btn(`🕊 ขอสงบศึกกับ${cname(f).replace(/\s*\(.*\)/, '')}`, () => heroSay(rule(sim, geo, h, 'peace', f))))),
       row(el('small', `✉ การยอมรับ (ส่งทูต ${TOWN.envoy} บาท):`), ...[TOWN.lord, ...FOREIGN].filter(id => sim.countries[id]).map(id => btn(`${cname(id).replace(/\s*\(.*\)/, '')} ${recog(sim, id)}`, doAct('envoy', id), 'hrel', h.acts < 1 ? tired : ACTIONS.envoy.can(h, id, sim) || ''))));
   }

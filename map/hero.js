@@ -268,9 +268,9 @@ export function rule(st, geo, h, what, v) {
     case 'canal': case 'office': if ((h.town[what] || 0) >= CARE[what].max) return no('ทำครบแล้ว');
     // falls through
     case 'census': case 'patrol': case 'temple': case 'grain': { const C = CARE[what], T = h.town, did = T.did ??= {};
-      if (C.wait && st.day - (did[what] ?? -1e9) < C.wait) return no(C.wait > 30 ? 'ทำได้ปีละครั้ง' : 'เดือนนี้ทำไปแล้ว'); if (C.cost && h.money < C.cost) return no(`ต้องมีเงิน ${C.cost} บาท`);
+      if (C.wait && st.day - (did[what] ?? -1e9) < C.wait) return no(C.wait > 30 ? 'ทำได้ปีละครั้ง' : 'เดือนนี้ทำไปแล้ว'); if (C.cost && h.money < C.cost) return no(`ต้องมีเงิน ${C.cost} บาท`); if (C.work && co.manpower < C.work) return no(`ต้องมีแรงงาน ${C.work} คน (เมืองมี ${Math.floor(co.manpower)})`);
       if (what === 'patrol' && !st.armies.some(a => a.owner === TOWN.id && a.prov === co.capital && armyMen(a) >= C.men)) return no(`ต้องมีทหาร ${C.men} นายอยู่ในเมือง`);
-      did[what] = st.day; h.money -= C.cost || 0; if (what === 'temple') h.merit = (h.merit || 0) + COURT.merit; T.calm = clamp((T.calm ?? CARE.calm0) + (C.calm || 0), 0, 100);
+      did[what] = st.day; h.money -= C.cost || 0; co.manpower -= C.work || 0; if (what === 'temple') h.merit = (h.merit || 0) + COURT.merit; T.calm = clamp((T.calm ?? CARE.calm0) + (C.calm || 0), 0, 100);
       if (what === 'census') co.manpower += Math.round((town?.pop || 0) * C.men); if (what === 'canal' || what === 'office') T[what] = (T[what] || 0) + 1; if (what === 'grain') T.rice = Math.min(CARE.riceMax, (T.rice ?? CARE.rice0) + C.rice);
       return { ok: true, text: note(h, st.day, `${C.name}${what === 'temple' ? ` (${apply(h, { fame: C.fame, rel: { monk: C.monk } })})` : ''}`) }; }
     case 'free': return co.overlord ? command(st, geo, { type: 'declare', by: TOWN.id, target: co.overlord, confirm: true }) : no('เป็นอิสระอยู่แล้ว');
@@ -379,13 +379,14 @@ export function serviceMonth(st, geo, h) {
 // ---------- ค่าเมืองละเอียด (เอกสารออกแบบ: ค่าเมือง): ความสงบ 0-100 · อัตราไพร่หนี 0-60% · ข้าวในยุ้ง (นับเป็นเดือนที่เลี้ยงเมืองได้) ----------
 // ภาษีหนักและเกณฑ์แรงงานมากได้เงินและคนเร็ว แต่ความสงบตก ไพร่หนี ข้าวได้น้อย · ตัวเลขเป็นค่าตั้งต้น
 // ponytail: มีเฉพาะเมืองของผู้เล่น (เก็บใน h.town) เมืองอื่นในโลกไม่มีค่าเหล่านี้ · ไพร่หนี = กำลังพลสำรองรั่วเดือนละ (อัตรา ÷ 12) · ยังไม่มีขุดคลอง ตลาด กรมการ ส่วยแทนแรง
+// work = แรงงานจากกำลังคนของเมืองที่งานก่อสร้างใช้ไป (ผู้ใช้สั่ง: สร้างด้วยมือตัวเอง ไม่ใช้เงิน) · cost = เงิน เหลือเฉพาะการซื้อ (ข้าว)
 export const CARE = { calm0: 60, rice0: 6, riceMax: 24, crop: 13.5, rain: [.6, 1.2], cropLevy: { 4: 1.1, 6: 1, 8: .85 }, hungry: -5, leave: .98, fleeNear: 10, fleeFar: 25, fleeCap: 60, fleeBad: 30,
   levyFlee: { 4: -.5, 6: 0, 8: .5 }, levyCalm: { 4: 2, 6: 0, 8: -1 }, taxCalm: { low: 1, mid: 0, high: -2 }, unrest: 40, unrestFlee: 1, rainWar: 2, warCalm: -1, warRice: .5,
   bandit: 30, banditLoss: .1, revolt: 15, revoltOdds: .2, revoltPop: .9, revoltFame: -10, revoltCalm: 40,
-  census: { name: 'สำรวจสักเลกไพร่ ได้ไพร่เข้าบัญชีเพิ่ม แต่ชาวบ้านไม่พอใจ', cost: 50, men: .02, calm: -5, wait: 360 }, patrol: { name: 'ส่งทหารออกปราบโจร บ้านเมืองสงบขึ้น', men: 100, calm: 10, wait: 30 },
-  temple: { name: 'บูรณะวัดประจำเมือง', cost: 200, calm: 5, monk: 10, fame: 5, wait: 360 }, grain: { name: 'ซื้อข้าวเข้ายุ้งฉาง', cost: 100, rice: 2 },
+  census: { name: 'สำรวจสักเลกไพร่ ได้ไพร่เข้าบัญชีเพิ่ม แต่ชาวบ้านไม่พอใจ', men: .02, calm: -5, wait: 360 }, patrol: { name: 'ส่งทหารออกปราบโจร บ้านเมืองสงบขึ้น', men: 100, calm: 10, wait: 30 },
+  temple: { name: 'บูรณะวัดประจำเมือง', work: 40, calm: 5, monk: 10, fame: 5, wait: 360 }, grain: { name: 'ซื้อข้าวเข้ายุ้งฉาง', cost: 100, rice: 2 },
   // งานเมืองชุดสอง: คลองเพิ่มผลผลิตทีละสาย · กรมการเมืองลดโจรและทำงานจุกจิกแทน (ซื้อข้าวเองเมื่อยุ้งเหลือน้อย ปราบโจรเองถ้ามีทหาร) · ส่วยแทนแรง: ไพร่จ่ายของแทนการถูกเกณฑ์ ได้เงินแต่กำลังพลน้อยลง
-  canal: { name: 'ขุดคลองส่งน้ำ ข้าวได้มากขึ้นทุกปี', cost: 300, wait: 360, max: 3, crop: .15 }, office: { name: 'ตั้งกรมการเมืองช่วยดูแลงานเมือง', cost: 150, wait: 360, max: 3, bandit: .3, calm: 1 },
+  canal: { name: 'ขุดคลองส่งน้ำ ข้าวได้มากขึ้นทุกปี', work: 60, wait: 360, max: 3, crop: .15 }, office: { name: 'ตั้งกรมการเมืองช่วยดูแลงานเมือง', work: 30, wait: 360, max: 3, bandit: .3, calm: 1 },
   suai: { gold: 1, men: .97, flee: -.5, calm: 1 } };
 function townCare(st, geo, h, co) {
   const T = h.town, C = CARE, cap = st.settlements.find(t => t.prov === co.capital && t.seat), war = st.wars.some(w => w.includes(TOWN.id)), tax = Object.keys(TAX).find(k => TAX[k][0] === co.taxRate) || 'mid', levy = LEVY[co.levy] ? co.levy : 6;
@@ -758,9 +759,9 @@ const later = ['คุณขอคิดดูก่อน เรื่องน
 // ข้อเสนอจากการกระทำเดิม: รับ = ทำการกระทำนั้นโดยไม่เสียแรง
 const viaAct = (id, title, text, yes) => ({ auto: true, title, text, when: (h, st) => A_OK(h, id, null, st), choices: [{ label: yes, e: (st, geo, h) => ACTIONS[id].run(h, null, st, st?.day || 0) }, { label: 'ยังก่อน', e: later }] });
 // ข้อเสนอจากงานเมือง: รับ = สั่ง rule() ตามเดิม (ราคา เพดาน และระยะรอเดิมทั้งหมด)
-const townOk = (h, st, what) => { const C = CARE[what], T = h.town; return !!(T?.live && st?.countries[TOWN.id]) && h.money >= (C.cost || 0) && (!C.max || (T[what] || 0) < C.max) && (!C.wait || st.day - (T.did?.[what] ?? -1e9) >= C.wait); };
+const townOk = (h, st, what) => { const C = CARE[what], T = h.town; return !!(T?.live && st?.countries[TOWN.id]) && h.money >= (C.cost || 0) && st.countries[TOWN.id].manpower >= (C.work || 0) && (!C.max || (T[what] || 0) < C.max) && (!C.wait || st.day - (T.did?.[what] ?? -1e9) >= C.wait); };
 const viaRule = (what, title, text, yes, done, when) => ({ auto: true, title, text, when: (h, st) => townOk(h, st, what) && (!when || when(h.town)),
-  choices: [{ label: `${yes} (${CARE[what].cost} บาท)`, e: (st, geo, h) => { const r = rule(st, geo, h, what); return [r.ok ? done : r.reason, {}]; } }, { label: 'ยังก่อน', e: later }] });
+  choices: [{ label: `${yes} (${CARE[what].work ? `แรงงาน ${CARE[what].work} คน` : CARE[what].cost ? `${CARE[what].cost} บาท` : 'ไม่มีค่าใช้จ่าย'})`, e: (st, geo, h) => { const r = rule(st, geo, h, what); return [r.ok ? done : r.reason, {}]; } }, { label: 'ยังก่อน', e: later }] });
 const job = (id, text) => ({ label: ACTIONS[id].name, e: [text, {}], run: (st, geo, h) => { h.job = id; } });
 Object.assign(EVENTS, {
   calling: { auto: true, title: 'จะเลี้ยงตัวอย่างไร', text: 'เงินติดตัวร่อยหรอลงทุกวัน คุณต้องมีงานประจำไว้เลี้ยงปากท้อง งานนี้จะเดินไปเองทุกเดือนตอนคุณอยู่ในเมือง เปลี่ยนทีหลังได้',
@@ -816,6 +817,12 @@ ${h.log.slice(-5).map(l => '- ' + l.text).join('\n') || '- เพิ่งมา
 ${list.map(c => `${c.id}: ${EVENTS[c.id].title} · สภาพจริง: ${c.why} · ทางเลือกที่ผู้เล่นจะได้: ${EVENTS[c.id].choices.map(x => x.label).join(' / ')}`).join('\n')}
 
 ตอบเป็น JSON object เท่านั้น: {"pick": "รหัสเรื่องจากรายการ", "text": "บทเปิดฉาก 3 ถึง 5 ประโยค ภาษาไทย บุรุษที่สอง มีภาพ เสียง และคำพูดของคน อ้างตัวเลขจากสภาพจริง ห้ามเปลี่ยนข้อเท็จจริง ห้ามบอกผลของทางเลือก จบตรงที่ต้องตัดสินใจ"}`;
+// เงินกองเดียว (ผู้ใช้สั่ง): มีเมืองแล้ว เงินของตัวเอก (h.money) กับคลังเมือง (co.treasury) เป็นกองเดียวกัน 1 บาท = 1 หน่วยคลัง
+// ทั้งสองระบบยังเขียนตัวแปรของตัวเอง จึงรวมส่วนที่เปลี่ยนของสองฝั่งแล้วตั้งให้เท่ากันทุกครั้งที่เรียก (เศษสตางค์ของคลังเก็บใน h.purse.f)
+export function purse(st, h) {
+  const co = h?.town?.live && st.countries[TOWN.id]; if (!co) { if (h) delete h.purse; return; }
+  const P = h.purse ??= { t: 0, f: 0 }, total = h.money + P.f + (co.treasury - P.t); h.money = Math.floor(total); P.f = total - h.money; co.treasury = P.t = total;
+}
 // AI ผู้เล่าเรื่อง: เขียนบทเปิดฉากให้ต่อเนื่องกับเรื่องที่ผ่านมา ห้ามเปลี่ยนข้อเท็จจริงหรือทางเลือก (เกมยังตัดสินเอง)
 export const tellPrompt = (h, st) => { const E = EVENTS[h.event]; return `คุณเป็นผู้เล่าเรื่องของเกมโรลเพลย์ประวัติศาสตร์ไทยสมัยอยุธยา เขียนบทเปิดฉากใหม่ 3 ถึง 5 ประโยค ภาษาไทย บุรุษที่สอง ("คุณ") มีภาพ เสียง กลิ่น และคำพูดของคนในฉาก ให้ต่อเนื่องกับเรื่องที่ผ่านมา
 ตัวผู้เล่น: ${selfOf(h)}

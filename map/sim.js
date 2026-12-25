@@ -138,7 +138,8 @@ export const edge = (geo, a, b) => geo.adj[a].find(e => e[0] === b) || geo.sea[a
 
 // the player's world: South-East and East Asia, the Indus to Japan. The rest of the world still runs (and may come to us), but the player cannot march, settle, camp, trade or send envoys beyond it, and never sees it
 // ponytail: a lon/lat box; starting values, move the edges here
-export const REGION = { lon0: 66, lon1: 150, lat0: -12, lat1: 50 };
+// ผู้ใช้สั่ง (25 ธ.ค.): เน้นสุวรรณภูมิก่อน ตะวันตกสุดที่พม่า ตะวันออกถึงจีนและญี่ปุ่น (อินเดียกลับไปอยู่ใต้หมอก ตั้ง lon0 เป็น 66 เพื่อเปิดคืน)
+export const REGION = { lon0: 92, lon1: 150, lat0: -12, lat1: 50 };
 export const inRegion = (lon, lat) => lon >= REGION.lon0 && lon <= REGION.lon1 && lat >= REGION.lat0 && lat <= REGION.lat1, provIn = (geo, i) => !!geo.seats[i] && inRegion(geo.seats[i].lon, geo.seats[i].lat);
 const FAR = 'ที่นั่นอยู่นอกโลกที่เรารู้จัก ไปไม่ถึง';
 // ---------- game state ----------
@@ -219,7 +220,7 @@ export const RULES = { truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays:
   factoryGold: 4, factoryChance: .05, gunsDiscount: .2, chinaDays: 360, chinaShips: 3, chinaWreck: .15, chinaProfit: 120,
   // caravans: a land route costs caravanCost a caravan (caravanCap at most), pays caravanRate of what a ship would, and loses a caravan to bandits banditRisk per 1000 km a month (half with our army at home)
   caravanCost: 10, caravanCap: 5, caravanRate: .8, banditRisk: .03,
-  colonyYear: 1820, colonyGap: 2, colonyEnd: 1945, westTech: [[1820, 5], [1870, 6], [1910, 7], [1950, 8]], colonyChance: .45, colonyForce: 2.5, colonyMin: 8000, aiDeals: .08, aiDealKm: 1500, envoyKm: 400, aiBuild: 1500, stewardMin: 150, warChance: .03, warMinDays: 180, offerDays: 60, vassalTax: .1, generalCost: 20, aiRecruit: 3000, harvest: .02, plague: .003,
+  colonyYear: 1820, colonyGap: 2, colonyEnd: 1945, westTech: [[1820, 5], [1870, 6], [1910, 7], [1950, 8]], colonyChance: .45, colonyForce: 2.5, colonyMin: 8000, aiDeals: .08, aiDealKm: 1500, envoyKm: 400, workPer: 2, aiBuild: 1500, stewardMin: 150, warChance: .03, warMinDays: 180, offerDays: 60, vassalTax: .1, generalCost: 20, aiRecruit: 3000, harvest: .02, plague: .003,
   // disease (monthly): an outbreak lasts sickMonths in a province, kills sickToll of its people a month and may jump to each neighbour (land: spreadLand, port to port by sea: spreadSea; ×2 from or to a city);
   // a recovered province is immune for immuneDays. Armies in a sick province, or besieging longer than siegeSickDays, lose sickArmy a month
   prospectCost: 40, prospectDays: 60, prospectOdds: .2, plotCost: 50, plotWorks: .7, plotCaught: .4, loreCost: 150, loreDays: 180, strainCost: 30, strainLeak: .2, strainDays: 730,
@@ -247,6 +248,8 @@ export const aiPerk = co => /\bAI\b|หุ่นยนต์|โรบอท|ฮ
 const dear = (co, what) => { const g = BUILD_NEEDS[what]; return !g || !co.goods || co.goods.some(x => x === g || GOODS[x][2] === g) ? 1 : RULES.importCost; }; // goods unknown before the first month: no surcharge
 // what an order costs this realm now; the commands and the buttons both read these, so a label never differs from the charge
 export const PRICE = { ships: (co, n) => Math.ceil(n * RULES.shipCost * dear(co, 'ships') * Math.max(.5, 1 - .1 * (co.fx?.shipyard || 0))), build: (co, s, k) => Math.ceil(BUILDINGS[k].cost * ((s.b[k] || 0) + 1) * dear(co, k)),
+  // ฝ่ายผู้เล่นสร้างด้วยแรงคน ไม่ใช้เงิน (เงินไว้ซื้อขายเท่านั้น): แรงงานที่ต้องกันไว้จนสร้างเสร็จ = ราคาเดิม × RULES.workPer คน
+  work: (co, s, k) => Math.ceil(BUILDINGS[k].cost * ((s.b[k] || 0) + 1) * dear(co, k) * RULES.workPer),
   recruit: (co, u, men) => Math.ceil(men / 1000 * u.cost * (u.tech >= 3 && co.goods?.includes('iron') ? 1 - RULES.ironDiscount : 1) * (u.tech >= 3 ? Math.max(.5, 1 - .1 * (co.fx?.foundry || 0) - (co.guns ? RULES.gunsDiscount : 0)) : 1) * perksOf(co).recruit) };
 // what a level of a building needs in the realm's goods: iron past the old crafts (level 4+, or a building of tech 5+), coal for the heaviest (level 6+, or tech 7+)
 export const matsFor = (B, lv) => [(lv > RULES.maxLevel || B.tech >= 5) && 'iron', (lv > 5 || B.tech >= 7) && 'coal'].filter(Boolean);
@@ -727,9 +730,10 @@ export function command(st, geo, c) {
       if ((B.tech || 0) > co.tech.land) return no(`${B.name}ต้องมีเทค ${B.tech} (ตอนนี้ ${co.tech.land})`); if (B.coast && !geo.seats[s.prov].coast) return no(`${B.name}สร้างได้เฉพาะเมืองท่า`);
       const lack = co.goods ? matsFor(B, (s.b[c.building] || 0) + 1).filter(g => !co.goods.includes(g)) : []; if (lack.length) return no(`ต้องมี${lack.map(g => GOODS[g][0]).join('และ')}ก่อน (คุมแหล่ง หรือซื้อผ่านเรือค้าหรือคาราวาน ดูที่เมนูทรัพยากร)`);
       if (st.queue.some(q => q.kind === 'build' && q.settlement === s.id)) return no('เมืองนี้กำลังก่อสร้างอยู่');
-      const cost = PRICE.build(co, s, c.building); if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost})`);
-      const days = Math.round(B.days * fast(co) / (1 + RULES.techBuild * Math.max(0, co.tech.land - 2))); co.treasury -= cost; st.queue.push({ kind: 'build', by: c.by, settlement: s.id, building: c.building, start: st.day, due: st.day + days });
-      return { ok: true, days, cost };
+      const hands = c.by === st.player, cost = hands ? 0 : PRICE.build(co, s, c.building), men = hands ? PRICE.work(co, s, c.building) : 0;
+      if (hands ? co.manpower < men : co.treasury < cost) return no(hands ? `แรงงานไม่พอ (ต้องใช้ ${men} คน มี ${Math.floor(co.manpower)})` : `เงินไม่พอ (ต้องใช้ ${cost})`);
+      const days = Math.round(B.days * fast(co) / (1 + RULES.techBuild * Math.max(0, co.tech.land - 2))); co.treasury -= cost; co.manpower -= men; st.queue.push({ kind: 'build', by: c.by, settlement: s.id, building: c.building, start: st.day, due: st.day + days, ...(men ? { men } : {}) });
+      return { ok: true, days, cost, men };
     }
     default: return no('ไม่รู้จักคำสั่ง');
   }
@@ -781,7 +785,7 @@ export function step(st, geo) {
       if (g && g !== geo.seats[q.prov].res) p.mine = g; else p.dug = true; ev.push({ t: 'prospect', by: q.by, prov: q.prov, g: p.mine || null }); }
     if (q.kind === 'lore' && st.countries[q.by]) { st.countries[q.by].lore = true; ev.push({ t: 'lore', by: q.by }); }
     if (q.kind === 'ships') { st.countries[q.by].ships += q.n; ev.push({ t: 'ships', by: q.by, n: q.n }); }
-    if (q.kind === 'build') { const s = st.settlements.find(x => x.id === q.settlement); if (s && st.provinces[s.prov].controller === q.by) { s.b[q.building] = (s.b[q.building] || 0) + 1; if (q.building === 'fort') st.provinces[s.prov].fort++; ev.push({ t: 'built', by: q.by, settlement: s.id, building: q.building }); } }
+    if (q.kind === 'build') { const s = st.settlements.find(x => x.id === q.settlement); if (q.men && st.countries[q.by]) st.countries[q.by].manpower += q.men; if (s && st.provinces[s.prov].controller === q.by) { s.b[q.building] = (s.b[q.building] || 0) + 1; if (q.building === 'fort') st.provinces[s.prov].fort++; ev.push({ t: 'built', by: q.by, settlement: s.id, building: q.building }); } }
   }
   const fought = battles(st, geo, ev); sieges(st, geo, ev, fought);
   for (const a of st.armies) if (!fought.has(a.id)) a.morale = Math.min(1, a.morale + RULES.moraleRegen);
