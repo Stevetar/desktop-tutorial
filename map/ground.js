@@ -69,8 +69,21 @@ function cellAt(lon, lat) { // cell index of a warped point (its raster goes to 
   const c = Math.floor((lon + (vnoise(gx, gy) - .5 + (vnoise(gx * 4.3, gy * 4.3) - .5) * .3) * w - R.lon0) / R.res), r = Math.floor((R.lat1 - lat - (vnoise(gx + 57, gy + 31) - .5 + (vnoise(gx * 4.3 + 9, gy * 4.3 + 5) - .5) * .3) * w) / R.res);
   return c < 0 || r < 0 || c >= R.cols || r >= R.rows ? -1 : r * R.cols + c;
 }
+// close up a river is a band along its true course, RIVER_W degrees wide (big, small), with a wobbling bank. It used to be the whole raster cells it runs through: a lake kilometres wide, in blocks (the user: ugly)
+// ponytail: segments are bucketed in a 0.05° grid once, so one point looks at a handful of them
+const RIVER_W = [.014, .007], RB = .05; let RSEG;
+// the drawn course: the map's river lines with their corners cut twice (Chaikin), so a river bends instead of zigzagging. Drawing only: the rules still use RIVERS
+const cutCorners = rv => { const o = [rv[0]]; for (let k = 0; k + 1 < rv.length; k++) { const a = rv[k], b = rv[k + 1]; o.push([a[0] * .75 + b[0] * .25, a[1] * .75 + b[1] * .25], [a[0] * .25 + b[0] * .75, a[1] * .25 + b[1] * .75]); } o.push(rv.at(-1)); return o; };
+const BIGS = new Set(RIVERS_BIG), COURSE = RIVERS.map(rv => Object.assign(cutCorners(cutCorners(rv)), { big: BIGS.has(rv) }));
+export function riverAt(lon, lat) {
+  if (!RSEG) { RSEG = new Map(); for (const rv of COURSE) { const hw = RIVER_W[rv.big ? 0 : 1] / 2 * 1.5; for (let k = 0; k + 1 < rv.length; k++) { const a = rv[k], b = rv[k + 1], s = [a[0], a[1], b[0], b[1], hw / 1.5];
+    for (let x = Math.floor((Math.min(a[0], b[0]) - hw) / RB); x <= Math.floor((Math.max(a[0], b[0]) + hw) / RB); x++) for (let y = Math.floor((Math.min(a[1], b[1]) - hw) / RB); y <= Math.floor((Math.max(a[1], b[1]) + hw) / RB); y++) { const key = x * 8192 + y; let l = RSEG.get(key); if (!l) RSEG.set(key, l = []); l.push(s); } } } }
+  const l = RSEG.get(Math.floor(lon / RB) * 8192 + Math.floor(lat / RB)); if (!l) return false; const wob = 1 + (vnoise(lon * 140, lat * 140) - .5) * .9;
+  for (const [ax, ay, bx, by, hw] of l) { const dx = bx - ax, dy = by - ay, u = clamp(((lon - ax) * dx + (lat - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1); if (Math.hypot(lon - ax - dx * u, lat - ay - dy * u) < hw * wob) return true; }
+  return false;
+}
 // what the pixel ground shows at a point (the warped bank, not the coarse cell): true only on dry land, rivers count as water
-export const dryAt = (lon, lat) => { const i = cellAt((Math.floor(lon / NEAR) + .5) * NEAR, -(Math.floor(-lat / NEAR) + .5) * NEAR); return i >= 0 && hitR.land[i] === 1; };
+export const dryAt = (lon, lat) => { const x = (Math.floor(lon / NEAR) + .5) * NEAR, y = -(Math.floor(-lat / NEAR) + .5) * NEAR, i = cellAt(x, y); return i >= 0 && hitR.land[i] >= 1 && !riverAt(x, y); };
 
 const css = c => `rgb(${c})`, sheet = (w, h, f) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d'); f((x, y, c) => { g.fillStyle = css(c); g.fillRect(x, y, 1, 1); }); return cv; };
 // mountain colours: sunlit edge, sunlit face, fold, shaded face, deep shade, cap
@@ -87,14 +100,14 @@ const tree = (w, h, P, pine) => sheet(w, h, dot => { for (let y = 0; y < h; y++)
 // one sheet of stamps per fineness: mountains and hills grow with the zoom so a range keeps its look
 let ART; const art = lod => (ART ??= [[18, 13], [30, 22], [46, 34], [70, 50]].map(([w, h]) => ({ w, h, ...Object.fromEntries(Object.keys(ROCK).map(k => [k, [1, 2, 3, 4, 5].map(j => mountain(w - (j & 1) * 2, h - j % 3 * 2, k, j * 7))])), hills: [0, 1].map(d => [1, 2].map(j => hill(Math.round(w * .55) - j, Math.round(h * .32), j, d))),
   trees: [[6, 7], [7, 8]].map(([a, b]) => tree(a - (w < 20 ? 2 : 0), b - (w < 20 ? 2 : 0), [[104, 158, 82], [72, 128, 68], [52, 102, 60]])), pines: [[5, 8], [5, 7]].map(([a, b]) => tree(a, b - (w < 20 ? 2 : 0), [[92, 140, 104], [64, 110, 84], [46, 86, 70]], true)) })))[lod];
-const boxes = RIVERS.map(rv => { const x = rv.map(p => p[0]), y = rv.map(p => p[1]); return [Math.min(...x), Math.max(...x), Math.min(...y), Math.max(...y)]; });
+const boxes = COURSE.map(rv => { const x = rv.map(p => p[0]), y = rv.map(p => p[1]); return [Math.min(...x), Math.max(...x), Math.min(...y), Math.max(...y)]; });
 
 export function makeTile(lod, tx, ty) {
   const G = LODS[lod], cv = document.createElement('canvas'); cv.width = cv.height = PT; const g = cv.getContext('2d'), img = g.createImageData(PT, PT), d = img.data, K = new Uint8Array(PT * (PT + 1)), x0 = tx * PT, y0 = ty * PT, near = lod > 1;
   const S = new Int8Array(PT * PT), lon = gx => (gx + .5) * G, lat = gy => -(gy + .5) * G;
-  for (let j = 0, o = 0; j <= PT; j++) for (let i = 0; i < PT; i++, o++) { const c = cellAt(lon(x0 + i), lat(y0 + j)); if (c < 0) { K[o] = 255; continue; } K[o] = near && hitR.land[c] === 2 ? RIVER : hitR.kind[c]; if (j < PT) S[o] = hitR.sh[c]; }
-  // farther out a river is a thin line along its true course; close up it is as wide as the cells that block the way
-  if (!near) RIVERS.forEach((rv, n) => { const b = boxes[n], m = 3 * G; if (b[1] < x0 * G - m || b[0] > (x0 + PT) * G + m || -b[2] < y0 * G - m || -b[3] > (y0 + PT) * G + m) return; const w = RIVERS_BIG.includes(rv) ? lod + 2 : lod + 1;
+  for (let j = 0, o = 0; j <= PT; j++) for (let i = 0; i < PT; i++, o++) { const c = cellAt(lon(x0 + i), lat(y0 + j)); if (c < 0) { K[o] = 255; continue; } K[o] = near && hitR.kind[c] >= BEACH && riverAt(lon(x0 + i), lat(y0 + j)) ? RIVER : hitR.kind[c]; if (j < PT) S[o] = hitR.sh[c]; }
+  // farther out a river is a thin line along its true course; close up it is the band of riverAt
+  if (!near) COURSE.forEach((rv, n) => { const b = boxes[n], m = 3 * G; if (b[1] < x0 * G - m || b[0] > (x0 + PT) * G + m || -b[2] < y0 * G - m || -b[3] > (y0 + PT) * G + m) return; const w = rv.big ? lod + 2 : lod + 1;
     for (let k = 0; k + 1 < rv.length; k++) { const ax = rv[k][0] / G - x0, ay = -rv[k][1] / G - y0, bx = rv[k + 1][0] / G - x0, by = -rv[k + 1][1] / G - y0; if (Math.max(ax, bx) < -40 || Math.min(ax, bx) > PT + 40 || Math.max(ay, by) < -40 || Math.min(ay, by) > PT + 40) continue;
       const s = Math.ceil(Math.max(Math.abs(bx - ax), Math.abs(by - ay))) || 1; for (let q = 0; q <= s; q++) { const lx = lerp(ax, bx, q / s), ly = lerp(ay, by, q / s), wob = (vnoise((lx + x0) * G * 22, (ly + y0) * G * 22) - .5) * .07 / G, X = Math.floor(lx + wob), Y = Math.floor(ly - wob);
         for (let v = 0; v < w; v++) for (let u = 0; u < w; u++) { const p = X + u, r = Y + v; if (p >= 0 && p < PT && r >= 0 && r <= PT && K[r * PT + p] >= BEACH) K[r * PT + p] = RIVER; } } } });
