@@ -196,7 +196,7 @@ function choose0(h, k, day, st, geo) {
 // ---------- เมืองของตัวเองและเมืองอิสระ (เอกสารออกแบบหัวข้อเดียวกัน) ตัวเลขเป็นค่าตั้งต้น ยังไม่ได้จูน ----------
 // ทาง 2ก เมืองขึ้น · 2ข อิสระตั้งแต่แรก · ทาง 3 ฉวยจังหวะตอนกรุงศรีอ่อนแอ (ตั้งแบบ 2ข โดยไม่ถูกเรียกส่วย)
 // ponytail: ทาง 1 (เจ้าเมืองแยกตัว) รอระบบยศ · เมืองขึ้นประกาศอิสระทีหลังได้ด้วยสงครามกู้เอกราชของ sim (declare ใส่เจ้าเหนือหัว)
-export const TOWN = { self: { charge: 60, days: 90, pop: 150, men: 30, gold: 5 }, money: 1000, folk: 200, rice: 6, days: 180, bribe: 300, favor: 20, nearDays: 15, spot: .05, protect: 40, tribute: .2, fall: 3, parley: 12, force: 1.5, forceMin: 300, equal: 80, post: 50, postGold: 2, envoy: 50, envoyGain: 5, chest: 100, chestGold: 10, lord: 'ayutthaya', id: 'hero' };
+export const TOWN = { self: { charge: 60, days: 90, min: 10, house: 5, fame: 2, arm: .1, call: .2, gold: 5 }, money: 1000, folk: 200, rice: 6, days: 180, bribe: 300, favor: 20, nearDays: 15, spot: .05, protect: 40, tribute: .2, fall: 3, parley: 12, force: 1.5, forceMin: 300, equal: 80, post: 50, postGold: 2, envoy: 50, envoyGain: 5, chest: 100, chestGold: 10, lord: 'ayutthaya', id: 'hero' };
 export const FOREIGN = ['dutch', 'france', 'britain', 'portugal'];
 export const TAX = { low: [.7, 'เบา', .005], mid: [1, 'ปกติ', 0], high: [1.3, 'หนัก', -.01] }, LEVY = { 4: [4, .0025], 6: [6, 0], 8: [8, -.005] };
 // กรุงศรีอ่อนแอ = ไม่มีฝ่ายนี้แล้ว หรือเมืองหลวงตกอยู่ในมือคนอื่น
@@ -207,7 +207,7 @@ export const needBribe = (h, mode) => mode === 'vassal' && (h.rank || 0) < 4 && 
 // เหตุผลที่ยังตั้งเมืองไม่ได้ (หรือ undefined) · mode: 'vassal' | 'free' · ไม่ใส่ lon/lat = เช็กแค่ความพร้อม
 export function townBlock(st, geo, h, mode, lon, lat) {
   if (h.town && !h.town.lost) return 'มีเมืองอยู่แล้ว';
-  if (mode === 'self') { const no = kitNeed(gearUp(h), 'tablet'); if (no) return no; if (h.charge < TOWN.self.charge) return `ต้องมีแบต ${TOWN.self.charge}% (มี ${h.charge}%)`; }
+  if (mode === 'self') { const no = kitNeed(gearUp(h), 'tablet'); if (no) return no; if (h.charge < TOWN.self.charge) return `ต้องมีแบต ${TOWN.self.charge}% (มี ${h.charge}%)`; if (selfHouses(h) < TOWN.self.min) return `ยังไม่มีคนมาอยู่ด้วย ต้องมีอย่างน้อย ${TOWN.self.min} ครัวเรือน จากผู้ติดตามหรือชื่อเสียง (ตอนนี้ ${selfHouses(h)})`; }
   const self = mode === 'self', bribe = needBribe(h, mode);
   if (mode === 'vassal' && weak(st)) return 'กรุงศรีไม่มีอำนาจจะรับเมืองขึ้นแล้ว';
   if (!self && h.money < TOWN.money + bribe) return `ต้องมีเงิน ${TOWN.money + bribe} บาท${bribe ? ` (รวมสินบนขออนุญาต ${bribe} เพราะยศยังไม่ถึงหลวงและยังไม่เป็นที่โปรดปราน)` : ''}`;
@@ -219,6 +219,10 @@ export function townBlock(st, geo, h, mode, lon, lat) {
   if (geo.seats.some(s => Math.hypot(s.lon - lon, s.lat - lat) < .25)) return 'ใกล้เมืองอื่นเกินไป';
 }
 // จ่ายของแล้วเริ่มสร้าง: อีก TOWN.days วันเมืองจึงตั้งเสร็จ (settle)
+// คนของเมืองที่สร้างเอง: ไม่เกิดจากอากาศ (ผู้ใช้สั่ง) มาจากครัวเรือนที่ตามมา (h.folk) กับคนที่มาเพราะชื่อเสียง (ทุก self.fame แต้ม = 1 ครัวเรือน)
+// ครัวเรือนละ self.house คน · ต้องมีอย่างน้อย self.min ครัวเรือนจึงตั้งได้ (sim ทิ้งชุมชนที่ต่ำกว่า 50 คน) · ทหาร = self.arm ของพลเมือง กำลังคนที่เรียกได้ = self.call
+export const selfHouses = h => (h.folk || 0) + Math.floor((h.fame || 0) / TOWN.self.fame);
+export const selfPop = h => selfHouses(h) * TOWN.self.house;
 export function planTown(st, geo, h, mode, lon, lat, name) {
   const no = townBlock(st, geo, h, mode, lon, lat); if (no) return { ok: false, reason: no };
   const bribe = needBribe(h, mode), host = st.provinces[geo.provAt(lon, lat)].owner;
@@ -226,8 +230,8 @@ export function planTown(st, geo, h, mode, lon, lat, name) {
   if (self) h.charge -= TOWN.self.charge; else { h.money -= TOWN.money + bribe; h.rice -= TOWN.rice; } h.folk -= folk;
   // ตั้งใหม่หลังเสียเมือง: จุดบนแผนที่ต้องมี id ไม่ซ้ำกับเมืองเก่า (hero, hero2, hero3 ...) ส่วนประเทศของผู้เล่นยังเป็น TOWN.id เสมอ
   h.towns = (h.towns || 0) + 1;
-  h.town = { name: String(name || 'เมือง' + h.name).slice(0, 20), lon: +lon.toFixed(3), lat: +lat.toFixed(3), mode: self ? 'free' : mode, ...(self ? { self, pop: Math.max(TOWN.self.pop, folk * 5) } : {}), host, due: st.day + days, site: TOWN.id + (h.towns > 1 ? h.towns : '') };
-  if (self) return { ok: true, text: note(h, st.day, `${h.ai.name}วางผังและคุมเครื่องมือก่อสร้างเอง ตั้ง${h.town.name} โดยไม่ใช้เงิน${folk ? ` ผู้ติดตาม ${folk} ครัวเรือนเข้าอยู่ด้วย` : ' ชาวป่าแถวนั้นเห็นแสงไฟแล้วพากันมาขออยู่ด้วย'} เสร็จในราว ${days / 30} เดือน`) };
+  h.town = { name: String(name || 'เมือง' + h.name).slice(0, 20), lon: +lon.toFixed(3), lat: +lat.toFixed(3), mode: self ? 'free' : mode, ...(self ? { self, pop: selfPop({ folk, fame: h.fame }) } : {}), host, due: st.day + days, site: TOWN.id + (h.towns > 1 ? h.towns : '') };
+  if (self) return { ok: true, text: note(h, st.day, `${h.ai.name}วางผังและคุมเครื่องมือก่อสร้างเอง ตั้ง${h.town.name} โดยไม่ใช้เงิน มีคนเข้าอยู่ราว ${h.town.pop} คน (ผู้ติดตาม ${folk} ครัวเรือน กับคนที่มาเพราะชื่อเสียงของคุณ) เสร็จในราว ${days / 30} เดือน`) };
   return { ok: true, text: note(h, st.day, `พาคน ${TOWN.folk} ครัวเรือนออกไปหักร้างถางพง ตั้ง${h.town.name} (${mode === 'vassal' ? 'เมืองขึ้นกรุงศรี' : 'เมืองอิสระ'}) เสร็จในราว ${TOWN.days / 30} เดือน`) };
 }
 export const townSite = h => ({ id: h.town.site || TOWN.id, name: h.town.name, lon: h.town.lon, lat: h.town.lat, owner: 'neutral', pop: h.town.pop || TOWN.folk * 5, walls: 0, reach: 1 });
@@ -236,8 +240,9 @@ export const townSite = h => ({ id: h.town.site || TOWN.id, name: h.town.name, l
 export function settle(st, og, geo, factions, h) {
   const T = h.town, id = TOWN.id; migrate(st, og, geo, factions); const prov = geo.index[T.site || id];
   if (st.countries[id] && !st.provinces.some(p => p.owner === id)) delete st.countries[id];
-  const r = addRealm(st, geo, { id, name: T.name, color: '#d9b24a', prov, men: T.self ? TOWN.self.men : 100 }); if (!r.ok) return r;
-  const co = st.countries[id]; Object.assign(co, { treasury: T.self ? TOWN.self.gold : 20, manpower: T.self ? 50 : 200, ruler: h.name, story: `${h.name} สามัญชนผู้มีความรู้จากอนาคต ${T.self ? `กับ${h.ai?.name || 'สหาย AI'}สร้าง${T.name}ขึ้นเองด้วยเทคโนโลยี` : `พาคน ${TOWN.folk} ครัวเรือนมาตั้ง${T.name}`}`, taxRate: 1, levy: 6 });
+  const r = addRealm(st, geo, { id, name: T.name, color: '#d9b24a', prov, men: T.self ? Math.floor(T.pop * TOWN.self.arm) : 100 }); if (!r.ok) return r;
+  if (T.self) { const seat = st.settlements.find(t => t.prov === prov && t.seat); if (seat) seat.pop = T.pop; st.armies = st.armies.filter(a => a.owner !== id || a.units.levy > 0); }
+  const co = st.countries[id]; Object.assign(co, { treasury: T.self ? TOWN.self.gold : 20, manpower: T.self ? Math.round(T.pop * TOWN.self.call) : 200, ruler: h.name, story: `${h.name} สามัญชนผู้มีความรู้จากอนาคต ${T.self ? `กับ${h.ai?.name || 'สหาย AI'}สร้าง${T.name}ขึ้นเองด้วยเทคโนโลยี` : `พาคน ${TOWN.folk} ครัวเรือนมาตั้ง${T.name}`}`, taxRate: 1, levy: 6 });
   st.player = id; h.prov = prov; T.live = true; delete T.due;
   T.near = travelDays(st, geo, st.countries[TOWN.lord]?.capital ?? prov, prov) <= TOWN.nearDays;
   if (T.mode === 'vassal') { co.overlord = TOWN.lord; co.tribute = TOWN.tribute; like(st, id, TOWN.lord, 10); }
@@ -281,6 +286,8 @@ EVENTS.tribute = { auto: true, title: 'ข้าหลวงจากกรุ�
 export function townMonth(st, geo, h) {
   const T = h.town, co = st.countries[TOWN.id]; if (!T?.live) return; if (co) co.ruler = h.name;
   if (!co || !st.provinces.some(p => p.owner === TOWN.id)) { T.live = false; T.lost = true; if (st.player === TOWN.id) st.player = null; return note(h, st.day, `${T.name}ไม่ใช่ของคุณอีกแล้ว คุณกลับเป็นสามัญชน`); }
+  // ครัวเรือนที่ชักชวนมาได้หลังตั้งเมือง ย้ายเข้าเมืองตอนต้นเดือน (เมืองโตจากชื่อเสียงและผู้ติดตาม)
+  if (h.folk > 0) { const seat = st.settlements.find(t => t.prov === co.capital && t.seat), n = h.folk * TOWN.self.house; if (seat) { seat.pop += n; h.folk = 0; note(h, st.day, `ผู้ติดตามย้ายเข้า${T.name} ${n} คน`); } }
   // เมืองหลวงถูกยึดครบ TOWN.fall เดือน: ผู้ยึดผนวกเมือง (สันติภาพแบบผนวกของ sim) แล้วรอบถัดไปจะเข้าเงื่อนไขเสียเมืองข้างบน
   const occ = st.provinces[co.capital].controller; T.held = occ && occ !== TOWN.id ? (T.held || 0) + 1 : 0;
   if (T.held >= TOWN.fall) { const r = command(st, geo, { type: 'peace', by: occ, target: TOWN.id, annex: true }); if (r.ok) return note(h, st.day, `${T.name}ถูก${st.countries[occ]?.name || 'ข้าศึก'}ยึดไว้นานเกินไป ผู้คนยอมสวามิภักดิ์ต่อผู้ยึด`); }
@@ -739,7 +746,7 @@ function homeYear(h, day) {
 // ผู้ใช้ติว่าเกมเป็นลูปฟาร์ม (กดรับจ้าง ค้าขาย ซ้ำ ๆ): งานเลี้ยงตัวเดินเองเดือนละครั้ง (h.job) และเรื่องวิ่งมาหาเราเป็นฉากทุก STORY.gap วันตอนอยู่ในเมือง
 // การอัปเกรด (เมือง ครอบครัว ผู้ติดตาม) โผล่มาเป็นข้อเสนอในฉาก ปุ่มเดิมยังอยู่ในแผงให้ดูรวม · ตัวเลขเป็นค่าตั้งต้น
 // gap = วันระหว่างฉาก · again = วันก่อนฉากเดิมกลับมาได้ · lowRice/lowCalm = ขีดที่เรื่องข้าวและวัดจะมาหา
-export const STORY = { gap: 10, again: 120, jobs: ['work', 'trade', 'teach'], lowRice: 3, lowCalm: 50 };
+export const STORY = { gap: 10, again: 120, jobs: ['work', 'trade', 'teach'], lowRice: 3, lowCalm: 50, small: 1000 };
 // งานประจำ: ทำแทนการกดปุ่มเดือนละ ACTS ครั้ง เฉพาะตอนอยู่ในเมือง (เดินทางอยู่ไม่มีรายได้) ทุนไม่พอค้าขายก็กลับไปรับจ้าง
 export function livelihood(h, day = 0) {
   if (!h.job || (h.pos && h.inTown == null)) return null; const A = ACTIONS[A_OK(h, h.job) ? h.job : 'work'], m = h.money, f = h.fame; let text = '';
@@ -786,7 +793,7 @@ const CUES = {
   s_office: (h, st) => { const T = myTown(h, st); return T && townOk(h, st, 'office') && T.bandits && 'โจรชุมรอบเมืองและยังไม่มีกรมการพอดูแล'; },
   s_canal: (h, st) => { const T = myTown(h, st); return T && townOk(h, st, 'canal') && (T.rice ?? CARE.rice0) < CARE.rice0 && `ข้าวในยุ้งมีแค่ ${T.rice ?? CARE.rice0} เดือน นาไม่พอเลี้ยงเมือง และมีเงินพอขุดคลอง`; },
   s_census: (h, st) => { const T = myTown(h, st); return T && townOk(h, st, 'census') && foesOf(st).length && 'มีศึกแต่บัญชีไพร่ไม่ครบ เรียกคนได้น้อยกว่าที่ควร'; },
-  s_rally: (h, st) => !h.town && (h.folk || 0) < TOWN.folk && A_OK(h, 'rally', null, st) && `ชื่อเสียง ${h.fame} มีคนพร้อมตาม ${h.folk || 0} จาก ${TOWN.folk} ครัวเรือนที่ต้องใช้ตั้งเมือง`,
+  s_rally: (h, st) => { const T = myTown(h, st), pop = T && st.settlements.find(t => t.prov === st.countries[TOWN.id].capital && t.seat)?.pop; return A_OK(h, 'rally', null, st) && (T ? pop < STORY.small && `เมืองมีพลเมืองแค่ ${Math.round(pop)} คน ชื่อเสียงของคุณ ${h.fame} พอจะชวนคนเข้ามาอยู่ได้` : !h.town && (h.folk || 0) < TOWN.folk && `ชื่อเสียง ${h.fame} มีคนพร้อมตาม ${h.folk || 0} จาก ${TOWN.folk} ครัวเรือนที่ต้องใช้ตั้งเมือง`); },
   s_rice: (h, st) => !h.town && (h.folk || 0) > 0 && (h.rice || 0) < TOWN.rice && A_OK(h, 'rice', null, st) && `มีคนตาม ${h.folk} ครัวเรือน แต่ข้าวมีแค่ ${h.rice || 0} จาก ${TOWN.rice} เดือนที่ต้องใช้ตั้งเมือง`,
   s_marry: (h, st) => A_OK(h, 'marry', null, st) && `ยังโสด ชื่อเสียง ${h.fame} และมีเงินพอสินสอด`,
   s_pupil: (h, st) => !h.kids?.length && A_OK(h, 'pupil', null, st) && 'ยังไม่มีผู้สืบทอดตระกูล',
