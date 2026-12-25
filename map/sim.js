@@ -2,7 +2,7 @@
 // geo = static geography (provinces + adjacency), state = everything that changes. step() advances one day.
 // The only ways to change state are step() and command(); both are checked by invariants() in the tests.
 
-import { terrainAt, elevAt, wetAt, inBox, DES, STP, onRiver, wallAt } from './terrain.js';
+import { terrainAt, elevAt, wetAt, inBox, DES, STP, onRiver, wallAt, ferries } from './terrain.js';
 // Terrain of a province = terrain at its seat (terrain.js, the formulas that paint the map). Every number is a multiplier, missing = 1:
 // cap = how big a town can get, grow = town growth, def = defender's edge in battle and siege length, march = road length through it, sick = outbreak risk,
 // hide = chance a month that a far capital hears of an unannounced free town (hero.js). ponytail: one terrain per province, taken at the seat; starting values, tune here
@@ -65,7 +65,8 @@ export function buildGeo(sites, R, { filler = 5 } = {}) { // R = landRaster(...)
   for (const s of seats) s.terrain ||= terrainAt(s.lon, s.lat);
   // ponytail: terrain stretches the road itself (mean of both ends), so routes, travel days and marching all slow down together; sea lanes are untouched
   const slow = i => TERRAIN[seats[i].terrain]?.march ?? 1;
-  const adj = adjSet.map((s, i) => [...s].sort((x, y) => x - y).map(j => [j, Math.max(20, dist(seats[i], seats[j])) * (slow(i) + slow(j)) / 2]));
+  // a big river between two seats can't be walked across (the user's rule): the road takes a ferry, RULES.ferryKm of marching each, so routes go round where that is shorter. Third entry = ferries on this road
+  const adj = adjSet.map((s, i) => [...s].sort((x, y) => x - y).map(j => { const f = ferries(seats[i], seats[j]); return [j, Math.max(20, dist(seats[i], seats[j])) * (slow(i) + slow(j)) / 2 + f * RULES.ferryKm, f]; }));
   // ports: provinces touching the sea; sea lanes join ports up to seaKm apart (straight line, km scaled to marching days)
   for (let i = 0; i < N; i++) { if (cell[i] < 0) continue; const c = i % cols; for (const k of [c > 0 ? i - 1 : -1, c < cols - 1 ? i + 1 : -1, i - cols, i + cols]) if (k >= 0 && k < N && !land[k]) seats[cell[i]].coast = true; }
   const ports = seats.flatMap((s, i) => s.coast ? [i] : []), sea = seats.map(() => []);
@@ -96,7 +97,7 @@ export function route(geo, from, to, bySea = false, pass = null) { // pass(i) fa
 const SEA = { res: .25, pad: 12, max: 250000 };
 // the same search over land cells draws a march between two neighbouring seats around bays and gulfs (drawing only: distances and days still come from geo.adj)
 // ponytail: hill (× ridge height) and ford (a cell on a drawn river) are added to the terrain's own march factor; drawing only, so tune by eye
-const LANDWAY = { res: .1, pad: 3, max: 250000, hill: 4, ford: 3, low: .8,
+const LANDWAY = { res: .1, pad: 3, max: 250000, hill: 4, ford: 8, low: .8,
   // the march factors of TERRAIN by the cheap tests only (terrainAt samples eight neighbours for every point, too slow for a search); low = the cheapest cell, for the search's estimate
   cost: (lon, lat) => { const e = elevAt(lon, lat); return (e > .5 ? TERRAIN.valley.march : inBox(lon, lat, DES) ? TERRAIN.desert.march : inBox(lon, lat, STP) ? TERRAIN.steppe.march : wetAt(lon, lat) > .55 ? TERRAIN.forest.march : 1) + e * LANDWAY.hill + (onRiver(lon, lat) ? LANDWAY.ford : 0); } };
 // a and b: a province index, or any { lon, lat }
@@ -191,7 +192,7 @@ export const RULES = { truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays:
   // combat (EU-style): daily casualties = strength × killRate × luck (die 0-9 → ×0.7…1.3) ÷ fort; morale falls with losses, 0 = army breaks and retreats
   killRate: .03, minMen: 50, moraleHit: 3, moraleDaily: .02, moraleRegen: .05, fortDefense: .25, occupyDays: 5, siegeDaysPerFort: 30,
   // sea: a ship carries shipMen; sailing is shipSpeed km/day between ports up to seaKm apart
-  shipMen: 100, shipCost: 2, shipDays: 60, shipSpeed: 80, seaKm: 600,
+  shipMen: 100, shipCost: 2, shipDays: 60, shipSpeed: 80, seaKm: 600, ferryKm: 40,
   // navy: a crossing past a bigger enemy fleet loses up to seaLoss of the army; warring fleets in reach fight monthly, the loser is blockaded (tax × blockadeTax)
   seaLoss: .3, fleetClash: .05, blockadeTax: .7,
   goodTrade: 4, goodFood: .25, ironDiscount: .3,
@@ -516,7 +517,7 @@ export function command(st, geo, c) {
       if (!p) { const need = Math.ceil(armyMen(a) / RULES.shipMen), sail = st.countries[a.owner].ships >= need; p = sail && route(geo, a.prov, c.to, true, pass);
         if (!p) { const q = pass && route(geo, a.prov, c.to, sail), shut = q ? [...new Set(q.filter(i => !pass(i)).map(i => st.provinces[i].controller))] : [];
           return no(shut.length ? `ต้องขอสิทธิ์ผ่านแดนจาก ${shut.map(x => st.countries[x].name).join(', ')} ก่อน (access)` : sail ? 'ไปไม่ถึงทั้งทางบกและทางทะเล' : `ไม่มีเส้นทางบก ต้องใช้เรือ ${need} ลำ`); } }
-      a.path = p.length > 1 ? p.slice(1) : null; a.km = 0; return { ok: true, days: pathDays(geo, a, p.slice(1)) };
+      a.path = p.length > 1 ? p.slice(1) : null; a.km = 0; const ferry = p.slice(1).reduce((n, to, i) => n + (geo.adj[p[i]].find(e => e[0] === to)?.[2] || 0), 0); return { ok: true, days: pathDays(geo, a, p.slice(1)), ...(ferry ? { ferry } : {}) };
     }
     case 'retreat': { // { army, by } leave a battle toward the nearest safe province of ours; can't be caught on the way
       const a = st.armies.find(x => x.id === c.army); if (!a) return no('ไม่พบกองทัพ');

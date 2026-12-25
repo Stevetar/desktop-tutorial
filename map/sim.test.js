@@ -306,8 +306,8 @@ console.log(`war soak: ${a.s.wars.length} wars open, battle-days ${a.seen.battle
 { const { terrainAt } = await import('./terrain.js'), { TERRAIN, landOf } = await import('./sim.js');
   assert.deepEqual([terrainAt(100.56, 14.35), terrainAt(85.32, 27.7), terrainAt(5, 25)], ['plain', 'valley', 'desert']);
   assert.ok(geo.seats.every(x => TERRAIN[x.terrain]), 'every province has a terrain');
-  const V = geo.seats.findIndex((x, i) => x.terrain === 'valley' && geo.adj[i].length), [J, km] = geo.adj[V][0], slow = i => landOf(geo, i).march ?? 1;
-  assert.ok(Math.abs(km - Math.max(20, dist(geo.seats[V], geo.seats[J])) * (slow(V) + slow(J)) / 2) < 1e-6 && km > dist(geo.seats[V], geo.seats[J]), 'roads through hills are longer');
+  const V = geo.seats.findIndex((x, i) => x.terrain === 'valley' && geo.adj[i].length), [J, km, fer] = geo.adj[V][0], slow = i => landOf(geo, i).march ?? 1;
+  assert.ok(Math.abs(km - fer * RULES.ferryKm - Math.max(20, dist(geo.seats[V], geo.seats[J])) * (slow(V) + slow(J)) / 2) < 1e-6 && km > dist(geo.seats[V], geo.seats[J]), 'roads through hills are longer');
   const g = newGame(geo, SEED.factions, { seed: 5, player: null }), PL = geo.seats.findIndex(x => x.terrain === 'plain'), town = (prov, pop) => { const t = { id: g.nextId++, name: 't', prov, lon: 0, lat: 0, pop, b: {} }; g.settlements.push(t); return t; };
   const a = town(V, 1000), b = town(PL, 1000), full = town(V, 1300); g.wars = []; for (const c of Object.values(g.countries)) { c.passive = true; c.treasury = 100; }
   for (let i = 0; i < 30; i++) step(g, geo);
@@ -461,3 +461,6 @@ console.log('ok');
 // นิสัยแม่ทัพ: ใจร้อนตีแรงกว่า สุขุมตีเท่าเดิม · แม่ทัพเซฟเก่า (ไม่มีนิสัย) เท่าเดิม
 { const { strength, NATURE } = await import('./sim.js'), st = { countries: { b: {} } }, A = g => [{ owner: 'b', units: { levy: 1000 }, general: g }];
   assert(Math.abs(strength(st, A({ skill: 1, trait: 'bold' })) - 1100 * NATURE.bold.hit) < 1e-6 && Math.abs(strength(st, A({ skill: 1 })) - 1100) < 1e-6 && strength(st, A()) === 1000); console.log('traits ok'); }
+// แม่น้ำใหญ่กั้นทาง: ถนนที่ข้ามแม่น้ำใหญ่ต้องลงเรือข้ามฟาก ยาวขึ้น RULES.ferryKm ต่อครั้ง · จุดสองจุดบนฝั่งเดียวกันไม่ต้อง
+{ const { ferries } = await import('./terrain.js'), { RIVERS_BIG } = await import('./elev.js'), rv = RIVERS_BIG[0], m = rv.length >> 1, a = rv[m], b = rv[m + 1], nx = -(b[1] - a[1]), ny = b[0] - a[0], L = Math.hypot(nx, ny), mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], P = k => ({ lon: mid[0] + nx / L * k, lat: mid[1] + ny / L * k });
+  assert(ferries(P(-.02), P(.02)) === 1 && ferries(P(.01), P(.02)) === 0, 'ข้ามฟากนับ ฝั่งเดียวกันไม่นับ'); const n = geo.adj.reduce((n, l) => n + l.filter(e => e[2]).length, 0); assert(n > 0 && geo.adj.every(l => l.every(e => !e[2] || e[1] >= e[2] * RULES.ferryKm)), 'มีถนนที่ต้องข้ามฟาก'); console.log(`ferry ok: ${n / 2} roads cross a big river`); }

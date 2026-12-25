@@ -272,7 +272,9 @@ function campDay() {
 }
 // direct orders from buttons (the same sim commands the chat host sends): mapPick waits for a tap on the map, then runs with that spot
 let mapPick = null;
-function order(c) { const r = command(sim, geo, { by: sim.player, ...c }); toast([r.ok ? `✓ สั่งแล้ว${r.days ? ` เสร็จใน ${r.days} วัน` : ''}${r.cost ? ` (คลัง -${r.cost})` : ''}` : '✗ ' + r.reason, ...(r.note ? [r.note] : [])]); if (r.ok) { saveSim(); commitSim(false); } return r; }
+function order(c) { const r = command(sim, geo, { by: sim.player, ...c }); toast([r.ok ? `✓ สั่งแล้ว${r.days ? ` เสร็จใน ${r.days} วัน` : ''}${r.cost ? ` (คลัง -${r.cost})` : ''}${r.ferry ? ` · ต้องลงเรือข้ามแม่น้ำ ${r.ferry} ครั้ง (ช้าลงครั้งละ ${SR.ferryKm / SR.armySpeed} วัน)` : ''}` : '✗ ' + r.reason, ...(r.note ? [r.note] : [])]); if (r.ok) { saveSim(); commitSim(false); } return r; }
+// the drawn coast is finer than the rule map: a tap the rule map calls sea, on the drawn beach or just off it, moves to the nearest land of the rule map (within 0.24°), so towns can stand on the shore
+const shore = (lon, lat) => { if (geo.provAt(lon, lat) >= 0) return [lon, lat]; for (let r = .04; r <= .24; r += .04) for (let k = 0; k < 16; k++) { const x = lon + Math.cos(k * Math.PI / 8) * r, y = lat + Math.sin(k * Math.PI / 8) * r; if (geo.provAt(x, y) >= 0) return [x, y]; } return [lon, lat]; };
 const pickMap = (hint, fn) => { mapPick = fn; setRunning(false); $('info').hidden = true; toast([hint + ' (แตะปุ่มเมนูเพื่อยกเลิก)']); };
 $('bCamp').onclick = () => pickMap('⛺ แตะแผนที่ตรงที่จะย้ายค่ายไป', (lon, lat) => { const r = command(sim, geo, { type: 'camp', by: sim.player, lon, lat }); toast([r.ok ? `⛺ รื้อค่ายออกเดินทาง ถึงใน ${r.days} วัน` : '✗ ' + r.reason, ...(r.note ? [r.note] : [])]); if (r.ok) { saveSim(); commitSim(false); } });
 function pickTap(x, y) {
@@ -303,7 +305,7 @@ function townActs(o) {
     row(b(`🐪 ส่งคาราวาน (${SR.caravanCost}฿ ต่อกอง)`, () => pickMap('🐪 แตะเมืองปลายทางของคาราวาน (ต้องมีสัญญาการค้า)', (lon, lat) => { let to = -1, bd = Math.max(60 / cam.s, 1.4); geo.seats.forEach((p, i) => { const d = Math.hypot((p.lon - lon) * Math.cos(lat * Math.PI / 180), p.lat - lat); if (!p.filler && i !== t.prov && d < bd) { bd = d; to = i; } }); if (to < 0) return toast(['✗ แถวนั้นไม่มีเมือง ลองแตะใกล้จุดเมือง']); order({ type: 'trade', prov: t.prov, to, land: true, n: 3 }); })),
       ...(co.routes || []).filter(r => r.from === t.prov && r.land).map(r => b(`✕ เลิกคาราวาน ${geo.seats[r.to].name} (${r.n} กอง +${(tradeGain(geo, r) * SR.caravanRate).toFixed(1)}฿)`, () => order({ type: 'trade', prov: t.prov, to: r.to, n: 0 })))),
     sim.provinces[t.prov].mine ? el('p', `⛏ เหมือง${GOODS[sim.provinces[t.prov].mine][0]}`) : !sim.provinces[t.prov].dug && row(b(`⛏ สำรวจหาแร่ (${SR.prospectCost}฿ · โอกาส ${Math.round(oreOdds(geo, t.prov) * 100)}%)`, () => order({ type: 'prospect', prov: t.prov }))),
-    row(b('🏘 ตั้งหมู่บ้านใหม่', () => pickMap('🏘 แตะแผนที่ตรงที่จะตั้งหมู่บ้าน (ติดกับแดนเรา)', (lon, lat) => order({ type: 'found', lon, lat }))),
+    row(b('🏘 ตั้งหมู่บ้านใหม่', () => pickMap('🏘 แตะแผนที่ตรงที่จะตั้งหมู่บ้าน (ติดกับแดนเรา)', (lon, lat) => { [lon, lat] = shore(lon, lat); order({ type: 'found', lon, lat }); })),
       !sim.hero && t.prov === co.capital && campOf(sim, geo, sim.player) && b('⛺ ย้ายค่าย', () => $('bCamp').onclick()))].filter(Boolean);
 }
 // after every sim day: a town under construction is finished on its day; a new month restores the actions, runs the town's month and may raise an event, which stops the clock (true = stop stepping)
@@ -401,8 +403,8 @@ async function heroTalkSend(text) {
   talkBusy = false; saveSim(); renderHero();
 }
 function heroTap(x, y) { // the player is choosing where the town goes
-  const lon = cam.lon + (x - W / 2) / cam.s, lat = cam.lat - (y - H / 2) / cam.s, h = sim.hero;
-  if (fogged(lon, lat)) return toast(['ตรงนั้นยังอยู่ในหมอก เดินไปดูก่อน']);
+  // no fog rule any more: the hero walks by himself now, so the player could never go and look first. A tap on the drawn shore counts as the nearest land
+  const [lon, lat] = shore(cam.lon + (x - W / 2) / cam.s, cam.lat - (y - H / 2) / cam.s), h = sim.hero;
   const no = townBlock(sim, geo, h, heroPick, lon, lat); if (no) return toast(['✗ ' + no, 'แตะที่อื่น หรือกดยกเลิกในแผงตัวละคร']);
   // first tap shows what the land there does to a town; a second tap close by settles it
   if (!heroSpot || Math.hypot(x - heroSpot[0], y - heroSpot[1]) > 40) { heroSpot = [x, y]; $('toasts').replaceChildren(); toast([landTxt(terrainAt(lon, lat)), 'แตะซ้ำที่เดิมเพื่อตั้งเมืองตรงนี้ หรือแตะที่อื่นเพื่อดูที่ใหม่']).style.pointerEvents = 'none'; return; }
@@ -459,7 +461,7 @@ function renderHero() {
         h.rank >= SERVE.govern && !h.post ? soft('post') : null, h.post ? soft('tend') : null, h.post ? arm('🚩 แยกตัวตั้งตนเป็นอิสระ', () => { const r = secede(sim, geo, h); if (r.ok) { PLAYER = sim.player; polSig = ''; toast([r.text]); } heroSay(r); }) : null));
   }
   let town;
-  if (heroPick) town = row(el('small', 'แตะแผนที่เพื่อดูภูมิประเทศตรงนั้น แล้วแตะซ้ำเพื่อตั้งเมือง (ต้องพ้นหมอก)'), btn('ยกเลิก', () => { heroPick = null; renderHero(); }));
+  if (heroPick) town = row(el('small', 'แตะแผนที่เพื่อดูภูมิประเทศตรงนั้น แล้วแตะซ้ำเพื่อตั้งเมือง'), btn('ยกเลิก', () => { heroPick = null; renderHero(); }));
   else if (h.throne) town = '';
   else if (!T || T.lost) town = row(T?.lost && el('small', `🏚 เสีย${T.name}ไปแล้ว`), btn(T?.lost ? '🏘 ตั้งเมืองใหม่' : '🏘 ตั้งเมืองของตัวเอง', () => { heroAsk = true; renderHero(); }), el('small', `ต้องมี 💰 ${TOWN.money} · 👪 ${TOWN.folk} · 🌾 ${TOWN.rice} หรือสร้างเองฟรีด้วย AI`));
   else if (T.due) town = row(el('small', `🏗 กำลังตั้ง${T.name} เสร็จ ${dTH(T.due)}`));

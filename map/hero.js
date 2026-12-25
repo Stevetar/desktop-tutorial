@@ -217,7 +217,7 @@ export function townBlock(st, geo, h, mode, lon, lat) {
   const i = geo.provAt(lon, lat), o = st.provinces[i]?.owner; if (i < 0) return 'ตรงนั้นเป็นทะเล';
   if (o && o !== TOWN.lord && !weak(st)) return 'ที่ตรงนั้นเป็นของฝ่ายอื่น';
   if (mode === 'vassal' && o !== TOWN.lord) return 'เมืองขึ้นต้องตั้งในแผ่นดินของกรุงศรี';
-  if (geo.seats.some(s => Math.hypot(s.lon - lon, s.lat - lat) < .25)) return 'ใกล้เมืองอื่นเกินไป';
+  if (geo.seats.some(s => !s.filler && Math.hypot(s.lon - lon, s.lat - lat) < .25)) return 'ใกล้เมืองอื่นเกินไป';
 }
 // จ่ายของแล้วเริ่มสร้าง: อีก TOWN.days วันเมืองจึงตั้งเสร็จ (settle)
 // คนของเมืองที่สร้างเอง: ไม่เกิดจากอากาศ (ผู้ใช้สั่ง) มาจากครัวเรือนที่ตามมา (h.folk) กับคนที่มาเพราะชื่อเสียง (ทุก self.fame แต้ม = 1 ครัวเรือน)

@@ -1,6 +1,6 @@
 // terrain.js — pure. The same formulas paint the map (app.js) and give every province its terrain (sim.js TERRAIN).
 import { RIVERS } from './world.js';
-import { GRID, RLE, RIVERS_SMALL } from './elev.js';
+import { GRID, RLE, RIVERS_SMALL, RIVERS_BIG } from './elev.js';
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 export const h2 = (x, y) => { let n = Math.imul(x, 374761393) + Math.imul(y, 668265263) | 0; n = Math.imul(n ^ n >>> 13, 1274126177); return ((n ^ n >>> 16) >>> 0) / 4294967296; };
 const vn = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), u = x - xi, v = y - yi, a = h2(xi, yi), b = h2(xi + 1, yi), c = h2(xi, yi + 1), d = h2(xi + 1, yi + 1), su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v); return a + (b - a) * su + (c - a) * sv + (a - b - c + d) * su * sv; };
@@ -68,3 +68,13 @@ export function terrainAt(lon, lat) {
 // is this 0.1° cell one a drawn river runs through? (the set is built once on first use; sim.js landWay makes a march pay for the crossing)
 let RIVER_CELLS; const rkey = (lon, lat) => (Math.floor(lon * 10) + 2048) * 4096 + Math.floor(lat * 10) + 2048;
 export const onRiver = (lon, lat) => { if (!RIVER_CELLS) { RIVER_CELLS = new Set(); for (const rv of RIVERS) for (let k = 0; k + 1 < rv.length; k++) { const a = rv[k], b = rv[k + 1], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / .04) || 1; for (let i = 0; i <= n; i++) RIVER_CELLS.add(rkey(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n)); } } return RIVER_CELLS.has(rkey(lon, lat)); };
+
+// big rivers (the ones drawn as wide water) bar the way: how many of them lie between two points, so the road needs a ferry.
+// A river the straight line crosses an even number of times leaves you on the same bank and does not count
+let BIG_BOX; const side = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]), cut = (a, b, c, d) => side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+export function ferries(a, b) {
+  BIG_BOX ||= RIVERS_BIG.map(rv => { const x = rv.map(p => p[0]), y = rv.map(p => p[1]); return [Math.min(...x), Math.max(...x), Math.min(...y), Math.max(...y)]; });
+  const A = [a.lon, a.lat], B = [b.lon, b.lat]; let n = 0;
+  RIVERS_BIG.forEach((rv, i) => { const X = BIG_BOX[i]; if (Math.max(A[0], B[0]) < X[0] || Math.min(A[0], B[0]) > X[1] || Math.max(A[1], B[1]) < X[2] || Math.min(A[1], B[1]) > X[3]) return; let k = 0; for (let j = 0; j + 1 < rv.length; j++) if (cut(A, B, rv[j], rv[j + 1])) k++; n += k % 2; });
+  return n;
+}
