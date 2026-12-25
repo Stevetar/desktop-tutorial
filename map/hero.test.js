@@ -409,3 +409,9 @@ import * as T from './trek.js'; import { dist } from './sim.js';
   assert.equal(hear(st, h, 's_flee'), 's_flee'); assert(choose(h, 0, st.day, st, null).ok); assert.equal(hear(st, h, 's_temple'), null, 'หมดคำสั่งของฤดู');
   const calm = h.town.calm, n = h.aud.open.length; adjourn(st, h); assert(n >= 1 && h.town.calm === calm - n * AUD.calm && h.aud.snubs.s_temple === 1 && h.aud.loyal.abbot === AUD.loyal0 - AUD.snub, 'ถูกเมินแล้วจำ');
   st.day += AUD.every - 1; assert.equal(audience(st, h), null, 'ยังไม่ถึงรอบ'); st.day++; assert.equal(audience(st, h)[0].id, 's_temple', 'คนที่ถูกเมินมาก่อน'); console.log('audience ok'); }
+// ขุนนางมีชื่อ ถูกเมินจนใจต่ำกว่า AUD.quit แล้วทิ้งตำแหน่ง · เรื่องกระสุนและสั่งทำศึกมาจากสภาพจริง สั่งแล้วทัพเดินจริง
+{ const { audience, hear, adjourn, officer, AUD, TOWN } = await import('./hero.js'), h = gearUp(newHero('ก', 0, 3)); h.job = 'work'; h.inTown = 0; h.money = 0; h.kids = [{ name: 'ข' }]; h.town = { live: true, calm: 40, name: 'ทดสอบ' };
+  const st = { day: 400, player: TOWN.id, queue: [], wars: [], log: [], armies: [], provinces: [{ controller: TOWN.id }], settlements: [{ id: 's', prov: 0, seat: true, b: { sawmill: 1, quarry: 1, smithy: 1, arsenal: 1 } }], countries: { [TOWN.id]: { treasury: 0, manpower: 500, capital: 0, taxRate: 1, levy: 6, stock: { ammo: 0 }, tech: { land: 2 } } } };
+  let quit = 0; for (let i = 0; i < 5; i++) { const l = audience(st, h); assert(l.some(c => c.id === 's_temple')); const name = officer(st, h, 'abbot'); assert(/^หลวงพ่อ./.test(name)); if (/ทิ้งตำแหน่ง/.test(adjourn(st, h))) quit++; st.day += AUD.every; }
+  assert(quit === 1 && h.aud.loyal.abbot === AUD.loyal0 - AUD.snub, `ลาออกครั้งเดียวแล้วคนใหม่มาแทน ${quit}`);
+  st.armies.push({ id: 1, owner: TOWN.id, prov: 0, units: { musket: 1000 }, morale: 1 }); assert(audience(st, h).some(c => c.id === 'a_ammo' && /พอรบ 0 วัน/.test(c.why)), 'กระสุนหมดมีคนมาทูล'); adjourn(st, h); console.log('court ok'); }

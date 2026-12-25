@@ -2,7 +2,7 @@ import { WB, RES_W, WCOLS, WROWS, LAND, SEED, PLAYER as P0, BUILDINGS, AIR, date
 import { eraWorld, ERAS, LAYOUT } from './era.js';
 import { chronicle } from './history.js';
 import { newHero, act as heroAct, monthEnd, choose, actPrompt, actRead, scenePrompt, tellPrompt, selfPop, purse, cues, raise, cuePrompt, STORY, TYPED, ACTIONS, EVENTS as HEV, KIT, gearUp, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, REST, IN_TOWN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise, audience, hear, adjourn, AUD, officer } from './hero.js';
-import { STOCK as STK, BUILDINGS as BLD } from './sim.js';
+import { STOCK as STK, BUILDINGS as BLD, gunMen, ammoOf, NATURE } from './sim.js';
 // building works take labour (👷 men from the town's manpower), only buying costs money
 const CARE_BTN = { census: '📜 สักเลก', patrol: '🗡 ปราบโจร', temple: `🛕 บูรณะวัด 👷${CARE.temple.work}`, grain: `🌾 ซื้อข้าว ${CARE.grain.cost}฿`, canal: `🚣 ขุดคลอง 👷${CARE.canal.work}`, office: `🏛 ตั้งกรมการ 👷${CARE.office.work}` };
 import { command, strength, PRICE, TREE, studyBlock, studyMats, maxLv, seaWay, landWay, tradeGain, pirateOdds, campOf, UNIT_TYPES, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, armyCost, marchSpeed, pathDays, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, goodsBook, envoyScore, ENVOY, REGION, inRegion, missionScore, ASKS, PLEDGE, TRAITS, MAIL, factionBook, pactWith, matsFor, honor as simHonor, migrate, TERRAIN, oreOdds, freeShips, lairOdds } from './sim.js';
@@ -87,6 +87,7 @@ const LOGTXT = {
   ships: e => [`${cname(e.by)} ต่อเรือเสร็จ ${e.n} ลำ`, 'build'], pirate: e => [e.land ? `☠ โจรป่าปล้นคาราวานของ${cname(e.by)} บนทางไป${geo.seats[e.prov]?.name || '?'} เสียไป 1 กอง` : `☠ โจรสลัดปล้นเรือค้าของ${cname(e.by)} บนเส้นทางไป${geo.seats[e.prov]?.name || '?'} เรือจม 1 ลำ`, 'war'], event: e => [e.kind === 'harvest' ? `ข้าวดีใน${cname(e.by)} (+${e.gain})` : `โรคระบาดใน${cname(e.by)}`, 'story', e.settlement && 's' + e.settlement],
   bankrupt: e => [`${cname(e.by)} คลังว่าง`, 'trade'], history: e => ['📜 ' + e.text, 'story'], mail: e => [`✉ สาส์นจาก${cname(e.by)}: ${MAIL[e.kind]?.[0] || e.kind}`, 'diplo'], mission: e => [`${e.ok ? '✓' : '✉'} ${e.text}`, 'diplo'], envoy: e => [e.kind === 'defied' ? `⚠ ${cname(e.by)} ถือว่าเราแข็งเมือง จะยกทัพมาถ้าไม่ตกลงกันใหม่` : `📜 ข้าหลวงของ${cname(e.by)} มาถามว่าเราเป็นใคร ขึ้นกับใคร`, 'diplo'], offer: e => [`🕊 ${cname(e.by)} ส่งทูตมาขอสงบศึก (สั่ง peace ภายใน 60 วันเพื่อรับ)`, 'diplo'],
   naval: e => [e.prov != null ? `⚓ กองเรือ${cname(e.by)}สกัดทัพเรือ${cname(e.target)}ใกล้${simName(e.prov)} จมทหาร ${fmt(e.men)} นาย เรือ ${e.sunk} ลำ` : `⚓ ยุทธนาวี: ${cname(e.by)} ชนะ${cname(e.target)} จมเรือ ${e.sunk} ลำ เสีย ${e.lost} ลำ ${cname(e.target)}ถูกปิดอ่าว (ภาษีลดหนึ่งเดือน)`, 'war', e.prov != null ? atProv(e.prov) : undefined],
+  dry: e => [`🎯 กระสุนของเราหมดกลางศึกที่${simName(e.prov)} ปืนเงียบแล้ว`, 'war'], seasoned: e => e.by === sim.player && [`แม่ทัพ ${e.general} เจนศึกขึ้น ฝีมือ ${e.skill}`, 'war'],
   retired: e => [`${e.general} แม่ทัพของ${cname(e.by)} ปลดชราหรือถึงแก่กรรม กองทัพว่างแม่ทัพ`, 'death'],
   succession: e => [`${e.old} แห่ง${cname(e.by)} สิ้นพระชนม์ ${e.ruler} ขึ้นครองต่อ`, 'death'], order: e => [`คำสั่ง ${e.order?.type}: ${e.ok ? 'รับแล้ว' : '✗ ' + e.reason}`, 'story'],
 };
@@ -106,7 +107,7 @@ function explore() {
   seenR ??= geo.adj.map(l => Math.min(4, Math.max(1, ...l.map(([, km]) => km / 111 * .7))));
   return sim.seen.filter(i => inRegion(geo.seats[i].lon, geo.seats[i].lat)).map(i => [geo.seats[i].lon, geo.seats[i].lat, seenR[i]]);
 }
-const MAT_ICON = { wood: '🪵', stone: '🪨' };
+const MAT_ICON = { wood: '🪵', stone: '🪨', ammo: '🎯' };
 function simView() {
   const factions = {}, co = sim.countries[sim.player];
   for (const [id, c] of Object.entries(sim.countries)) factions[id] = { name: c.name, color: c.color, army: { tech: c.tech.land } };
@@ -117,7 +118,7 @@ function simView() {
   const tasks = sim.queue.filter(q => q.by === sim.player && q.start != null).map((q, k) => ({ id: 'q' + k, label: (LBL[q.kind]?.(q) || q.kind), kind: 'build', start: q.start, days: q.due - q.start, at: q.settlement ? 's' + q.settlement : q.prov != null ? atProv(q.prov) : undefined }));
   if (co?.move) tasks.push({ id: 'camp', label: '⛺ ย้ายค่าย', kind: 'build', start: sim.day, days: co.move.due - sim.day });
   const events = sim.log.filter(mine).map(e => { const f = LOGTXT[e.t]?.(e); return f && { ep: dTH(e.day), text: f[0], kind: f[1], ...(f[2] ? { at: f[2] } : {}) }; }).filter(Boolean);
-  return { meta: { episode: 0, pending: '', treaties: [] }, res: co ? { treasury: Math.floor(co.treasury), manpower: co.manpower, ships: co.ships, techLand: co.tech.land, ...(co.stock ? { wood: Math.floor(co.stock.wood || 0), stone: Math.floor(co.stock.stone || 0) } : {}), ...(foes.length ? { wars: foes.join(', ') } : {}) } : {},
+  return { meta: { episode: 0, pending: '', treaties: [] }, res: co ? { treasury: Math.floor(co.treasury), manpower: co.manpower, ships: co.ships, techLand: co.tech.land, ...(co.stock ? { wood: Math.floor(co.stock.wood || 0), stone: Math.floor(co.stock.stone || 0), ammo: Math.floor(co.stock.ammo || 0) } : {}), ...(foes.length ? { wars: foes.join(', ') } : {}) } : {},
     sites, fleets: simFleets(), factions, events, explored: sim.player || sim.hero ? explore() : [[100, 15, 400]], clock: { day: sim.day }, tasks, mods: [], arrows: [], armies: [] };
 }
 // fleets drawn from the sim: each realm's ships patrol off its home port; an army on a sea leg sails as a transport fleet
@@ -800,7 +801,7 @@ const KICON = { war: '⚔', trade: '⚖', build: '⚒', diplo: '✉', story: '�
 const RES_LABEL = { shells127: 'กระสุน 127 มม.', oilPerMonth: 'น้ำมัน/ด.', steelKgPerMonth: 'เหล็กกล้า กก./ด.', ironKgPerMonth: 'เหล็ก กก./ด.', partsPerMonth: 'ชิ้นส่วน/ด.',
   oil: 'น้ำมัน', steelKg: 'เหล็กกล้า กก.', ironKg: 'เหล็ก กก.', parts: 'ชิ้นส่วน',
   riflemen: 'ทหารปืน', sailors: 'ทหารเรือ', sharpshooters: 'แม่นปืน', crew: 'ลูกเรือ', inspectionTeam: 'ทีมตรวจ', antibioticBatch: 'ยาปฏิชีวนะ', rice: 'ข้าว' };
-if (SIM) Object.assign(RES_LABEL, { treasury: 'เงิน', manpower: 'กำลังพล', ships: 'เรือ', techLand: 'เทค', wars: 'รบกับ', wood: '🪵 ไม้', stone: '🪨 หิน' });
+if (SIM) Object.assign(RES_LABEL, { treasury: 'เงิน', manpower: 'กำลังพล', ships: 'เรือ', techLand: 'เทค', wars: 'รบกับ', wood: '🪵 ไม้', stone: '🪨 หิน', ammo: '🎯 กระสุน' });
 const RES_ORDER = ['shells127', 'oil', 'steelKg', 'ironKg', 'parts', 'crew', 'rice', 'antibioticBatch', 'riflemen', 'sailors', 'sharpshooters'];
 const RES_WARN = { shells127: v => v < 100, crew: v => v < 120 };
 const BUILD_TH = { shipyard: 'อู่ต่อเรือ', factory: 'โรงงาน', refinery: 'โรงกลั่น', airfield: 'สนามบิน', radar: 'สถานีเรดาร์', hospital: 'โรงพยาบาล', school: 'โรงเรียน',
@@ -996,12 +997,12 @@ function openMission(id) {
 // the works page is for looking only (the user's choice: orders are given in the audience): what each building of ours makes a month, what is in store, what is being built or studied
 let audWorks = false;
 function worksLines() { const co = sim.countries[sim.player], out = []; if (!co) return out; const line = (t, cls) => out.push(el(cls === 'b' ? 'b' : 'small', t, cls === 'b' ? null : cls));
-  line(`คลัง: 🪵 ไม้ ${Math.floor(co.stock?.wood || 0)} · 🪨 หิน ${Math.floor(co.stock?.stone || 0)} · 💰 ${Math.floor(co.treasury)} บาท · 👷 แรงงาน ${Math.floor(co.manpower)} คน`);
+  line(`คลัง: 🪵 ไม้ ${Math.floor(co.stock?.wood || 0)} · 🪨 หิน ${Math.floor(co.stock?.stone || 0)} · 🎯 กระสุน ${Math.floor(co.stock?.ammo || 0)} · 💰 ${Math.floor(co.treasury)} บาท · 👷 แรงงาน ${Math.floor(co.manpower)} คน`);
   for (const s of sim.settlements.filter(s => sim.provinces[s.prov].controller === sim.player)) { const bs = Object.entries(s.b).filter(([k, n]) => n > 0 && BLD[k]); out.push(el('p', `${s.name || geo.seats[s.prov].name} · พลเมือง ${Math.round(s.pop || 0)}`));
-    if (!bs.length) line('ยังไม่มีสิ่งก่อสร้าง', 'dis'); for (const [k, n] of bs) { const o = BLD[k].out, more = o && co.know?.[o[0] === 'wood' ? 'forestry' : 'masonry'] ? 1.5 : 1; line(`${BLD[k].name} ระดับ ${n}${o ? ` ผลิต${STK[o[0]]} ${o[1] * n * more} ต่อเดือน` : ''}`, o ? 'adv' : null); } }
+    if (!bs.length) line('ยังไม่มีสิ่งก่อสร้าง', 'dis'); for (const [k, n] of bs) { const o = BLD[k].out, more = o && co.know?.[{ wood: 'forestry', stone: 'masonry' }[o[0]]] ? 1.5 : 1; line(`${BLD[k].name} ระดับ ${n}${o ? ` ผลิต${STK[o[0]]} ${o[1] * n * more} ต่อเดือน` : ''}`, o ? 'adv' : null); } }
   for (const q of sim.queue.filter(q => q.by === sim.player && (q.kind === 'build' || q.kind === 'study'))) line(`⏳ ${q.kind === 'build' ? `กำลังสร้าง${BLD[q.building]?.name || ''}` : `กำลังค้นคว้า${TREE[q.id]?.name || ''}`} อีก ${q.due - sim.day} วัน`);
   const mine = sim.armies.filter(a => a.owner === sim.player); line(mine.length ? `กองทัพ ${mine.length} ทัพ: ${mine.map(a => `${fmt(armyMen(a))} นาย${a.general ? ` (${a.general.name})` : ' (ไม่มีแม่ทัพ)'}`).join(' · ')}` : 'ยังไม่มีกองทัพ');
-  line('ยังไม่มีโรงงานอาวุธและกระสุน: อาวุธของทัพตอนนี้มากับการเกณฑ์', 'dis'); return out; }
+  const gm = mine.reduce((n, a) => n + gunMen(sim, a), 0); if (gm) line(`คนถือปืน ${fmt(gm)} นาย ใช้กระสุนวันรบละ ${fmt(gm * SR.ammoPer)} · กระสุนในคลังพอรบ ${Math.floor(ammoOf(sim) / (gm * SR.ammoPer))} วัน`, ammoOf(sim) > 0 ? 'adv' : 'dis'); return out; }
 function openWorks() { const box = $('envoySheet'); if (!sim.countries[sim.player]) return; box.hidden = false; $('goodsSheet').hidden = $('powerSheet').hidden = $('logSheet').hidden = true; $('envoyTitle').textContent = 'โรงงานและคลัง (ดูอย่างเดียว)'; box.style.background = '#10151f'; $('toasts').replaceChildren(); $('envoyBody').replaceChildren(...worksLines()); }
 function openTree() { const box = $('envoySheet'), co = sim.countries[sim.player]; if (!co) return; box.hidden = false; $('goodsSheet').hidden = $('powerSheet').hidden = $('logSheet').hidden = true; $('envoyTitle').textContent = `วิชาการ · เทค ${co.tech.land}`; box.style.background = '#10151f'; $('toasts').replaceChildren();
   const doing = sim.queue.find(q => q.kind === 'study' && q.by === sim.player), out = [el('small', `🪵 ไม้ ${Math.floor(co.stock?.wood || 0)} · 🪨 หิน ${Math.floor(co.stock?.stone || 0)} · ศึกษาได้ทีละวิชา`)];
@@ -1126,7 +1127,7 @@ function armyInfo(a) {
     el('p', `กำลังพล ${fmt(a.men)} นาย · กำลังรบ ${fmt(a.power)}`), ...(SIM ? [armyRoad(a.id)] : []), el('p', `เทค ${a.tech} · ${LAND_TECH[a.tech] || ''}`), el('p', `ขวัญกำลังใจ ${Math.round(a.morale)}%${a.battle ? ' · ⚔ กำลังรบ' : ''}`),
     ...(near ? [el('p', `ใกล้ ${near.name}`, 'dim')] : []),
     ...(a.path ? (() => { const end = a.path.at(-1), dest = state.sites.find(s => Math.hypot(s.lon - end[0], s.lat - end[1]) < .3); return [el('p', `🚩 กำลังเดินทัพ${dest ? 'ไป ' + dest.name : ''} · ถึงในอีก ${Math.max(0, Math.ceil(a.dep + a.days - simDay))} วัน${a.via?.length ? ' · ทางช้าเพราะผ่าน ' + a.via.join(' ') : ''}`)]; })() : []),
-    ...(a.general ? [el('p', `แม่ทัพ: ${a.general.name} · ฝีมือ ${'★'.repeat(a.general.skill) || '-'} (+${a.general.skill * 10}%)`)] : []),
+    ...(a.general ? [el('p', `แม่ทัพ: ${a.general.name}${NATURE[a.general.trait] ? ` (${NATURE[a.general.trait].name})` : ''} · ฝีมือ ${'★'.repeat(a.general.skill) || '-'} (+${a.general.skill * 10}%) · ผ่านศึก ${a.general.xp || 0} วัน`)] : []),
     ...(a.units || []).map(u => el('p', `· ${u.label} ${fmt(u.count)} (เทค ${u.tech}) = ${fmt(u.power)}`, 'dim')),
     ...(SIM && a.owner !== PLAYER ? realmLines(a.owner) : []),
     ...mods.map(m => el('p', `${m.pct > 0 ? '▲ +' : '▼ '}${m.pct}% ${m.label}`, m.pct > 0 ? 'adv' : 'dis')),
@@ -1689,29 +1690,34 @@ const warOdds = (us, foe) => { const k = strength(sim, us) / Math.max(1, strengt
 // called after the clock moves: a battle of ours that just began stops the clock and opens the briefing, once per battle
 function warWatch() { if (!sim.player || war) return; const prov = [...new Set(sim.armies.filter(a => a.owner === sim.player && !a.retreat).map(a => a.prov))].find(p => warAt(p)); if (prov == null) { warKnown = null; return; } if (warKnown === prov) return; warKnown = prov; setRunning(false); warBrief(prov); }
 function warSide(l, title) { const d = el('div', null, 'wside'), g = l.find(a => a.general)?.general, units = {}; for (const a of l) for (const [u, n] of Object.entries(a.units)) units[u] = (units[u] || 0) + n;
-  d.append(el('b', title), el('p', `${fmt(warMen(l))} นาย`), ...Object.entries(units).map(([u, n]) => el('small', `${unitOf(sim, u)?.name || u} ${fmt(n)} (เทค ${unitOf(sim, u)?.tech || 2})`)), el('small', g ? `แม่ทัพ ${g.name} ฝีมือ ${g.skill}/3` : 'ไม่มีแม่ทัพ', g ? 'adv' : 'dis'), el('small', `ขวัญ ${Math.round(Math.min(...l.map(a => a.morale)) * 100)}%`)); return d; }
+  d.append(el('b', title), el('p', `${fmt(warMen(l))} นาย`), ...Object.entries(units).map(([u, n]) => el('small', `${unitOf(sim, u)?.name || u} ${fmt(n)} (เทค ${unitOf(sim, u)?.tech || 2})`)), el('small', g ? `แม่ทัพ ${g.name}${NATURE[g.trait] ? ` (${NATURE[g.trait].name})` : ''} ฝีมือ ${g.skill}/${SR.genMax}` : 'ไม่มีแม่ทัพ', g ? 'adv' : 'dis'), el('small', `ขวัญ ${Math.round(Math.min(...l.map(a => a.morale)) * 100)}%`)); return d; }
+// rounds: how many battle days the store feeds our guns (sim.js RULES.ammoPer a man a day); with rounds they hit RULES.volley times as hard, without only RULES.dry
+function warAmmo(us) { const gm = us.reduce((n, a) => n + gunMen(sim, a), 0), have = ammoOf(sim); if (!gm) return el('small', 'ทัพเราไม่มีหน่วยปืน ไม่ใช้กระสุน', 'dim');
+  return el('p', have > 0 ? `🎯 กระสุน ${fmt(have)} พอให้ปืน ${fmt(gm)} กระบอกยิง ${Math.floor(have / (gm * SR.ammoPer))} วัน (มีกระสุน ปืนแรง ${SR.volley} เท่า)` : `🎯 ไม่มีกระสุน ปืน ${fmt(gm)} กระบอกเหลือแรง ${SR.dry * 100}% ต้องมีโรงกระสุน`, have > 0 ? 'adv' : 'dis'); }
 function warBrief(prov) { const s = warAt(prov), box = $('war'); if (!s) return; const [k, word] = warOdds(s.us, s.foe), foeN = [...new Set(s.foe.map(a => cname(a.owner)))].join(' และ ');
   const go = el('button', '⚔ รบ และดูศึก', 'gold'), back = el('button', '🏳 ถอยทัพ'), shut = el('button', 'ให้รบไปเอง ไม่ต้องดู'); go.onclick = () => warOpen(prov); back.onclick = () => { for (const a of s.us) order({ type: 'retreat', army: a.id }); box.hidden = true; }; shut.onclick = () => { box.hidden = true; };
   const two = el('div', null, 'wtwo'); two.append(warSide(s.us, 'ฝ่ายเรา'), warSide(s.foe, foeN));
-  box.replaceChildren(el('h3', `เตรียมทัพ: ศึกที่${simName(prov)}`), two, el('p', `คาดการณ์: ${word} (กำลังรบเรา ${k.toFixed(1)} เท่าของข้าศึก ยังไม่นับป้อม ภูมิประเทศ และดวง)`, k > 1 ? 'adv' : 'dis'), el('small', 'ระหว่างรบสั่งทัพไม่ได้ ผลขึ้นกับจำนวน เทค และแม่ทัพ', 'dim'), go, back, shut); box.classList.remove('full'); box.hidden = false; }
+  box.replaceChildren(el('h3', `เตรียมทัพ: ศึกที่${simName(prov)}`), two, el('p', `คาดการณ์: ${word} (กำลังรบเรา ${k.toFixed(1)} เท่าของข้าศึก ยังไม่นับป้อม ภูมิประเทศ และดวง)`, k > 1 ? 'adv' : 'dis'), warAmmo(s.us), el('small', 'ระหว่างรบสั่งทัพไม่ได้ ผลขึ้นกับจำนวน เทค กระสุน และแม่ทัพ', 'dim'), go, back, shut); box.classList.remove('full'); box.hidden = false; }
 function warOpen(prov) { const s = warAt(prov), box = $('war'); if (!s) return; const men0 = Math.max(warMen(s.us), warMen(s.foe)), per = Math.max(WAR.per, Math.ceil(men0 / WAR.max / 50) * 50);
   const side = l => { const ids = l.map(a => a.id), kinds = l.flatMap(a => Object.entries(a.units).flatMap(([u, n]) => Array(Math.max(1, Math.round(n / per))).fill(troopKind(unitOf(sim, u)?.tech || 2)))).sort((p, q) => (p === 'gun') - (q === 'gun')); // guns stand behind the front
     return { ids, owner: l[0].owner, men0: warMen(l), was: warMen(l), kinds, order: kinds.map((_, i) => [i, (i * 7919 + 13) % 9973]).sort((p, q) => p[1] - q[1]).map(p => p[0]), run: 0 }; };
-  war = { prov, per, day0: sim.day, day: sim.day, us: side(s.us), foe: side(s.foe), end: null };
+  war = { prov, per, day0: sim.day, day: sim.day, us: side(s.us), foe: side(s.foe), end: null, ammo0: ammoOf(sim), ammoWas: ammoOf(sim) };
   const cv = el('canvas'), head = el('div', null, 'whead'), log = el('div', null, 'wlog'), fast = el('button', `เร็ว ${speed}×`), skip = el('button', '⏭ ข้ามไปผลศึก'), row = el('div', null, 'acts'); row.append(fast, skip);
   fast.onclick = () => { $('bSpeed').click(); fast.textContent = `เร็ว ${speed}×`; }; skip.onclick = () => { war.skip = true; setRunning(true); };
-  box.replaceChildren(head, cv, log, row); box.classList.add('full'); box.hidden = false; Object.assign(war, { cv, head, log, row }); warSay(`เริ่มศึกที่${simName(prov)} · 1 ตัว = ${fmt(per)} นาย`); setRunning(true); requestAnimationFrame(warFrame); }
+  box.replaceChildren(head, cv, log, row); box.classList.add('full'); box.hidden = false; Object.assign(war, { cv, head, log, row }); warSay(`เริ่มศึกที่${simName(prov)} · 1 ตัว = ${fmt(per)} นาย`); { const g = s.us.find(a => a.general)?.general; if (g && NATURE[g.trait]) warSay(`แม่ทัพ ${g.name} (${NATURE[g.trait].name}) ${NATURE[g.trait].say}`, 'adv'); } setRunning(true); requestAnimationFrame(warFrame); }
 function warSay(text, cls) { war.log.prepend(el('p', text, cls)); while (war.log.children.length > 30) war.log.lastChild.remove(); }
 // once a game day: read what the sim did to both sides, tell it, and notice the end
 function warDay() { const S = k => { const s = war[k], l = sim.armies.filter(a => s.ids.includes(a.id) || a.prov === war.prov && !a.retreat && (k === 'us' ? a.owner === sim.player : atWar(sim, sim.player, a.owner))); for (const a of l) if (!s.ids.includes(a.id)) { s.ids.push(a.id); s.men0 += armyMen(a); s.was += armyMen(a); warSay(`${cname(a.owner)}มีทัพหนุนมาถึง ${fmt(armyMen(a))} นาย`); }
     const all = warMen(l), on = l.filter(a => a.prov === war.prov && !a.retreat); return { all, on: warMen(on), morale: on.length ? Math.min(...on.map(a => a.morale)) : 0 }; };
   const u = S('us'), f = S('foe'), d = sim.day - war.day0, lu = war.us.was - u.all, lf = war.foe.was - f.all; war.us.was = u.all; war.foe.was = f.all; war.now = { u, f }; war.day = sim.day;
-  if (lu || lf) warSay(`วันที่ ${d} ${d <= WAR.far ? 'ยิงใส่กันจากระยะไกล' : 'เข้าประชิด'}: เราเสีย ${fmt(lu)} · ข้าศึกเสีย ${fmt(lf)}`);
+  const am = ammoOf(sim), shot = war.ammoWas - am; war.ammoWas = am;
+  if (lu || lf) warSay(`วันที่ ${d} ${d <= WAR.far ? 'ยิงใส่กันจากระยะไกล' : 'เข้าประชิด'}: เราเสีย ${fmt(lu)} · ข้าศึกเสีย ${fmt(lf)}${shot > 0 ? ` · ใช้กระสุน ${fmt(shot)}` : ''}`);
+  if (shot > 0 && am <= 0 && !war.dry) { war.dry = true; warSay('🎯 กระสุนหมด ปืนของเราเงียบแล้ว', 'dis'); }
   if (u.on && u.morale < .3 && !war.lowU) { war.lowU = true; warSay('ขวัญทหารเราใกล้แตก', 'dis'); } if (f.on && f.morale < .3 && !war.lowF) { war.lowF = true; warSay('แนวข้าศึกเริ่มรวน', 'adv'); }
   if (!u.on || !f.on) warEnd(u, f); }
 function warEnd(u, f) { const win = u.on && !f.on ? 1 : f.on && !u.on ? -1 : 0, g = sim.armies.find(a => war.us.ids.includes(a.id) && a.general)?.general; war.end = win; war.skip = false; setRunning(false); war[win > 0 ? 'foe' : 'us'].run = now;
   const done = el('button', 'ปิด', 'gold'); done.onclick = () => { $('war').hidden = true; war = null; }; war.row.replaceChildren(done);
-  warSay(`เราเสีย ${fmt(war.us.men0 - u.all)} จาก ${fmt(war.us.men0)} นาย · ข้าศึกเสีย ${fmt(war.foe.men0 - f.all)} จาก ${fmt(war.foe.men0)} นาย${g ? ` · แม่ทัพ ${g.name} คุมทัพ` : ''}`);
+  warSay(`เราเสีย ${fmt(war.us.men0 - u.all)} จาก ${fmt(war.us.men0)} นาย · ข้าศึกเสีย ${fmt(war.foe.men0 - f.all)} จาก ${fmt(war.foe.men0)} นาย${g ? ` · แม่ทัพ ${g.name} คุมทัพ ผ่านศึกแล้ว ${g.xp || 0} วัน ฝีมือ ${g.skill}` : ''}${war.ammo0 - ammoOf(sim) > 0 ? ` · ใช้กระสุนไป ${fmt(war.ammo0 - ammoOf(sim))} เหลือ ${fmt(ammoOf(sim))}` : ''}`);
   warSay(win > 0 ? `ชนะศึกใน ${sim.day - war.day0} วัน ข้าศึก${f.all ? 'ถอยหนี' : 'แตกทั้งทัพ'}` : win < 0 ? `แพ้ศึกใน ${sim.day - war.day0} วัน ทัพเรา${u.all ? 'ถอยร่น' : 'แตกทั้งทัพ'}` : 'ทั้งสองฝ่ายผละจากกัน', win > 0 ? 'adv' : 'dis'); }
 function warFrame() { if (!war || $('war').hidden) { war = null; return; } requestAnimationFrame(warFrame);
   if (!war.end && war.skip) simDay = sim.day + 20; if (war.end == null && sim.day !== war.day) warDay(); if (!war.now) warDay(); if (!war) return;

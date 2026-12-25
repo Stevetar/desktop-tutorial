@@ -454,3 +454,10 @@ console.log('ok');
   fo.stock = { wood: 1e4, stone: 1e4 }; const w0 = PRICE.work(fo, s, 'farm'), t0 = fo.tech.land; assert.ok(go('forestry').ok); assert.match(go('masonry').reason, /กำลังศึกษา/); assert.equal(fo.stock.wood, 1e4 - 40); run(TREE.forestry.days); assert.ok(fo.know.forestry); assert.equal(studyBlock(g, 'fort', 'forestry'), 'รู้แล้ว');
   assert.match(go('era').reason, /ต้องรู้/); for (const id of ['masonry', 'tools', 'rig', 'plan', 'drill']) { fo.stock = { wood: 1e4, stone: 1e4 }; assert.ok(go(id).ok, id); run(TREE[id].days); } assert.ok(PRICE.work(fo, s, 'farm') < w0); fo.goods = ['iron', 'coal', 'oil', 'rubber', 'saltpeter', 'horse'];
   fo.stock = { wood: 1e4, stone: 1e4 }; const e = go('era'); assert.ok(e.ok, e.reason); run(TREE.era.days); assert.equal(fo.tech.land, t0 + 1); assert.equal(command(g, geo, { type: 'study', by: 'ayutthaya', id: 'forestry' }).ok, false); assert.deepEqual(invariants(g, geo), []); console.log('tree ok'); }
+// กระสุน: หน่วยปืนของผู้เล่นมีกระสุนแรงขึ้น RULES.volley เท่า หมดแล้วเหลือ RULES.dry · รบหนึ่งวันใช้กระสุนตามจำนวนคนถือปืน · ฝ่ายอื่นและทหารเกณฑ์ไม่เกี่ยว
+{ const { strength, gunMen, RULES: R } = await import('./sim.js'), st = { player: 'a', countries: { a: { stock: { ammo: 50 } }, b: {} } }, gun = { owner: 'a', units: { musket: 1000, levy: 500 } }, foe = { owner: 'b', units: { musket: 1000 } };
+  assert.equal(gunMen(st, gun), 1000); const full = strength(st, [gun]); st.countries.a.stock.ammo = 0; const dry = strength(st, [gun]);
+  assert(Math.abs(full - (500 + 1000 * 1.3 * R.volley)) < 1e-6 && Math.abs(dry - (500 + 1000 * 1.3 * R.dry)) < 1e-6 && Math.abs(strength(st, [foe]) - 1300) < 1e-6, `${full} ${dry}`); console.log('ammo ok'); }
+// นิสัยแม่ทัพ: ใจร้อนตีแรงกว่า สุขุมตีเท่าเดิม · แม่ทัพเซฟเก่า (ไม่มีนิสัย) เท่าเดิม
+{ const { strength, NATURE } = await import('./sim.js'), st = { countries: { b: {} } }, A = g => [{ owner: 'b', units: { levy: 1000 }, general: g }];
+  assert(Math.abs(strength(st, A({ skill: 1, trait: 'bold' })) - 1100 * NATURE.bold.hit) < 1e-6 && Math.abs(strength(st, A({ skill: 1 })) - 1100) < 1e-6 && strength(st, A()) === 1000); console.log('traits ok'); }

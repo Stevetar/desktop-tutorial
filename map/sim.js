@@ -220,7 +220,7 @@ export const RULES = { truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays:
   factoryGold: 4, factoryChance: .05, gunsDiscount: .2, chinaDays: 360, chinaShips: 3, chinaWreck: .15, chinaProfit: 120,
   // caravans: a land route costs caravanCost a caravan (caravanCap at most), pays caravanRate of what a ship would, and loses a caravan to bandits banditRisk per 1000 km a month (half with our army at home)
   caravanCost: 10, caravanCap: 5, caravanRate: .8, banditRisk: .03,
-  colonyYear: 1820, colonyGap: 2, colonyEnd: 1945, westTech: [[1820, 5], [1870, 6], [1910, 7], [1950, 8]], colonyChance: .45, colonyForce: 2.5, colonyMin: 8000, aiDeals: .08, aiDealKm: 1500, envoyKm: 400, workPer: 2, toolCut: .15, stockCap: 2000, aiBuild: 1500, stewardMin: 150, warChance: .03, warMinDays: 180, offerDays: 60, vassalTax: .1, generalCost: 20, aiRecruit: 3000, harvest: .02, plague: .003,
+  colonyYear: 1820, colonyGap: 2, colonyEnd: 1945, westTech: [[1820, 5], [1870, 6], [1910, 7], [1950, 8]], colonyChance: .45, colonyForce: 2.5, colonyMin: 8000, aiDeals: .08, aiDealKm: 1500, envoyKm: 400, workPer: 2, toolCut: .15, stockCap: 2000, ammoPer: .01, ammoKit: 20, volley: 3, dry: .3, genXp: 15, genMax: 5, aiBuild: 1500, stewardMin: 150, warChance: .03, warMinDays: 180, offerDays: 60, vassalTax: .1, generalCost: 20, aiRecruit: 3000, harvest: .02, plague: .003,
   // disease (monthly): an outbreak lasts sickMonths in a province, kills sickToll of its people a month and may jump to each neighbour (land: spreadLand, port to port by sea: spreadSea; ×2 from or to a city);
   // a recovered province is immune for immuneDays. Armies in a sick province, or besieging longer than siegeSickDays, lose sickArmy a month
   prospectCost: 40, prospectDays: 60, prospectOdds: .2, plotCost: 50, plotWorks: .7, plotCaught: .4, loreCost: 150, loreDays: 180, strainCost: 30, strainLeak: .2, strainDays: 730,
@@ -275,7 +275,7 @@ export function studyBlock(st, by, id) { const co = st.countries[by], T = TREE[i
   for (const [k, lv] of Object.entries(T.need)) if (!st.settlements.some(s => (s.b[k] || 0) >= lv && st.provinces[s.prov].controller === by)) return `ต้องมี${BUILDINGS[k].name}ระดับ ${lv}`;
   if (id === 'era') { const lack = lacks(co, co.tech.land + 1); if (lack.length) return `ยุคถัดไปต้องมี${lack.join(' และ ')}ก่อน (ยึดหรือค้าขาย)`; }
   const need = studyMats(co, id), short = Object.keys(need).filter(g => (co.stock?.[g] || 0) < need[g]); return short.length ? `วัตถุดิบไม่พอ: ${short.map(g => `${STOCK[g]} ${need[g]}`).join(' ')}` : null; }
-export const STOCK = { wood: 'ไม้', stone: 'หิน' };
+export const STOCK = { wood: 'ไม้', stone: 'หิน', ammo: 'กระสุน' };
 export const BUILDINGS = {
   farm: { name: 'ไร่นา', cost: 15, days: 60, cap: 5000, growth: 1 },
   market: { name: 'ตลาด', cost: 30, days: 90, cap: 3000, tax: .25 },
@@ -289,6 +289,7 @@ export const BUILDINGS = {
   telegraph: { name: 'โทรเลข', cost: 80, days: 120, tech: 6, note: 'ตั้งในเมืองหลวง: คณะทูตไปถึงในวันเดียว' }, power: { name: 'โรงไฟฟ้า', cost: 120, days: 180, tech: 7, cap: 20000, note: 'เมืองเลี้ยงคนได้อีก 20,000 ต่อระดับ' },
   // hand: built only by the player's realm, with its own hands. out = [stock item, amount per level per month] into co.stock; the smithy's tools cut the labour of every build
   sawmill: { name: 'โรงเลื่อย', cost: 10, days: 30, hand: true, out: ['wood', 20], note: 'ได้ไม้ 20 ต่อเดือนต่อระดับ' }, quarry: { name: 'บ่อหิน', cost: 15, days: 45, hand: true, out: ['stone', 10], note: 'ได้หิน 10 ต่อเดือนต่อระดับ' },
+  arsenal: { name: 'โรงกระสุน', cost: 30, days: 60, hand: true, out: ['ammo', 100], note: 'ทำกระสุน 100 ต่อเดือนต่อระดับ ให้หน่วยปืนของเรา' },
   smithy: { name: 'โรงตีเหล็ก', cost: 20, days: 60, hand: true, note: 'ทำเครื่องมือ: งานก่อสร้างใช้คนน้อยลง 15% ต่อระดับ' },
   university: { name: 'มหาวิทยาลัย', cost: 150, days: 240, tech: 8, note: 'ค่าค้นคว้าถูกลง 15% ต่อระดับ' },
 };
@@ -385,7 +386,18 @@ function fleets(st, geo, ev) {
 const engaged = (st, a) => !a.retreat && st.armies.some(o => o.prov === a.prov && !o.retreat && atWar(st, a.owner, o.owner));
 // fighting power: each unit type counts with its own weapon tech (×1.3 per level, same scale as the old power sheet)
 const goodBonus = (st, id) => { const g = st.countries[id]?.goods || []; return 1 + (g.includes('elephants') ? .1 : 0) + (g.includes('horses') ? .05 : 0); };
-export const strength = (st, side) => side.reduce((n, a) => n + goodBonus(st, a.owner) * (1 + .1 * (a.general?.skill || 0)) * Object.entries(a.units).reduce((m, [u, v]) => m + v * 1.3 ** (unitOf(st, u).tech - 2), 0), 0); // a general adds 10% per skill level
+// ammunition (the user's rule: new weapons crush old ones, limited by rounds from the player's own works; out of rounds = lose).
+// A gun unit (tech 3+) of the player's realm fires RULES.volley times as hard while co.stock.ammo lasts and only RULES.dry as hard without; each battle day uses RULES.ammoPer a man.
+// ponytail: only the player's realm counts rounds, the other realms' guns stay at 1 (neither crushing nor dry); count theirs too when they get works of their own
+export const gunMen = (st, a) => Object.entries(a.units).reduce((m, [u, v]) => m + (unitOf(st, u).tech >= 3 ? v : 0), 0);
+export const ammoOf = st => st.countries[st.player]?.stock?.ammo || 0;
+const fire = (st, a, u) => a.owner !== st.player || unitOf(st, u).tech < 3 ? 1 : ammoOf(st) > 0 ? RULES.volley : RULES.dry;
+// a general's nature (the user's rule: the player gives no orders in battle, the outcome is the tech and the general): hit = how hard his army strikes, take = how much it suffers.
+// He gains a skill level every RULES.genXp battle days up to RULES.genMax. A general from an old save has no trait and fights as before. Numbers are starting values
+export const NATURE = { bold: { name: 'ใจร้อน', hit: 1.2, take: 1.15, say: 'สั่งบุกทันทีไม่รอดูเชิง' }, calm: { name: 'สุขุม', hit: 1, take: .85, say: 'ตั้งแนวมั่นแล้วค่อยขยับ' }, wary: { name: 'ระวังตัว', hit: .9, take: .75, say: 'สั่งรักษาแนว ไม่ยอมเสียคนโดยไม่จำเป็น' } };
+const natureOf = a => NATURE[a.general?.trait] || { hit: 1, take: 1 }, takeOf = side => { const g = side.find(a => a.general); return g ? natureOf(g).take : 1; };
+// a general adds 10% per skill level
+export const strength = (st, side) => side.reduce((n, a) => n + goodBonus(st, a.owner) * (1 + .1 * (a.general?.skill || 0)) * natureOf(a).hit * Object.entries(a.units).reduce((m, [u, v]) => m + v * fire(st, a, u) * 1.3 ** (unitOf(st, u).tech - 2), 0), 0);
 // ---------- diplomacy: opinion −100…100 per pair, alliances (both ways), vassals (co.overlord), peace offers waiting for the player ----------
 const pairKey = (a, b) => a < b ? a + '|' + b : b + '|' + a;
 export const opinion = (st, a, b) => st.rel?.[pairKey(a, b)] || 0;
@@ -631,7 +643,7 @@ export function command(st, geo, c) {
     case 'general': { // { by, army, name } appoint a general: skill 0-3 is the luck of the draw
       const co = st.countries[c.by], a = st.armies.find(x => x.id === c.army); if (!co || !a) return no('ไม่พบกองทัพ');
       if (a.owner !== c.by) return no('ไม่ใช่กองทัพของฝ่ายนี้'); if (co.treasury < RULES.generalCost) return no(`เงินไม่พอ (ต้องใช้ ${RULES.generalCost})`);
-      co.treasury -= RULES.generalCost; a.general = { name: String(c.name || 'แม่ทัพ').slice(0, 40), skill: Math.floor(rnd(st) * 4) }; return { ok: true, cost: RULES.generalCost, skill: a.general.skill };
+      co.treasury -= RULES.generalCost; a.general = { name: String(c.name || 'แม่ทัพ').slice(0, 40), skill: Math.floor(rnd(st) * 4), trait: Object.keys(NATURE)[Math.floor(rnd(st) * 3)], xp: 0 }; return { ok: true, cost: RULES.generalCost, skill: a.general.skill };
     }
     case 'peace': { // { by, target, annex?, provs? } white peace hands occupied land back; annex keeps the target's land we hold, only while it holds none of ours; provs keeps just those towns. Then a 5-year truce
       const i = (st.wars || []).findIndex(w => w.includes(c.by) && w.includes(c.target));
@@ -774,6 +786,8 @@ export function command(st, geo, c) {
 // ---------- one day ----------
 export function step(st, geo) {
   const ev = []; st.day++;
+  // rounds are counted from the first day (also in an old save): the guns the player's armies already carry come with RULES.ammoKit battle days of fire, every later round is made in an arsenal
+  { const me = st.countries[st.player]; if (me && (me.stock ??= {}).ammo == null) me.stock.ammo = Math.ceil(st.armies.reduce((n, a) => n + (a.owner === st.player ? gunMen(st, a) : 0), 0) * RULES.ammoPer * RULES.ammoKit); }
   for (const a of st.armies) { // enemies marching at each other on the same road meet on it instead of swapping provinces (a retreat slips past)
     if (!a.path || a.retreat) continue;
     const b = st.armies.find(o => o !== a && o.path && !o.retreat && o.prov === a.path[0] && o.path[0] === a.prov && atWar(st, a.owner, o.owner)), leg = b && edge(geo, a.prov, b.prov);
@@ -852,7 +866,7 @@ export function step(st, geo) {
     const pop = popBy(st), trade = {}; // resources: food adds to the town's tax, trade goods pay gold, and the realm's set of goods is kept for the army bonuses
     for (const c of Object.values(st.countries)) { c.goods = []; delete c.bought; delete c.fx; }
     for (const [id, c] of Object.entries(st.countries)) if (c.factory?.k === 'allow') trade[id] = (trade[id] || 0) + RULES.factoryGold;
-    for (const t of st.settlements) { const c = st.countries[st.provinces[t.prov].controller]; if (!c) continue; for (const k in t.b) if (BUILDINGS[k]?.out && st.provinces[t.prov].controller === st.player) { const [g, n] = BUILDINGS[k].out, S = c.stock ??= {}; S[g] = Math.min(RULES.stockCap, (S[g] || 0) + n * t.b[k] * (c.know?.[g === 'wood' ? 'forestry' : 'masonry'] ? 1.5 : 1)); }
+    for (const t of st.settlements) { const c = st.countries[st.provinces[t.prov].controller]; if (!c) continue; for (const k in t.b) if (BUILDINGS[k]?.out && st.provinces[t.prov].controller === st.player) { const [g, n] = BUILDINGS[k].out, S = c.stock ??= {}; S[g] = Math.min(RULES.stockCap, (S[g] || 0) + n * t.b[k] * (c.know?.[{ wood: 'forestry', stone: 'masonry' }[g]] ? 1.5 : 1)); }
       for (const k of ['foundry', 'shipyard', 'press', 'university', 'smithy']) if (t.b[k]) (c.fx ??= {})[k] = Math.max(c.fx[k] || 0, t.b[k]); if (t.b.works && !st.provinces[t.prov].closed) trade[st.provinces[t.prov].controller] = (trade[st.provinces[t.prov].controller] || 0) + RULES.goodTrade * t.b.works; }
     st.provinces.forEach((p, i) => { const g = geo.seats[i].res, dg = geo.seats[i].deep, c = st.countries[p.controller]; if (!c) return; if (!c.goods.includes(g)) c.goods.push(g); if (seesDeep(c, dg) && !c.goods.includes(dg)) c.goods.push(dg); if (p.mine && !c.goods.includes(p.mine)) c.goods.push(p.mine);
       if (p.closed) { pop[p.controller].tax -= p.pop * (1 - RULES.closedTax); return; } // closed gates: no trade, no market days
@@ -901,9 +915,10 @@ function battles(st, geo, ev) {
     const def = here.filter(a => a.owner === d), att = here.filter(a => atWar(st, d, a.owner));
     const fortMul = d === p.controller ? 1 / (1 + RULES.fortDefense * p.fort) / (landOf(geo, prov).def ?? 1) : 1, ra = Math.floor(rnd(st) * 10), rd = Math.floor(rnd(st) * 10);
     const hitD = Math.round(strength(st, att) * luck(ra) * fortMul * RULES.killRate), hitA = Math.round(strength(st, def) * luck(rd) * RULES.killRate);
-    const lost = [wound(att, hitA), wound(def, hitD)];
-    for (const a of [...att, ...def]) { a.path = null; a.km = 0; fought.add(a.id); }
-    ev.push({ t: 'battle', prov, att: att.map(a => a.id), def: def.map(a => a.id), lost, rolls: [ra, rd] });
+    const lost = [wound(att, Math.round(hitA * takeOf(att))), wound(def, Math.round(hitD * takeOf(def)))], guns = [...att, ...def].filter(a => a.owner === st.player).reduce((n, a) => n + gunMen(st, a), 0), S = guns && (st.countries[st.player].stock ??= {});
+    const ammo = S ? Math.min(S.ammo || 0, guns * RULES.ammoPer) : 0; if (ammo) { S.ammo -= ammo; if (S.ammo <= 0) ev.push({ t: 'dry', by: st.player, prov }); }
+    for (const a of [...att, ...def]) { a.path = null; a.km = 0; fought.add(a.id); const g = a.general; if (g && (g.xp = (g.xp || 0) + 1) % RULES.genXp === 0 && g.skill < RULES.genMax) { g.skill++; ev.push({ t: 'seasoned', by: a.owner, army: a.id, general: g.name, skill: g.skill }); } }
+    ev.push({ t: 'battle', prov, att: att.map(a => a.id), def: def.map(a => a.id), lost, rolls: [ra, rd], ...(ammo ? { ammo } : {}) });
   }
   for (let i = st.armies.length - 1; i >= 0; i--) {
     const a = st.armies[i]; if (!fought.has(a.id)) continue;
