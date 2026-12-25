@@ -399,3 +399,13 @@ import * as T from './trek.js'; import { dist } from './sim.js';
 { const { purse, rule, CARE, TOWN } = await import('./hero.js'), h = gearUp(newHero('ก', 0, 3)), st = { day: 400, countries: { [TOWN.id]: { treasury: 20.5, manpower: 100, capital: 0 } }, settlements: [], armies: [], wars: [] }; h.money = 30; h.town = { live: true };
   purse(st, h); assert(h.money === 50 && st.countries.hero.treasury === 50.5, 'รวมกอง'); st.countries.hero.treasury -= 10.25; h.money += 5; purse(st, h); assert(h.money === 45 && Math.abs(st.countries.hero.treasury - 45.25) < 1e-9, 'สองฝั่งจ่ายและได้ในกองเดียว');
   const m = h.money; assert(rule(st, null, h, 'canal').ok && h.money === m && st.countries.hero.manpower === 100 - CARE.canal.work, 'ขุดคลองใช้แรงงาน'); st.countries.hero.manpower = 5; assert.match(rule(st, null, h, 'office').reason, /แรงงาน/); console.log('purse ok'); }
+// ว่าราชการ: เรื่องมาจากสภาพจริงพร้อมกัน รับได้ฤดูละ AUD.orders เรื่อง เรื่องที่เมินทำให้เมืองสงบน้อยลง คนจำได้และมาก่อนครั้งหน้า ไม่ถึงรอบไม่เปิด
+{ const { audience, hear, adjourn, AUD, TOWN } = await import('./hero.js'), h = gearUp(newHero('ก', 0, 3)); h.job = 'work'; h.inTown = 0; h.money = 0;
+  const st = { day: 400, player: TOWN.id, queue: [], wars: [], armies: [], provinces: [{ controller: TOWN.id }], settlements: [{ id: 's', prov: 0, seat: true, b: {} }], countries: { [TOWN.id]: { treasury: 0, manpower: 500, capital: 0, taxRate: 1, levy: 6, stock: {}, tech: { land: 2 } } } };
+  assert.equal(audience(st, h), null, 'ไม่มีเมืองไม่มีว่าราชการ'); h.town = { live: true, flee: 40, calm: 40, name: 'ทดสอบ' };
+  const list = audience(st, h).map(c => c.id); assert(list.includes('s_flee') && list.includes('s_temple') && list.includes('a_saw') && list.length <= AUD.seats, list.join());
+  assert.equal(audience(st, h), null, 'เปิดอยู่แล้วไม่เปิดซ้ำ'); assert.equal(hear(st, h, 'a_saw'), 'a_saw'); assert.equal(hear(st, h, 's_flee'), null, 'ทีละเรื่อง');
+  assert(choose(h, 0, st.day, st, { seats: [{}] }).ok && st.queue.some(q => q.building === 'sawmill'), 'สั่งสร้างโรงเลื่อยจริง');
+  assert.equal(hear(st, h, 's_flee'), 's_flee'); assert(choose(h, 0, st.day, st, null).ok); assert.equal(hear(st, h, 's_temple'), null, 'หมดคำสั่งของฤดู');
+  const calm = h.town.calm, n = h.aud.open.length; adjourn(st, h); assert(n >= 1 && h.town.calm === calm - n * AUD.calm && h.aud.snubs.s_temple === 1 && h.aud.loyal.abbot === AUD.loyal0 - AUD.snub, 'ถูกเมินแล้วจำ');
+  st.day += AUD.every - 1; assert.equal(audience(st, h), null, 'ยังไม่ถึงรอบ'); st.day++; assert.equal(audience(st, h)[0].id, 's_temple', 'คนที่ถูกเมินมาก่อน'); console.log('audience ok'); }

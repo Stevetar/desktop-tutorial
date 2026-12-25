@@ -1,7 +1,8 @@
 import { WB, RES_W, WCOLS, WROWS, LAND, SEED, PLAYER as P0, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, marchPos, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
 import { eraWorld, ERAS, LAYOUT } from './era.js';
 import { chronicle } from './history.js';
-import { newHero, act as heroAct, monthEnd, choose, actPrompt, actRead, scenePrompt, tellPrompt, selfPop, purse, cues, raise, cuePrompt, STORY, TYPED, ACTIONS, EVENTS as HEV, KIT, gearUp, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, REST, IN_TOWN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise } from './hero.js';
+import { newHero, act as heroAct, monthEnd, choose, actPrompt, actRead, scenePrompt, tellPrompt, selfPop, purse, cues, raise, cuePrompt, STORY, TYPED, ACTIONS, EVENTS as HEV, KIT, gearUp, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, REST, IN_TOWN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise, audience, hear, adjourn, AUD, officer } from './hero.js';
+import { STOCK as STK, BUILDINGS as BLD } from './sim.js';
 // building works take labour (👷 men from the town's manpower), only buying costs money
 const CARE_BTN = { census: '📜 สักเลก', patrol: '🗡 ปราบโจร', temple: `🛕 บูรณะวัด 👷${CARE.temple.work}`, grain: `🌾 ซื้อข้าว ${CARE.grain.cost}฿`, canal: `🚣 ขุดคลอง 👷${CARE.canal.work}`, office: `🏛 ตั้งกรมการ 👷${CARE.office.work}` };
 import { command, strength, PRICE, TREE, studyBlock, studyMats, maxLv, seaWay, landWay, tradeGain, pirateOdds, campOf, UNIT_TYPES, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, armyCost, marchSpeed, pathDays, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, goodsBook, envoyScore, ENVOY, REGION, inRegion, missionScore, ASKS, PLEDGE, TRAITS, MAIL, factionBook, pactWith, matsFor, honor as simHonor, migrate, TERRAIN, oreOdds, freeShips, lairOdds } from './sim.js';
@@ -312,6 +313,9 @@ let cueBusy = false;
 async function heroCue() {
   const h = sim.hero, list = cues(sim, h); if (!list.length || cueBusy) return;
   const came = () => { setRunning(false); saveSim(); renderHero(); };
+  // with a town of his own the matters no longer come one by one: they wait for the audience (hero.js audience), where the player takes AUD.orders of them
+  // never while a battle of ours is on: its briefing and battle screen come first (one window at a time), the audience opens once it is over
+  if (h.town?.live && sim.countries[TOWN.id]) { if (!war && !sim.armies.some(a => a.owner === sim.player && !a.retreat && warAt(a.prov)) && audience(sim, h)) came(); return; }
   if (!sample || list[0].id === 'calling') { if (raise(sim, h, list[0].id)) came(); return; }
   cueBusy = true; let pick = list[0].id, text = '';
   try { const r = await sample.json(cuePrompt(h, sim, list), { modelTier: 'quick', cache: false }); if (list.some(c => c.id === r?.pick)) pick = r.pick; text = String(r?.text || '').trim(); } catch (e) { /* the most urgent one, plain text */ }
@@ -322,7 +326,7 @@ async function heroCue() {
 function heroTrek() {
   const h = sim.hero, road = () => h.way || h.seek || h.ride, still = !road(), news = trekDay(sim, geo, h); if (news) toast(news);
   purse(sim, h); if (!h.event && !road()) heroCue();
-  if (h.event) { setRunning(false); return true; }
+  if (h.event || h.aud?.open) { setRunning(false); return true; }
   if (!road()) unfold(); if (h.auto && still) { h.auto = false; setRunning(false); return true; } return false;
 }
 // the hero is an NPC now: the player no longer sends him walking (trek.js TREK.npc brings him home by himself). Set WALK true to bring tap-to-walk back
@@ -405,7 +409,7 @@ function heroTap(x, y) { // the player is choosing where the town goes
   heroSpot = null; heroPick = null; $('toasts').replaceChildren(); toast([r.text]); heroSay(r);
 }
 function renderHero() {
-  const h = SIM && sim?.hero, box = $('hero'), ev = $('heroEv'); if (h) purse(sim, h); ev.hidden = !h?.event && !heroAsk && !heroJump && !heroTree && !heroDone; box.hidden = !h || !ev.hidden; $('dock').hidden = !!h && (!sim.player || !ev.hidden); if (!h) return; // one thing at a time: while a decision is open the panel and the chat step aside
+  const h = SIM && sim?.hero, box = $('hero'), ev = $('heroEv'); if (h) purse(sim, h); ev.hidden = !h?.event && !h?.aud?.open && !heroAsk && !heroJump && !heroTree && !heroDone; box.hidden = !h || !ev.hidden; $('dock').hidden = !!h && (!sim.player || !ev.hidden); if (!h) return; // one thing at a time: while a decision is open the panel and the chat step aside
   const T = h.town, co = T?.live && sim.countries[TOWN.id]; box.classList.toggle('town', !!sim.player);
   // sit right above the chat dock whatever its height (a chat line above the input made the two overlap on phones)
   box.style.bottom = sim.player && !$('dock').hidden ? `calc(var(--gut) + var(--sb) + var(--kb) + ${$('dock').offsetHeight + 8}px)` : '';
@@ -500,6 +504,13 @@ function renderHero() {
     const ta = el('textarea'), go = btn(actBusy ? '…' : '✍ ลงมือ', () => heroActSend(ta.value), 'gold', actBusy ? 'กำลังอ่าน' : ''); ta.rows = 2; ta.value = actDraft; ta.maxLength = TYPED.max; ta.placeholder = sample ? 'พิมพ์ว่าคุณทำอะไร ด้วยคำของคุณเอง เช่น เปิดไฟฉายส่องหน้าหัวหน้าโจรแล้วประกาศว่าข้าคือเทวดา' : 'พิมพ์เองได้เมื่อเปิดในหน้า artifact บน claude.ai'; ta.oninput = () => { actDraft = ta.value; };
     heroTell();
     ev.replaceChildren(...[el('b', E.title), el('p', told?.key === tellKey() && told.text || (typeof E.text === 'function' ? E.text(h, sim.day) : E.text)), HEV[h.event] === E && h.why && h.last === h.event && el('small', `สถานการณ์: ${h.why}`), row(ta, go), el('small', 'หรือเลือกทางลัด'), ...E.choices.map((c, k) => { const no = c.need?.(h, sim), p = c.odds ? c.odds[0] : c.tip?.(h), tip = p != null && h.ai?.trust >= KIT.advise ? ` · ${h.ai.name}: ${Math.round(p * 100)}%` : ''; return btn(c.label + tip + (no ? ` (${no})` : ''), () => { const r = choose(h, k, sim.day, sim, geo); if (r.ok) heroDone = r; heroSay(r); if (!h.way && !h.ride) unfold(); }, null, no || ''); })].filter(Boolean));
+  } else if (h.aud?.open) { // the audience: everyone with a real matter stands here at once, the player takes AUD.orders of them, the rest go home snubbed
+    const A = h.aud; $('toasts').replaceChildren(); if (!A.open.length) { adjourn(sim, h); saveSim(); return renderHero(); }
+    if (audWorks) ev.replaceChildren(el('b', '🏭 โรงงานและคลัง (ดูอย่างเดียว)'), ...worksLines(), btn('กลับไปว่าราชการ', () => { audWorks = false; renderHero(); }, 'gold'));
+    else ev.replaceChildren(el('b', `👑 ว่าราชการ · ${dTH(sim.day)}`), el('small', A.left > 0 ? `รับเรื่องได้อีก ${A.left} จาก ${AUD.orders} เรื่อง เรื่องที่ไม่รับ ผู้ทูลจะจำไว้และเมืองจะสงบน้อยลง` : 'สั่งครบแล้วสำหรับฤดูนี้ เรื่องที่เหลือต้องรอ'),
+      ...A.open.flatMap(c => [el('p', `${officer(sim, h, c.who)}: ${HEV[c.id].title}`), el('small', `สถานการณ์: ${c.why}`), c.snubs ? el('p', `ครั้งก่อนท่านไม่รับเรื่องนี้ (เมินมาแล้ว ${c.snubs} ครั้ง) ใจของเขาเหลือ ${A.loyal[c.who] ?? AUD.loyal0}`, 'dis') : null,
+        btn('รับเรื่องนี้', () => { if (hear(sim, h, c.id)) { saveSim(); renderHero(); } }, null, A.left > 0 ? '' : 'สั่งครบแล้ว')]).filter(Boolean),
+      row(btn('🏭 ดูโรงงานและคลัง', () => { audWorks = true; renderHero(); }), btn(`เลิกว่าราชการ (เมิน ${A.open.length} เรื่อง)`, () => { const t = adjourn(sim, h); if (t) toast([t]); saveSim(); renderHero(); }, 'gold')));
   } else if (heroJump) { // skipping years: the family policy stands in for the monthly choices; the risks are shown before every skip
     const risks = skipRisks(sim, h);
     ev.replaceChildren(el('b', '⏩ ข้ามเวลา'), el('p', `เลือกนโยบายตระกูลแล้วเลือกจำนวนปี โลกยังเดินตามปกติ แต่คุณไม่ได้เลือกการกระทำรายเดือน รายได้เหลือ ${SKIP.income * 100}% ของที่เคยหาได้ (ตอนนี้เฉลี่ยเดือนละ ${Math.max(0, Math.round(h.avg || 0))} บาท) การข้ามหยุดเองเมื่อมีศึกหรือมีเรื่องให้ตัดสินใจ`),
@@ -854,7 +865,7 @@ function completeTask(t) { // a due task becomes an ordinary patch: its `then` o
 }
 function tickSim(dt) {
   if (SIM) {
-    if (!sim.player && !sim.hero || sim.hero?.event) return setRunning(false);
+    if (!sim.player && !sim.hero || sim.hero?.event || sim.hero?.aud?.open) return setRunning(false);
     simDay += dt * speed / daySec(); anT += dt * 1000 * speed;
     let moved = false, big = null; for (let k = 0; k < 10 && sim.day < Math.floor(simDay) && !(war && war.end != null); k++) { step(sim, geo); big = chronicle(sim, geo).find(e => e.id) || big; moved = true; campDay(); if (heroDay()) break; }
     if (sim.hero) big = sim.hero.event;
@@ -924,7 +935,7 @@ function renderPower() {
 }
 const openPower = () => { $('powerSheet').hidden = !$('powerSheet').hidden; $('logSheet').hidden = $('patch').hidden = true; renderPower(); };
 $('bPower').onclick = openPower; $('pwChip').onclick = openPower; $('bPowerClose').onclick = () => { $('powerSheet').hidden = true; };
-$('bMenu').onclick = e => { e.stopPropagation(); $('menu').hidden = !$('menu').hidden; mapPick = null; $('bCamp').hidden = !(SIM && sim.player && campOf(sim, geo, sim.player)); $('bGoods').hidden = $('bTree').hidden = !(SIM && sim.player); $('bEnvoy').hidden = !(SIM && sim.player && (sim.envoy || sim.mail?.length || sim.countries[sim.player]?.tie)); $('bFaction').hidden = !(SIM && sim.player); };
+$('bMenu').onclick = e => { e.stopPropagation(); $('menu').hidden = !$('menu').hidden; mapPick = null; $('bCamp').hidden = !(SIM && sim.player && campOf(sim, geo, sim.player)); $('bGoods').hidden = $('bTree').hidden = $('bWorks').hidden = !(SIM && sim.player); $('bEnvoy').hidden = !(SIM && sim.player && (sim.envoy || sim.mail?.length || sim.countries[sim.player]?.tie)); $('bFaction').hidden = !(SIM && sim.player); };
 $('menu').addEventListener('click', () => { $('menu').hidden = true; });
 cv.addEventListener('pointerdown', () => { $('menu').hidden = true; });
 // the resource book: every good in the world, grouped, with what our tech has not found yet kept locked; a row opens to the three ways of getting it and each way flies the map there
@@ -948,6 +959,7 @@ function renderGoods() {
 }
 $('bGoods').onclick = () => { $('goodsSheet').hidden = !$('goodsSheet').hidden; $('powerSheet').hidden = $('logSheet').hidden = $('envoySheet').hidden = $('patch').hidden = true; renderGoods(); };
 $('bTree').onclick = () => { $('patch').hidden = true; openTree(); };
+$('bWorks').onclick = () => { $('patch').hidden = true; openWorks(); };
 $('bGoodsClose').onclick = () => { $('goodsSheet').hidden = true; };
 // the lord of the land: his envoy's question and our four answers, each with the points the formula gives it; the same answer can be typed in the chat in the player's own words
 const TIE = { vassal: 'เราเป็นเมืองขึ้นของเขา', tenant: 'เราเช่าที่ของเขา', free: 'เขารับรองว่าเราเป็นอิสระ', defied: 'เขาถือว่าเราแข็งเมือง', leaving: 'เรารับปากว่าจะย้ายออก' };
@@ -981,6 +993,16 @@ function openMission(id) {
 }
 // the faction sheet: what our own story makes us good and bad at, with the numbers the rules use
 // the tech tree: every study with what it gives, what it needs, and a button when it can start now
+// the works page is for looking only (the user's choice: orders are given in the audience): what each building of ours makes a month, what is in store, what is being built or studied
+let audWorks = false;
+function worksLines() { const co = sim.countries[sim.player], out = []; if (!co) return out; const line = (t, cls) => out.push(el(cls === 'b' ? 'b' : 'small', t, cls === 'b' ? null : cls));
+  line(`คลัง: 🪵 ไม้ ${Math.floor(co.stock?.wood || 0)} · 🪨 หิน ${Math.floor(co.stock?.stone || 0)} · 💰 ${Math.floor(co.treasury)} บาท · 👷 แรงงาน ${Math.floor(co.manpower)} คน`);
+  for (const s of sim.settlements.filter(s => sim.provinces[s.prov].controller === sim.player)) { const bs = Object.entries(s.b).filter(([k, n]) => n > 0 && BLD[k]); out.push(el('p', `${s.name || geo.seats[s.prov].name} · พลเมือง ${Math.round(s.pop || 0)}`));
+    if (!bs.length) line('ยังไม่มีสิ่งก่อสร้าง', 'dis'); for (const [k, n] of bs) { const o = BLD[k].out, more = o && co.know?.[o[0] === 'wood' ? 'forestry' : 'masonry'] ? 1.5 : 1; line(`${BLD[k].name} ระดับ ${n}${o ? ` ผลิต${STK[o[0]]} ${o[1] * n * more} ต่อเดือน` : ''}`, o ? 'adv' : null); } }
+  for (const q of sim.queue.filter(q => q.by === sim.player && (q.kind === 'build' || q.kind === 'study'))) line(`⏳ ${q.kind === 'build' ? `กำลังสร้าง${BLD[q.building]?.name || ''}` : `กำลังค้นคว้า${TREE[q.id]?.name || ''}`} อีก ${q.due - sim.day} วัน`);
+  const mine = sim.armies.filter(a => a.owner === sim.player); line(mine.length ? `กองทัพ ${mine.length} ทัพ: ${mine.map(a => `${fmt(armyMen(a))} นาย${a.general ? ` (${a.general.name})` : ' (ไม่มีแม่ทัพ)'}`).join(' · ')}` : 'ยังไม่มีกองทัพ');
+  line('ยังไม่มีโรงงานอาวุธและกระสุน: อาวุธของทัพตอนนี้มากับการเกณฑ์', 'dis'); return out; }
+function openWorks() { const box = $('envoySheet'); if (!sim.countries[sim.player]) return; box.hidden = false; $('goodsSheet').hidden = $('powerSheet').hidden = $('logSheet').hidden = true; $('envoyTitle').textContent = 'โรงงานและคลัง (ดูอย่างเดียว)'; box.style.background = '#10151f'; $('toasts').replaceChildren(); $('envoyBody').replaceChildren(...worksLines()); }
 function openTree() { const box = $('envoySheet'), co = sim.countries[sim.player]; if (!co) return; box.hidden = false; $('goodsSheet').hidden = $('powerSheet').hidden = $('logSheet').hidden = true; $('envoyTitle').textContent = `วิชาการ · เทค ${co.tech.land}`; box.style.background = '#10151f'; $('toasts').replaceChildren();
   const doing = sim.queue.find(q => q.kind === 'study' && q.by === sim.player), out = [el('small', `🪵 ไม้ ${Math.floor(co.stock?.wood || 0)} · 🪨 หิน ${Math.floor(co.stock?.stone || 0)} · ศึกษาได้ทีละวิชา`)];
   for (const [id, T] of Object.entries(TREE)) { const known = co.know?.[id], now = doing?.id === id, why = studyBlock(sim, sim.player, id), cost = Object.entries(studyMats(co, id)).map(([g, n]) => `${MAT_ICON[g]} ${n}`).join(' ');
