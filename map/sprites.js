@@ -309,7 +309,7 @@ export const SPRITES = {
 export const ERA = { modern: 1870, future: 2050 };
 const WALLS = [null, 'palisade', 'wall', 'wall'];
 // b: the sprite for each thing the player builds (keys = sim.js BUILDINGS). ponytail: every old-era culture shares one set; give a kit its own `b` when one is drawn
-const LATE = { arsenal: 'foundry', sawmill: 'sawmill', quarry: 'quarry', smithy: 'smithy', site: 'site', foundry: 'foundry', shipyard: 'shipyard', mill: 'mill', press: 'press', works: 'works', harbour: 'harbour', telegraph: 'telegraph', power: 'power', university: 'university' };
+const LATE = { arsenal: 'foundry', refinery: 'works', sawmill: 'sawmill', quarry: 'quarry', smithy: 'smithy', site: 'site', foundry: 'foundry', shipyard: 'shipyard', mill: 'mill', press: 'press', works: 'works', harbour: 'harbour', telegraph: 'telegraph', power: 'power', university: 'university' };
 const OLD = { farm: 'paddy', market: 'market', barracks: 'barracks', hospital: 'apoth', fort: 'keep', ...LATE };
 const kit = (house, house2, landmark, tree, walls = WALLS, b = OLD) => ({ house, house2, landmark, tree, walls, b });
 export const KITS = {

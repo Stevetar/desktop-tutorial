@@ -2,7 +2,7 @@
 // pure: ไม่มี DOM ไม่แตะ state ของ sim เลย ตัวละครเก็บใน sim.hero (JSON ล้วน) และมี RNG ของตัวเอง
 // โลก (รบ ล้อมเมือง ทัพเรือ) จึงเดินเหมือนเดิมทุกประการไม่ว่าผู้เล่นจะทำอะไร
 // ตัวละครแตะโลกทางเดียว: ตั้งเมืองของตัวเอง (ครึ่งล่างของไฟล์) ซึ่งทำให้เกิดฝ่ายใหม่ id 'hero' ที่ใช้ระบบรบ ล้อมเมือง และคำสั่งเดิมทั้งหมด
-import { migrate, removeRealm, addRealm, command, route, edge, like, opinion, atWar, armyMen, allies, RULES, landOf, monsoon, TREE, studyBlock, BUILDINGS, gunMen, ammoOf } from './sim.js';
+import { migrate, removeRealm, addRealm, command, route, edge, like, opinion, atWar, armyMen, allies, RULES, landOf, monsoon, TREE, studyBlock, BUILDINGS, gunMen, ammoOf, fuelUse, fuelOf } from './sim.js';
 
 export const MONTH = 30, ACTS = 2, LIVING = 4, TRADE_CAP = 500, RICE = 40;
 // need = ชื่อเสียงขั้นต่ำที่จะเข้าหาได้
@@ -196,7 +196,7 @@ function choose0(h, k, day, st, geo) {
 // ---------- เมืองของตัวเองและเมืองอิสระ (เอกสารออกแบบหัวข้อเดียวกัน) ตัวเลขเป็นค่าตั้งต้น ยังไม่ได้จูน ----------
 // ทาง 2ก เมืองขึ้น · 2ข อิสระตั้งแต่แรก · ทาง 3 ฉวยจังหวะตอนกรุงศรีอ่อนแอ (ตั้งแบบ 2ข โดยไม่ถูกเรียกส่วย)
 // ponytail: ทาง 1 (เจ้าเมืองแยกตัว) รอระบบยศ · เมืองขึ้นประกาศอิสระทีหลังได้ด้วยสงครามกู้เอกราชของ sim (declare ใส่เจ้าเหนือหัว)
-export const TOWN = { self: { days: 90, bots: 60, house: 5, fame: 2, arm: .1, call: .2, gold: 5 }, money: 1000, folk: 200, rice: 6, days: 180, bribe: 300, favor: 20, nearDays: 15, spot: .05, protect: 40, tribute: .2, fall: 3, parley: 12, force: 1.5, forceMin: 300, equal: 80, post: 50, postGold: 2, envoy: 50, envoyGain: 5, chest: 100, chestGold: 10, lord: 'ayutthaya', id: 'hero' };
+export const TOWN = { self: { days: 90, bots: 60, house: 5, fame: 2, arm: .1, call: .2, gold: 5 }, money: 1000, folk: 200, rice: 6, days: 180, bribe: 300, favor: 20, nearDays: 15, spot: .05, protect: 40, tribute: .2, fall: 3, parley: 12, force: 1.5, forceMin: 300, season: 90, fine: 50, equal: 80, post: 50, postGold: 2, envoy: 50, envoyGain: 5, chest: 100, chestGold: 10, lord: 'ayutthaya', id: 'hero' };
 export const FOREIGN = ['dutch', 'france', 'britain', 'portugal'];
 export const TAX = { low: [.7, 'เบา', .005], mid: [1, 'ปกติ', 0], high: [1.3, 'หนัก', -.01] }, LEVY = { 4: [4, .0025], 6: [6, 0], 8: [8, -.005] };
 // กรุงศรีอ่อนแอ = ไม่มีฝ่ายนี้แล้ว หรือเมืองหลวงตกอยู่ในมือคนอื่น
@@ -280,10 +280,17 @@ export function rule(st, geo, h, what, v) {
   return no('ไม่มีคำสั่งนี้');
 }
 const vassalize = (st, geo, h) => { const co = st.countries[TOWN.id]; co.overlord = TOWN.lord; co.tribute = TOWN.tribute; h.town.mode = 'vassal'; like(st, TOWN.id, TOWN.lord, 20); };
-EVENTS.tribute = { auto: true, title: 'ข้าหลวงจากกรุงศรีมาถึง', text: 'ข้าหลวงถือท้องตรามาถามว่าเมืองนี้ตั้งโดยอาญาสิทธิ์ของผู้ใด ให้ถวายดอกไม้เงินดอกไม้ทองและส่งส่วย มิฉะนั้นจะถือเป็นกบฏ',
+// ผู้ใช้เลือก (26 ธ.ค.): ปฏิเสธส่วยครั้งแรกโดนเตือน ครั้งที่สองโดนปรับ TOWN.fine ครั้งที่สามกรุงศรีจึงยกทัพ และรู้ล่วงหน้าหนึ่งฤดู (TOWN.season วัน) ให้เตรียมทหารหรือยอมขึ้นก่อน · T.defy = ปฏิเสธมาแล้วกี่ครั้ง
+const defyText = ['ข้าหลวงถือท้องตรามาถามว่าเมืองนี้ตั้งโดยอาญาสิทธิ์ของผู้ใด ให้ถวายดอกไม้เงินดอกไม้ทองและส่งส่วย', 'ข้าหลวงกลับมาเป็นครั้งที่สอง คราวก่อนเป็นเพียงคำเตือน คราวนี้ถ้ายังไม่รับท้องตราจะถูกปรับเงินเข้าท้องพระคลัง', 'ข้าหลวงมาเป็นครั้งสุดท้ายพร้อมนายกองทหาร ถ้าปฏิเสธอีก กรุงศรีจะถือว่าเป็นกบฏและยกทัพมาในฤดูหน้า'];
+function defy(st, geo, h) { const T = h.town, n = T.defy = (T.defy || 0) + 1, when = `อีก ${TOWN.season} วัน`;
+  if (n < 3) { T.asked = false; T.demand = st.day + TOWN.season; } else T.punish = st.day + TOWN.season;
+  if (n === 1) return [`ข้าหลวงเตือนว่าครั้งนี้ยังไม่เอาโทษ แต่จะกลับมาถามใหม่${when}`, { fame: 5 }];
+  const fine = Math.min(TOWN.fine, Math.max(0, h.money)); if (n === 2) { if (st.countries[TOWN.lord]) st.countries[TOWN.lord].treasury += fine; return [`ข้าหลวงปรับเงินเข้าท้องพระคลัง และจะกลับมาเป็นครั้งสุดท้าย${when}`, { money: -fine }]; }
+  return [`ข้าหลวงกลับไปกราบทูล กรุงศรีจะยกทัพมาปราบ${when} ยังมีเวลาเกณฑ์ทหาร หรือส่งสาส์นขอขึ้นก่อนทัพออก`, { fame: 5 }]; }
+EVENTS.tribute = { auto: true, title: 'ข้าหลวงจากกรุงศรีมาถึง', text: h => defyText[Math.min(2, h.town?.defy || 0)],
   choices: [
     { label: `ยอมเป็นเมืองขึ้น ส่งส่วย ${TOWN.tribute * 100}%`, e: ['คุณรับท้องตรา เมืองได้รับการคุ้มครองจากกรุงศรี', {}], run: vassalize },
-    { label: 'ปฏิเสธ เมืองนี้ไม่ขึ้นกับใคร', e: ['ข้าหลวงกลับไปกราบทูล กรุงศรีประกาศว่าคุณเป็นกบฏ', { fame: 5 }], run: (st, geo) => command(st, geo, { type: 'declare', by: TOWN.lord, target: TOWN.id }) }] };
+    { label: 'ปฏิเสธ เมืองนี้ไม่ขึ้นกับใคร', e: defy }] };
 // ทุกต้นเดือนหลัง monthEnd: ผลของภาษีและการเกณฑ์ต่อพลเมือง สถานีการค้า และท่าทีของกรุงศรีต่อเมืองอิสระ คืนข้อความข่าว (ถ้ามี)
 export function townMonth(st, geo, h) {
   const T = h.town, co = st.countries[TOWN.id]; if (!T?.live) return; if (co) co.ruler = h.name;
@@ -303,7 +310,7 @@ export function townMonth(st, geo, h) {
   // ทัพปราบ = TOWN.force เท่าของกำลังเรา (เอกสารออกแบบ) ไม่ใช่ทั้งกองทัพกรุงศรี: ตั้งโควตาให้ march ของ sim ทุกเดือนตามกำลังเราตอนนั้น (ตั้งไว้ตั้งแต่ยามสงบ ทัพแรกจึงถูกจำกัดด้วย)
   if (st.countries[TOWN.lord]) (st.countries[TOWN.lord].quota ??= {})[TOWN.id] = Math.max(TOWN.forceMin, Math.round(TOWN.force * st.armies.reduce((n, a) => n + (a.owner === TOWN.id ? armyMen(a) : 0), 0)));
   const war = atWar(st, TOWN.id, TOWN.lord);
-  if (T.punish && st.day >= T.punish) { delete T.punish; if (!war && st.countries[TOWN.lord] && !weak(st)) { command(st, geo, { type: 'declare', by: TOWN.lord, target: TOWN.id }); return note(h, st.day, `กรุงศรีประกาศว่า${h.name}เป็นกบฏ และยกทัพมาปราบ${T.name}`); } }
+  if (T.punish && st.day >= T.punish) { delete T.punish; if (!war && st.countries[TOWN.lord] && !weak(st) && co.overlord !== TOWN.lord) { command(st, geo, { type: 'declare', by: TOWN.lord, target: TOWN.id }); return note(h, st.day, `กรุงศรีประกาศว่า${h.name}เป็นกบฏ และยกทัพมาปราบ${T.name}`); } }
   if (war) { T.war = (T.war || 0) + 1; if (T.war === TOWN.parley && !h.event) h.event = 'parley'; }
   else if (T.war) { T.war = 0; if (T.rebel && !co.overlord) { delete T.rebel; return note(h, st.day, `${T.name}ยืนหยัดต้านทัพปราบของกรุงศรีได้ (${apply(h, { fame: 100 })})`); } }
   const lord = st.countries[TOWN.lord]; if (T.mode !== 'free' || T.asked || !lord || weak(st) || atWar(st, TOWN.id, TOWN.lord)) return;
@@ -844,9 +851,9 @@ ${h.log.slice(-5).map(l => '- ' + l.text).join('\n') || '- เพิ่งมา
 // ponytail: ใจของขุนนาง (h.aud.loyal) ตอนนี้แค่จำและแสดง ยังไม่มีผลอื่น ต่อเมื่อทำระบบขุนนาง · ไม่มีการสุ่ม ไม่มีปุ่มจบตา · ตัวเลขเป็นค่าตั้งต้น
 // quit = ใจต่ำกว่านี้ลาออก (แม่ทัพทิ้งทัพ) เมืองเสียความสงบ quitCalm · ammoDays = กระสุนเหลือน้อยกว่ารบกี่วันจึงมาทูล · gift/cheer = เงินรางวัลหลังชนะ/ปลอบขวัญหลังแพ้
 export const AUD = { every: 90, orders: 2, seats: 4, snub: 10, thank: 5, calm: 3, loyal0: 60, army: 200, quit: 30, quitCalm: 10, ammoDays: 10, gift: 30, cheer: 20, glad: 15 };
-const FIRST = ['a_lost', 'a_won', 'a_strike', 'a_ammo', 'a_arsenal'], STAY = ['ai', 'kin', 'folk'], NAMES = ['ทองอิน', 'บุญเรือง', 'มั่น', 'สา', 'คำ', 'จันดี', 'เพิ่ม', 'อ่ำ', 'ศรี', 'แก้ว', 'ทิม', 'ปาน'];
+const FIRST = ['a_lost', 'a_won', 'a_strike', 'a_ammo', 'a_fuel', 'a_arsenal'], STAY = ['ai', 'kin', 'folk'], NAMES = ['ทองอิน', 'บุญเรือง', 'มั่น', 'สา', 'คำ', 'จันดี', 'เพิ่ม', 'อ่ำ', 'ศรี', 'แก้ว', 'ทิม', 'ปาน'];
 export const OFFICERS = { general: 'นายกอง', granary: 'นายยุ้ง', clerk: 'สมุห์บัญชี', abbot: 'หลวงพ่อ', mason: 'นายช่าง', elder: 'ขุน', folk: 'ผู้ใหญ่บ้าน', kin: 'คนในเรือน', ai: 'สหาย AI' };
-const SEAT = { calling: 'ai', s_war: 'general', s_grain: 'granary', s_flee: 'clerk', s_temple: 'abbot', s_office: 'elder', s_canal: 'mason', s_census: 'clerk', s_rally: 'folk', s_rice: 'granary', s_marry: 'kin', s_pupil: 'kin', a_arsenal: 'general', a_ammo: 'general', a_strike: 'general', a_won: 'general', a_lost: 'general', a_saw: 'mason', a_quarry: 'mason', a_smithy: 'mason', a_study: 'ai', a_general: 'general' };
+const SEAT = { calling: 'ai', s_war: 'general', s_grain: 'granary', s_flee: 'clerk', s_temple: 'abbot', s_office: 'elder', s_canal: 'mason', s_census: 'clerk', s_rally: 'folk', s_rice: 'granary', s_marry: 'kin', s_pupil: 'kin', a_arsenal: 'general', a_ammo: 'general', a_strike: 'general', a_won: 'general', a_lost: 'general', a_saw: 'mason', a_quarry: 'mason', a_smithy: 'mason', a_study: 'ai', a_general: 'general', a_fuel: 'mason' };
 // ชื่อผู้เข้าเฝ้า: แม่ทัพคือแม่ทัพจริงของทัพเรา (ถ้ามี) สหาย AI คือเครื่องที่ติดตัวมา ที่เหลือเป็นตำแหน่งในเมือง
 // คนในตำแหน่งมีชื่อของตัวเอง (ชาวเมืองที่รับตำแหน่งตอนเรื่องแรกของเขามาถึง) เก็บใน h.aud.men ลาออกแล้วคนใหม่มาแทน
 export const officer = (st, h, who) => who === 'general' && st.armies.find(a => a.owner === TOWN.id && a.general)?.general.name || (who === 'ai' ? h.ai?.name || OFFICERS.ai : `${OFFICERS[who]}${STAY.includes(who) ? '' : ((h.aud.men ??= {})[who] ??= NAMES[int(h, 0, NAMES.length - 1)])}`);
@@ -867,6 +874,7 @@ Object.assign(EVENTS, {
   a_general: viaCmd('ทัพไร้แม่ทัพ', 'นายกองมาคุกเข่าหน้าเรือน ทหารในทัพไม่รู้จะฟังใครเวลาออกศึก เขาขอให้ตั้งแม่ทัพคุมทัพเสียที', `ตั้งแม่ทัพ (${RULES.generalCost} บาท)`, (st, h) => ({ type: 'general', army: bare(st).id, name: `ขุนพล${h.town.name || ''}` }), 'แม่ทัพคนใหม่รับดาบอาญาสิทธิ์ต่อหน้าทหารทั้งทัพ'),
 });
 const guns = st => st.armies.reduce((n, a) => n + (a.owner === TOWN.id ? gunMen(st, a) : 0), 0), ammoDays = st => guns(st) ? Math.floor(ammoOf(st) / (guns(st) * RULES.ammoPer)) : Infinity;
+const cars = st => st.armies.reduce((n, a) => n + (a.owner === TOWN.id ? fuelUse(st, a) : 0), 0), fuelDays = st => cars(st) ? Math.floor(fuelOf(st) / cars(st)) : Infinity;
 const host = st => st.armies.find(a => a.owner === TOWN.id && !a.path && !a.retreat && armyMen(a) >= AUD.army && !st.armies.some(b => b.prov === a.prov && atWar(st, TOWN.id, b.owner)));
 const news = (h, st, ours) => st.log?.findLast(e => (e.t === 'destroyed' || e.t === 'shattered') && e.day > (h.aud?.told ?? -1e9) && (ours ? e.by === TOWN.id : atWar(st, TOWN.id, e.by) && st.armies.some(a => a.owner === TOWN.id && a.prov === e.prov)));
 // ยกทัพไปหาข้าศึกที่ใกล้ที่สุด: ทัพข้าศึกก่อน ไม่มีก็เมืองหลวงของเขา ใช้คำสั่ง move เดิม (เส้นทางและกติกาเดิม) ทัพปะทะเมื่อไรจอเตรียมทัพเปิดเอง
@@ -879,6 +887,7 @@ function strike(st, geo, h) {
 const pay = (n, who, text) => (st, geo, h) => h.money < n ? [`ต้องมีเงิน ${n} บาท`, {}] : (warm(h, who, AUD.glad), [text, { money: -n, fame: 2 }]);
 Object.assign(EVENTS, {
   a_arsenal: viaBuild('arsenal', 'ปืนไม่มีกระสุนของเราเอง', 'นายกองวางถุงกระสุนที่เหลือครึ่งถุงลงตรงหน้า กระสุนทุกนัดตอนนี้คือของที่ติดมากับทัพ ยิงหมดเมื่อไรปืนก็เป็นแค่กระบอง ต้องมีโรงกระสุนของเมืองเอง', 'ช่างเริ่มก่อเตาหล่อกระสุน ดินปืนถูกเก็บแยกไว้นอกกำแพง'),
+  a_fuel: viaBuild('refinery', 'เชื้อเพลิงไม่พอให้ยานเกราะ', 'นายช่างเคาะถังน้ำมันให้ฟัง เสียงกลวง ถ้ายกทัพตอนนี้ยานเกราะจะจอดนิ่งกลางทาง เหลือแต่ทหารราบที่สู้ต่อได้ เขาขอตั้งหรือขยายโรงกลั่น', 'โรงกลั่นน้ำมันเริ่มก่อ ปล่องแรกขึ้นแล้ว'),
   a_ammo: viaBuild('arsenal', 'กระสุนไม่พอรบ', 'นายกองนับกระสุนในคลังให้ดู ถ้าออกศึกตอนนี้ปืนจะเงียบก่อนศึกจบ เขาขอขยายโรงกระสุนอีกระดับ', 'โรงกระสุนถูกขยาย เตาหล่อเพิ่มอีกแถว'),
   a_strike: { auto: true, title: 'ทัพพร้อมออกศึก', text: 'แม่ทัพคุกเข่าขอคำสั่ง ข้าศึกยังอยู่ในสนาม ทหารในเมืองลับดาบรออยู่ทุกวัน จะให้ยกไปตีหรือรักษาเมืองไว้', choices: [{ label: 'ยกทัพไปตีข้าศึกที่ใกล้ที่สุด', e: strike }, { label: 'รักษาเมืองไว้ก่อน', e: later }] },
   a_won: { auto: true, title: 'ทหารกลับมาพร้อมชัยชนะ', text: 'ทัพข้าศึกแตกพ่ายไปแล้ว แม่ทัพพาทหารมายืนรอหน้าเรือน ไม่มีใครพูดเรื่องรางวัล แต่ทุกคนรอฟัง', choices: [{ label: `แจกรางวัลทหาร (${AUD.gift} บาท)`, e: pay(AUD.gift, 'general', 'เงินรางวัลถูกแจกถึงมือทหารทุกกอง ชื่อของคุณถูกโห่ร้องทั้งค่าย') }, { label: 'ยังก่อน', e: later }] },
@@ -888,6 +897,7 @@ Object.assign(CUES, {
   a_lost: (h, st) => { const e = myTown(h, st) && news(h, st, true); return e && `ทัพของเรา${e.t === 'destroyed' ? 'แตกทั้งทัพ' : 'แตกพ่ายถอยร่น'}${e.general ? ` แม่ทัพ ${e.general} ไม่ได้กลับมา` : ''}`; },
   a_won: (h, st) => { const e = myTown(h, st) && news(h, st, false); return e && `ทัพของ${st.countries[e.by]?.name || 'ข้าศึก'}${e.t === 'destroyed' ? 'แตกทั้งทัพ' : 'แตกพ่ายหนีไป'}ต่อหน้าทัพเรา`; },
   a_strike: (h, st) => myTown(h, st) && foesOf(st).length && host(st) && `กำลังรบกับ${foesOf(st).map(f => st.countries[f]?.name || f).join(' และ ')} ทัพ ${Math.round(armyMen(host(st)))} นายยังว่างอยู่`,
+  a_fuel: (h, st) => { const s = myTown(h, st) && seatOf(st); return idle(st, s) && fuelDays(st) < AUD.ammoDays && `เชื้อเพลิงในคลัง ${Math.floor(fuelOf(st))} พอให้ยานเกราะเดินทัพหรือรบ ${fuelDays(st)} วัน`; },
   a_ammo: (h, st) => { const s = myTown(h, st) && seatOf(st); return idle(st, s) && s.b.arsenal && ammoDays(st) < AUD.ammoDays && `กระสุนในคลัง ${Math.floor(ammoOf(st))} พอรบ ${ammoDays(st)} วัน สำหรับคนถือปืน ${Math.round(guns(st))} นาย`; },
   a_arsenal: (h, st) => { const s = myTown(h, st) && seatOf(st); return idle(st, s) && s.b.sawmill && !s.b.arsenal && (guns(st) || s.b.smithy) && `เมืองยังไม่มีโรงกระสุน กระสุนในคลัง ${Math.floor(ammoOf(st))}${guns(st) ? ` คนถือปืน ${Math.round(guns(st))} นาย` : ''}`; },
   a_general: (h, st) => myTown(h, st) && bare(st) && st.countries[TOWN.id].treasury >= RULES.generalCost && `ทัพ ${Math.round(armyMen(bare(st)))} นายยังไม่มีแม่ทัพ`,

@@ -61,7 +61,11 @@ const run = (st, g, h, months, pick = 1) => { for (let d = 0; d < months * 30; d
 }
 { // 2ข อิสระใกล้กรุง: ถูกรู้ทันที ถูกเรียกส่วยใน 3 เดือน ปฏิเสธ = กรุงศรีประกาศสงคราม แล้วโลกยังเดินต่อได้ 3 ปี
   const [st, g, h] = found('free', 101.6, 15.6); assert(h.town.near && opinion(st, 'hero', 'ayutthaya') === -10);
-  run(st, g, h, 6); assert(h.town.asked && (atWar(st, 'hero', 'ayutthaya') || h.town.lost), 'ปฏิเสธแล้วต้องเป็นสงคราม'); run(st, g, h, 36);
+  // เตือน > ปรับ > ยกทัพ: ปฏิเสธครั้งแรกยังไม่มีสงคราม ครั้งที่สองเสียค่าปรับ ครั้งที่สามรู้วันยกทัพล่วงหน้าหนึ่งฤดู
+  run(st, g, h, 4); assert(h.town.defy === 1 && !atWar(st, 'hero', 'ayutthaya') && !h.town.lost, `ครั้งแรกแค่เตือน ${h.town.defy}`);
+  const m1 = h.money; run(st, g, h, 3); assert(h.town.defy === 2 && !atWar(st, 'hero', 'ayutthaya') && h.log.some(l => /ปรับเงิน/.test(l.text)), `ครั้งที่สองโดนปรับ ${h.town.defy} ${m1} ${h.money}`);
+  run(st, g, h, 3); assert(h.town.defy === 3 && h.town.punish > st.day && !atWar(st, 'hero', 'ayutthaya'), 'ครั้งที่สามรู้ล่วงหน้าหนึ่งฤดู');
+  run(st, g, h, 4); assert(atWar(st, 'hero', 'ayutthaya') || h.town.lost, 'ปฏิเสธครบสามครั้งแล้วต้องเป็นสงคราม'); run(st, g, h, 36);
   assert(h.town.lost && st.player === null && !st.provinces.some(p => p.owner === 'hero'), 'เมือง 100 คนต้านทัพกรุงศรีไม่ได้'); assert.equal(act(h, 'work').ok, true);
   console.log(`  อิสระใกล้กรุง ปฏิเสธส่วย: ${h.log.filter(l => /ยึด|สามัญชน/.test(l.text)).map(l => `วัน ${l.day} ${l.text}`).join(' / ')}`);
   // ยอมเป็นเมืองขึ้น

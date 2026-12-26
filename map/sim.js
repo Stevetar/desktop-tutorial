@@ -176,7 +176,7 @@ const goodAt = (s, coast) => { if (s.res && GOODS[s.res]) return s.res; let h = 
   if (coast && h % 4 === 0) return 'fish'; const p = POOLS.find(([a, b, c, d]) => s.lon >= a && s.lon < b && s.lat >= c && s.lat < d); return p ? p[4][(h >> 2) % p[4].length] : 'wheat'; };
 export const UNIT_TYPES = { // tech = weapon level (1-10); cost in treasury per 1000 men; the same scale the old power sheet used
   levy: { name: 'ทหารเกณฑ์', tech: 2, cost: 10, supply: 1 }, musket: { name: 'ทหารปืนคาบศิลา', tech: 3, cost: 25, supply: 2 },
-  rifles: { name: 'ทหารปืนไรเฟิล', tech: 5, cost: 40, supply: 3 }, infantry: { name: 'ทหารราบสมัยใหม่', tech: 7, cost: 60, supply: 4 }, armor: { name: 'กองพลยานเกราะ', tech: 9, cost: 100, supply: 4 },
+  rifles: { name: 'ทหารปืนไรเฟิล', tech: 5, cost: 40, supply: 3 }, infantry: { name: 'ทหารราบสมัยใหม่', tech: 7, cost: 60, supply: 4 }, armor: { name: 'กองพลยานเกราะ', tech: 9, cost: 100, supply: 4, fuel: .1 },
 };
 // supply: months an army lasts outside friendly land before it starts to waste away; a mixed army goes by its worst unit (invented units: by their tech)
 export const supplyOf = (st, a) => Math.min(...Object.keys(a.units).map(u => { const t = unitOf(st, u); return t?.supply ?? Math.min(4, Math.max(1, Math.floor((t?.tech || 2) / 2))); }));
@@ -221,7 +221,7 @@ export const RULES = { truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays:
   factoryGold: 4, factoryChance: .05, gunsDiscount: .2, chinaDays: 360, chinaShips: 3, chinaWreck: .15, chinaProfit: 120,
   // caravans: a land route costs caravanCost a caravan (caravanCap at most), pays caravanRate of what a ship would, and loses a caravan to bandits banditRisk per 1000 km a month (half with our army at home)
   caravanCost: 10, caravanCap: 5, caravanRate: .8, banditRisk: .03,
-  colonyYear: 1820, colonyGap: 2, colonyEnd: 1945, westTech: [[1820, 5], [1870, 6], [1910, 7], [1950, 8]], colonyChance: .45, colonyForce: 2.5, colonyMin: 8000, aiDeals: .08, aiDealKm: 1500, envoyKm: 400, workPer: 2, toolCut: .15, stockCap: 2000, ammoPer: .01, ammoKit: 20, volley: 3, dry: .3, genXp: 15, genMax: 5, aiBuild: 1500, stewardMin: 150, warChance: .03, warMinDays: 180, offerDays: 60, vassalTax: .1, generalCost: 20, aiRecruit: 3000, harvest: .02, plague: .003,
+  colonyYear: 1820, colonyGap: 2, colonyEnd: 1945, westTech: [[1820, 5], [1870, 6], [1910, 7], [1950, 8]], colonyChance: .45, colonyForce: 2.5, colonyMin: 8000, aiDeals: .08, aiDealKm: 1500, envoyKm: 400, workPer: 2, toolCut: .15, stockCap: 2000, ammoPer: .01, ammoKit: 20, volley: 3, dry: .3, fuelKit: 20, stall: .3, genXp: 15, genMax: 5, aiBuild: 1500, stewardMin: 150, warChance: .03, warMinDays: 180, offerDays: 60, vassalTax: .1, generalCost: 20, aiRecruit: 3000, harvest: .02, plague: .003,
   // disease (monthly): an outbreak lasts sickMonths in a province, kills sickToll of its people a month and may jump to each neighbour (land: spreadLand, port to port by sea: spreadSea; ×2 from or to a city);
   // a recovered province is immune for immuneDays. Armies in a sick province, or besieging longer than siegeSickDays, lose sickArmy a month
   prospectCost: 40, prospectDays: 60, prospectOdds: .2, plotCost: 50, plotWorks: .7, plotCaught: .4, loreCost: 150, loreDays: 180, strainCost: 30, strainLeak: .2, strainDays: 730,
@@ -276,7 +276,7 @@ export function studyBlock(st, by, id) { const co = st.countries[by], T = TREE[i
   for (const [k, lv] of Object.entries(T.need)) if (!st.settlements.some(s => (s.b[k] || 0) >= lv && st.provinces[s.prov].controller === by)) return `ต้องมี${BUILDINGS[k].name}ระดับ ${lv}`;
   if (id === 'era') { const lack = lacks(co, co.tech.land + 1); if (lack.length) return `ยุคถัดไปต้องมี${lack.join(' และ ')}ก่อน (ยึดหรือค้าขาย)`; }
   const need = studyMats(co, id), short = Object.keys(need).filter(g => (co.stock?.[g] || 0) < need[g]); return short.length ? `วัตถุดิบไม่พอ: ${short.map(g => `${STOCK[g]} ${need[g]}`).join(' ')}` : null; }
-export const STOCK = { wood: 'ไม้', stone: 'หิน', ammo: 'กระสุน' };
+export const STOCK = { wood: 'ไม้', stone: 'หิน', ammo: 'กระสุน', fuel: 'เชื้อเพลิง' };
 export const BUILDINGS = {
   farm: { name: 'ไร่นา', cost: 15, days: 60, cap: 5000, growth: 1 },
   market: { name: 'ตลาด', cost: 30, days: 90, cap: 3000, tax: .25 },
@@ -291,6 +291,7 @@ export const BUILDINGS = {
   // hand: built only by the player's realm, with its own hands. out = [stock item, amount per level per month] into co.stock; the smithy's tools cut the labour of every build
   sawmill: { name: 'โรงเลื่อย', cost: 10, days: 30, hand: true, out: ['wood', 20], note: 'ได้ไม้ 20 ต่อเดือนต่อระดับ' }, quarry: { name: 'บ่อหิน', cost: 15, days: 45, hand: true, out: ['stone', 10], note: 'ได้หิน 10 ต่อเดือนต่อระดับ' },
   arsenal: { name: 'โรงกระสุน', cost: 30, days: 60, tech: 3, out: ['ammo', 100], note: 'ทำกระสุน 100 ต่อเดือนต่อระดับ ให้หน่วยปืนของแคว้น' },
+  refinery: { name: 'โรงกลั่นน้ำมัน', cost: 60, days: 120, tech: 6, good: 'oil', out: ['fuel', 100], note: 'กลั่นเชื้อเพลิง 100 ต่อเดือนต่อระดับ ให้ยานเกราะและเครื่องบิน (ต้องมีน้ำมัน)' },
   smithy: { name: 'โรงตีเหล็ก', cost: 20, days: 60, hand: true, note: 'ทำเครื่องมือ: งานก่อสร้างใช้คนน้อยลง 15% ต่อระดับ' },
   university: { name: 'มหาวิทยาลัย', cost: 150, days: 240, tech: 8, note: 'ค่าค้นคว้าถูกลง 15% ต่อระดับ' },
 };
@@ -393,7 +394,13 @@ const goodBonus = (st, id) => { const g = st.countries[id]?.goods || []; return 
 // ponytail: armies of no realm (no country entry) have no works, so their guns are always dry
 export const gunMen = (st, a) => Object.entries(a.units).reduce((m, [u, v]) => m + (unitOf(st, u).tech >= 3 ? v : 0), 0);
 export const ammoOf = (st, id = st.player) => st.countries[id]?.stock?.ammo || 0;
-const fire = (st, a, u) => unitOf(st, u).tech < 3 ? 1 : ammoOf(st, a.owner) > 0 ? RULES.volley : RULES.dry;
+// fuel (the user's choice, 26 Dec: like Hearts of Iron, kept simple): one more store, co.stock.fuel, made in a refinery. Only units with a `fuel` number drink it
+// (per man for each day the army marches or fights; standing still is free). Out of fuel the vehicles stall: they hit RULES.stall as hard and march RULES.stall as fast, the foot soldiers beside them fight on as before.
+// ponytail: the game's only vehicle today is armor (.1 a man, about 1 a tank with its crew and train). The battle-field thread's units drink per vehicle: tank 1, heli 2, jet 4; give them `fuel` when they join UNIT_TYPES
+export const fuelUse = (st, a) => Object.entries(a.units).reduce((m, [u, v]) => m + v * (unitOf(st, u).fuel || 0), 0);
+export const fuelOf = (st, id = st.player) => st.countries[id]?.stock?.fuel || 0;
+const burn = (st, a, ev) => { const use = fuelUse(st, a), S = st.countries[a.owner]?.stock; if (!use || !(S?.fuel > 0)) return; S.fuel = Math.max(0, S.fuel - use); if (!S.fuel) ev.push({ t: 'dry', what: 'fuel', by: a.owner, prov: a.prov }); };
+const fire = (st, a, u) => { const U = unitOf(st, u); return (U.tech < 3 ? 1 : ammoOf(st, a.owner) > 0 ? RULES.volley : RULES.dry) * (U.fuel && fuelOf(st, a.owner) <= 0 ? RULES.stall : 1); };
 // a general's nature (the user's rule: the player gives no orders in battle, the outcome is the tech and the general): hit = how hard his army strikes, take = how much it suffers.
 // He gains a skill level every RULES.genXp battle days up to RULES.genMax. A general from an old save has no trait and fights as before. Numbers are starting values
 export const NATURE = { bold: { name: 'ใจร้อน', hit: 1.2, take: 1.15, say: 'สั่งบุกทันทีไม่รอดูเชิง' }, calm: { name: 'สุขุม', hit: 1, take: .85, say: 'ตั้งแนวมั่นแล้วค่อยขยับ' }, wary: { name: 'ระวังตัว', hit: .9, take: .75, say: 'สั่งรักษาแนว ไม่ยอมเสียคนโดยไม่จำเป็น' } };
@@ -776,7 +783,7 @@ export function command(st, geo, c) {
       const hands = c.by === st.player, cost = hands ? 0 : PRICE.build(co, s, c.building), men = hands ? PRICE.work(co, s, c.building) : 0;
       const need = hands ? PRICE.mats(co, s, c.building) : {}, have = co.stock ??= {}, short = Object.keys(need).filter(g => (have[g] || 0) < need[g]);
       if (short.length) return no(`วัตถุดิบไม่พอ: ${short.map(g => `${STOCK[g]} ${need[g]} (มี ${Math.floor(have[g] || 0)})`).join(' ')} · ${short.includes('wood') ? 'สร้างโรงเลื่อยก่อน' : 'สร้างบ่อหินก่อน'}`);
-      if (c.building && B.hand && !hands) return no('สร้างได้เฉพาะฝ่ายผู้เล่น');
+      if (c.building && B.hand && !hands) return no('สร้างได้เฉพาะฝ่ายผู้เล่น'); if (B.good && co.goods && !co.goods.includes(B.good)) return no(`${B.name}ต้องมี${GOODS[B.good][0]}ก่อน (คุมแหล่ง หรือซื้อผ่านเรือค้าหรือคาราวาน)`);
       if (hands ? co.manpower < men : co.treasury < cost) return no(hands ? `แรงงานไม่พอ (ต้องใช้ ${men} คน มี ${Math.floor(co.manpower)})` : `เงินไม่พอ (ต้องใช้ ${cost})`);
       const days = Math.round(B.days * fast(co) / (1 + RULES.techBuild * Math.max(0, co.tech.land - 2)) * (co.know?.rig ? .7 : 1)); co.treasury -= cost; co.manpower -= men; for (const g in need) have[g] -= need[g]; st.queue.push({ kind: 'build', by: c.by, settlement: s.id, building: c.building, start: st.day, due: st.day + days, ...(men ? { men } : {}) });
       return { ok: true, days, cost, men };
@@ -789,7 +796,7 @@ export function command(st, geo, c) {
 export function step(st, geo) {
   const ev = []; st.day++;
   // rounds are counted from the first day (also in an old save, and for a realm born later): the guns a realm's armies already carry come with RULES.ammoKit battle days of fire, every later round is made in an arsenal
-  for (const id in st.countries) { const co = st.countries[id]; if (co.stock?.ammo == null) (co.stock ??= {}).ammo = Math.ceil(st.armies.reduce((n, a) => n + (a.owner === id ? gunMen(st, a) : 0), 0) * RULES.ammoPer * RULES.ammoKit); }
+  for (const id in st.countries) { const co = st.countries[id], mine = f => st.armies.reduce((n, a) => n + (a.owner === id ? f(st, a) : 0), 0); if (co.stock?.ammo == null) (co.stock ??= {}).ammo = Math.ceil(mine(gunMen) * RULES.ammoPer * RULES.ammoKit); if (co.stock.fuel == null) co.stock.fuel = Math.ceil(mine(fuelUse) * RULES.fuelKit); }
   for (const a of st.armies) { // enemies marching at each other on the same road meet on it instead of swapping provinces (a retreat slips past)
     if (!a.path || a.retreat) continue;
     const b = st.armies.find(o => o !== a && o.path && !o.retreat && o.prov === a.path[0] && o.path[0] === a.prov && atWar(st, a.owner, o.owner)), leg = b && edge(geo, a.prov, b.prov);
@@ -798,7 +805,7 @@ export function step(st, geo) {
   }
   for (const a of st.armies) { // movement along the planned route
     if (!a.path) continue;
-    a.km += paceOf(geo, a); if (a.goal == null && byLand(geo, a.prov, a.path[0])) a.road = (a.road || 0) + 1;
+    burn(st, a, ev); a.km += paceOf(geo, a) * (fuelUse(st, a) && fuelOf(st, a.owner) <= 0 ? RULES.stall : 1); if (a.goal == null && byLand(geo, a.prov, a.path[0])) a.road = (a.road || 0) + 1;
     for (;;) {
       const leg = edge(geo, a.prov, a.path[0]); if (!leg || a.km < leg[1]) break; a.km -= leg[1]; const from = a.prov; a.prov = a.path.shift();
       if (!geo.adj[from].some(e => e[0] === a.prov)) intercept(st, geo, a, ev);
@@ -918,7 +925,7 @@ function battles(st, geo, ev) {
     const fortMul = d === p.controller ? 1 / (1 + RULES.fortDefense * p.fort) / (landOf(geo, prov).def ?? 1) : 1, ra = Math.floor(rnd(st) * 10), rd = Math.floor(rnd(st) * 10);
     const hitD = Math.round(strength(st, att) * luck(ra) * fortMul * RULES.killRate), hitA = Math.round(strength(st, def) * luck(rd) * RULES.killRate);
     const lost = [wound(att, Math.round(hitA * takeOf(att))), wound(def, Math.round(hitD * takeOf(def)))]; let ammo = 0;
-    for (const a of [...att, ...def]) { const S = st.countries[a.owner]?.stock, n = S?.ammo > 0 ? Math.min(S.ammo, gunMen(st, a) * RULES.ammoPer) : 0; if (!n) continue; S.ammo -= n; if (a.owner === st.player) ammo += n; if (S.ammo <= 0) ev.push({ t: 'dry', by: a.owner, prov }); }
+    for (const a of [...att, ...def]) { const S = st.countries[a.owner]?.stock, n = S?.ammo > 0 ? Math.min(S.ammo, gunMen(st, a) * RULES.ammoPer) : 0; burn(st, a, ev); if (!n) continue; S.ammo -= n; if (a.owner === st.player) ammo += n; if (S.ammo <= 0) ev.push({ t: 'dry', by: a.owner, prov }); }
     for (const a of [...att, ...def]) { a.path = null; a.km = 0; fought.add(a.id); const g = a.general; if (g && (g.xp = (g.xp || 0) + 1) % RULES.genXp === 0 && g.skill < RULES.genMax) { g.skill++; ev.push({ t: 'seasoned', by: a.owner, army: a.id, general: g.name, skill: g.skill }); } }
     ev.push({ t: 'battle', prov, att: att.map(a => a.id), def: def.map(a => a.id), lost, rolls: [ra, rd], ...(ammo ? { ammo } : {}) });
   }
@@ -1031,8 +1038,9 @@ function colonial(st, geo, ev) {
 function buildNext(st, geo, id, co) {
   const towns = st.settlements.filter(t => st.provinces[t.prov].controller === id).sort((a, b) => b.pop - a.pop).slice(0, id === st.player ? 5 : 1);
   // a realm whose guns have less than a kit of rounds builds an arsenal before anything else (the player's steward leaves that to the audience)
-  if (id !== st.player) { const guns = st.armies.reduce((n, a) => n + (a.owner === id ? gunMen(st, a) : 0), 0); if (guns && ammoOf(st, id) < guns * RULES.ammoPer * RULES.ammoKit && towns[0] && command(st, geo, { type: 'build', by: id, settlement: towns[0].id, building: 'arsenal' }).ok) return true; }
-  for (const town of towns) for (const k of Object.keys(BUILDINGS)) if (k !== 'fort' && k !== 'arsenal' && !BUILDINGS[k].hand && (town.b[k] || 0) < maxLv(co, k) && command(st, geo, { type: 'build', by: id, settlement: town.id, building: k }).ok) return true;
+  if (id !== st.player && towns[0]) { const mine = f => st.armies.reduce((n, a) => n + (a.owner === id ? f(st, a) : 0), 0), guns = mine(gunMen), cars = mine(fuelUse), make = k => command(st, geo, { type: 'build', by: id, settlement: towns[0].id, building: k }).ok;
+    if (guns && ammoOf(st, id) < guns * RULES.ammoPer * RULES.ammoKit && make('arsenal') || cars && fuelOf(st, id) < cars * RULES.fuelKit && make('refinery')) return true; }
+  for (const town of towns) for (const k of Object.keys(BUILDINGS)) if (k !== 'fort' && k !== 'arsenal' && k !== 'refinery' && !BUILDINGS[k].hand && (town.b[k] || 0) < maxLv(co, k) && command(st, geo, { type: 'build', by: id, settlement: town.id, building: k }).ok) return true;
   return false;
 }
 // who has a reason to send us a trade envoy: a realm whose land lies within envoyKm of ours (caravans), or one with a port within aiDealKm of a port of ours (ships). One unanswered offer at a time
