@@ -284,9 +284,12 @@ import { HOME, estate } from './hero.js';
   const mkF = o => Object.assign(newHero('กล้า', 0, 9), { money: 500, fame: 100, wife: true, kids: [{ name: 'พี่', born: -14 * Y }, { name: 'น้อง', born: -17 * Y }] }, o);
   let h = newHero('โสด', 0, 9); monthEnd(h, Y); assert(!/^home_/.test(h.event || ''), 'คนโสดไม่มีสภาครอบครัว');
   h = mkF(); const seen = new Set(); let last;
-  for (let y = 1; y <= 40; y++) { h.event = null; h.money = 500; monthEnd(h, y * Y); assert(/^home_/.test(h.event), 'มีเรื่องทุกปี'); assert(h.event !== last, 'ไม่ซ้ำปีติดกัน'); last = h.event; seen.add(h.event);
+  for (let y = 1; y <= 40; y++) { h.event = null; h.money = 500; monthEnd(h, y * Y); if (!/^home_/.test(h.event || '')) { last = null; continue; } assert(h.event !== last, 'ไม่ซ้ำปีติดกัน'); last = h.event; seen.add(h.event);
     const E = EVENTS[h.event]; assert((typeof E.text === 'function' ? E.text(h, y * Y) : E.text).length > 10); const k = y % E.choices.length, r = choose(h, k, y * Y); assert(r.ok && r.title && Array.isArray(r.changes), h.event + ' ' + r.reason); assert(h.warm >= -100 && h.warm <= 100); }
   assert(seen.size >= 5, `เรื่องหลากหลาย ${[...seen]}`);
+  // ไม่สุ่ม: เรือนที่สภาพเหมือนกันได้เรื่องเดียวกันเสมอ ไม่ว่าเมล็ดสุ่มใด · ไม่มีเรื่องจริงก็ไม่มีสภา (ลูกโตออกเรือนหมด ไม่มีชื่อเสียง เพิ่งทำบุญ)
+  { const pick = seed => { const x = Object.assign(newHero('ก', 0, seed), { money: 500, fame: 100, wife: true, kids: [{ name: 'พี่', born: -14 * Y }] }); monthEnd(x, Y); return x.event; }; assert(pick(1) === 'home_path' && pick(2) === 'home_path' && pick(77) === 'home_path', 'ไม่ขึ้นกับการสุ่ม');
+    const q = Object.assign(newHero('ก', 0, 5), { money: 500, fame: 0, wife: true, kids: [], riteDay: 0 }); monthEnd(q, Y); assert(!q.event, 'ไม่มีสภาพจริงก็ไม่มีเรื่อง'); monthEnd(q, 3 * Y); assert.equal(q.event, 'home_rite', 'สามปีไม่ทำบุญ ผู้ใหญ่ทวง'); }
   // ลูกช่วยงาน + ญาติที่รับไว้ = รายได้ต้นปี
   h = mkF({ hands: 1 }); h.kids[0].work = true; h.lastHome = 'x'; const m0 = h.money; monthEnd(h, Y); assert(h.log.some(l => /คนในบ้านช่วยกัน/.test(l.text)) && h.money >= m0 + 2 * HOME.help - 4, 'รายได้จากคนในบ้าน');
   // มรดก: ยกให้คนเดียว > ปกติ > แบ่งเท่ากัน และบ้านแตกแยกได้น้อยลง

@@ -290,7 +290,7 @@ export const BUILDINGS = {
   telegraph: { name: 'โทรเลข', cost: 80, days: 120, tech: 6, note: 'ตั้งในเมืองหลวง: คณะทูตไปถึงในวันเดียว' }, power: { name: 'โรงไฟฟ้า', cost: 120, days: 180, tech: 7, cap: 20000, note: 'เมืองเลี้ยงคนได้อีก 20,000 ต่อระดับ' },
   // hand: built only by the player's realm, with its own hands. out = [stock item, amount per level per month] into co.stock; the smithy's tools cut the labour of every build
   sawmill: { name: 'โรงเลื่อย', cost: 10, days: 30, hand: true, out: ['wood', 20], note: 'ได้ไม้ 20 ต่อเดือนต่อระดับ' }, quarry: { name: 'บ่อหิน', cost: 15, days: 45, hand: true, out: ['stone', 10], note: 'ได้หิน 10 ต่อเดือนต่อระดับ' },
-  arsenal: { name: 'โรงกระสุน', cost: 30, days: 60, hand: true, out: ['ammo', 100], note: 'ทำกระสุน 100 ต่อเดือนต่อระดับ ให้หน่วยปืนของเรา' },
+  arsenal: { name: 'โรงกระสุน', cost: 30, days: 60, tech: 3, out: ['ammo', 100], note: 'ทำกระสุน 100 ต่อเดือนต่อระดับ ให้หน่วยปืนของแคว้น' },
   smithy: { name: 'โรงตีเหล็ก', cost: 20, days: 60, hand: true, note: 'ทำเครื่องมือ: งานก่อสร้างใช้คนน้อยลง 15% ต่อระดับ' },
   university: { name: 'มหาวิทยาลัย', cost: 150, days: 240, tech: 8, note: 'ค่าค้นคว้าถูกลง 15% ต่อระดับ' },
 };
@@ -388,11 +388,12 @@ const engaged = (st, a) => !a.retreat && st.armies.some(o => o.prov === a.prov &
 // fighting power: each unit type counts with its own weapon tech (×1.3 per level, same scale as the old power sheet)
 const goodBonus = (st, id) => { const g = st.countries[id]?.goods || []; return 1 + (g.includes('elephants') ? .1 : 0) + (g.includes('horses') ? .05 : 0); };
 // ammunition (the user's rule: new weapons crush old ones, limited by rounds from the player's own works; out of rounds = lose).
-// A gun unit (tech 3+) of the player's realm fires RULES.volley times as hard while co.stock.ammo lasts and only RULES.dry as hard without; each battle day uses RULES.ammoPer a man.
-// ponytail: only the player's realm counts rounds, the other realms' guns stay at 1 (neither crushing nor dry); count theirs too when they get works of their own
+// A gun unit (tech 3+) fires RULES.volley times as hard while its realm's co.stock.ammo lasts and only RULES.dry as hard without; each battle day uses RULES.ammoPer a man.
+// The user's decision (26 Dec): every realm plays by this rule, not only the player. A realm's rounds come from its own arsenals (buildNext), the guns it starts with carry RULES.ammoKit days.
+// ponytail: armies of no realm (no country entry) have no works, so their guns are always dry
 export const gunMen = (st, a) => Object.entries(a.units).reduce((m, [u, v]) => m + (unitOf(st, u).tech >= 3 ? v : 0), 0);
-export const ammoOf = st => st.countries[st.player]?.stock?.ammo || 0;
-const fire = (st, a, u) => a.owner !== st.player || unitOf(st, u).tech < 3 ? 1 : ammoOf(st) > 0 ? RULES.volley : RULES.dry;
+export const ammoOf = (st, id = st.player) => st.countries[id]?.stock?.ammo || 0;
+const fire = (st, a, u) => unitOf(st, u).tech < 3 ? 1 : ammoOf(st, a.owner) > 0 ? RULES.volley : RULES.dry;
 // a general's nature (the user's rule: the player gives no orders in battle, the outcome is the tech and the general): hit = how hard his army strikes, take = how much it suffers.
 // He gains a skill level every RULES.genXp battle days up to RULES.genMax. A general from an old save has no trait and fights as before. Numbers are starting values
 export const NATURE = { bold: { name: 'ใจร้อน', hit: 1.2, take: 1.15, say: 'สั่งบุกทันทีไม่รอดูเชิง' }, calm: { name: 'สุขุม', hit: 1, take: .85, say: 'ตั้งแนวมั่นแล้วค่อยขยับ' }, wary: { name: 'ระวังตัว', hit: .9, take: .75, say: 'สั่งรักษาแนว ไม่ยอมเสียคนโดยไม่จำเป็น' } };
@@ -787,8 +788,8 @@ export function command(st, geo, c) {
 // ---------- one day ----------
 export function step(st, geo) {
   const ev = []; st.day++;
-  // rounds are counted from the first day (also in an old save): the guns the player's armies already carry come with RULES.ammoKit battle days of fire, every later round is made in an arsenal
-  { const me = st.countries[st.player]; if (me && (me.stock ??= {}).ammo == null) me.stock.ammo = Math.ceil(st.armies.reduce((n, a) => n + (a.owner === st.player ? gunMen(st, a) : 0), 0) * RULES.ammoPer * RULES.ammoKit); }
+  // rounds are counted from the first day (also in an old save, and for a realm born later): the guns a realm's armies already carry come with RULES.ammoKit battle days of fire, every later round is made in an arsenal
+  for (const id in st.countries) { const co = st.countries[id]; if (co.stock?.ammo == null) (co.stock ??= {}).ammo = Math.ceil(st.armies.reduce((n, a) => n + (a.owner === id ? gunMen(st, a) : 0), 0) * RULES.ammoPer * RULES.ammoKit); }
   for (const a of st.armies) { // enemies marching at each other on the same road meet on it instead of swapping provinces (a retreat slips past)
     if (!a.path || a.retreat) continue;
     const b = st.armies.find(o => o !== a && o.path && !o.retreat && o.prov === a.path[0] && o.path[0] === a.prov && atWar(st, a.owner, o.owner)), leg = b && edge(geo, a.prov, b.prov);
@@ -867,7 +868,7 @@ export function step(st, geo) {
     const pop = popBy(st), trade = {}; // resources: food adds to the town's tax, trade goods pay gold, and the realm's set of goods is kept for the army bonuses
     for (const c of Object.values(st.countries)) { c.goods = []; delete c.bought; delete c.fx; }
     for (const [id, c] of Object.entries(st.countries)) if (c.factory?.k === 'allow') trade[id] = (trade[id] || 0) + RULES.factoryGold;
-    for (const t of st.settlements) { const c = st.countries[st.provinces[t.prov].controller]; if (!c) continue; for (const k in t.b) if (BUILDINGS[k]?.out && st.provinces[t.prov].controller === st.player) { const [g, n] = BUILDINGS[k].out, S = c.stock ??= {}; S[g] = Math.min(RULES.stockCap, (S[g] || 0) + n * t.b[k] * (c.know?.[{ wood: 'forestry', stone: 'masonry' }[g]] ? 1.5 : 1)); }
+    for (const t of st.settlements) { const c = st.countries[st.provinces[t.prov].controller]; if (!c) continue; for (const k in t.b) if (BUILDINGS[k]?.out) { const [g, n] = BUILDINGS[k].out, S = c.stock ??= {}; S[g] = Math.min(RULES.stockCap, (S[g] || 0) + n * t.b[k] * (c.know?.[{ wood: 'forestry', stone: 'masonry' }[g]] ? 1.5 : 1)); }
       for (const k of ['foundry', 'shipyard', 'press', 'university', 'smithy']) if (t.b[k]) (c.fx ??= {})[k] = Math.max(c.fx[k] || 0, t.b[k]); if (t.b.works && !st.provinces[t.prov].closed) trade[st.provinces[t.prov].controller] = (trade[st.provinces[t.prov].controller] || 0) + RULES.goodTrade * t.b.works; }
     st.provinces.forEach((p, i) => { const g = geo.seats[i].res, dg = geo.seats[i].deep, c = st.countries[p.controller]; if (!c) return; if (!c.goods.includes(g)) c.goods.push(g); if (seesDeep(c, dg) && !c.goods.includes(dg)) c.goods.push(dg); if (p.mine && !c.goods.includes(p.mine)) c.goods.push(p.mine);
       if (p.closed) { pop[p.controller].tax -= p.pop * (1 - RULES.closedTax); return; } // closed gates: no trade, no market days
@@ -916,8 +917,8 @@ function battles(st, geo, ev) {
     const def = here.filter(a => a.owner === d), att = here.filter(a => atWar(st, d, a.owner));
     const fortMul = d === p.controller ? 1 / (1 + RULES.fortDefense * p.fort) / (landOf(geo, prov).def ?? 1) : 1, ra = Math.floor(rnd(st) * 10), rd = Math.floor(rnd(st) * 10);
     const hitD = Math.round(strength(st, att) * luck(ra) * fortMul * RULES.killRate), hitA = Math.round(strength(st, def) * luck(rd) * RULES.killRate);
-    const lost = [wound(att, Math.round(hitA * takeOf(att))), wound(def, Math.round(hitD * takeOf(def)))], guns = [...att, ...def].filter(a => a.owner === st.player).reduce((n, a) => n + gunMen(st, a), 0), S = guns && (st.countries[st.player].stock ??= {});
-    const ammo = S ? Math.min(S.ammo || 0, guns * RULES.ammoPer) : 0; if (ammo) { S.ammo -= ammo; if (S.ammo <= 0) ev.push({ t: 'dry', by: st.player, prov }); }
+    const lost = [wound(att, Math.round(hitA * takeOf(att))), wound(def, Math.round(hitD * takeOf(def)))]; let ammo = 0;
+    for (const a of [...att, ...def]) { const S = st.countries[a.owner]?.stock, n = S?.ammo > 0 ? Math.min(S.ammo, gunMen(st, a) * RULES.ammoPer) : 0; if (!n) continue; S.ammo -= n; if (a.owner === st.player) ammo += n; if (S.ammo <= 0) ev.push({ t: 'dry', by: a.owner, prov }); }
     for (const a of [...att, ...def]) { a.path = null; a.km = 0; fought.add(a.id); const g = a.general; if (g && (g.xp = (g.xp || 0) + 1) % RULES.genXp === 0 && g.skill < RULES.genMax) { g.skill++; ev.push({ t: 'seasoned', by: a.owner, army: a.id, general: g.name, skill: g.skill }); } }
     ev.push({ t: 'battle', prov, att: att.map(a => a.id), def: def.map(a => a.id), lost, rolls: [ra, rd], ...(ammo ? { ammo } : {}) });
   }
@@ -1029,7 +1030,9 @@ function colonial(st, geo, ev) {
 // the richest treasury use: one building in the biggest town. The AI's own habit, and what the player's steward does (co.steward)
 function buildNext(st, geo, id, co) {
   const towns = st.settlements.filter(t => st.provinces[t.prov].controller === id).sort((a, b) => b.pop - a.pop).slice(0, id === st.player ? 5 : 1);
-  for (const town of towns) for (const k of Object.keys(BUILDINGS)) if (k !== 'fort' && !BUILDINGS[k].hand && (town.b[k] || 0) < maxLv(co, k) && command(st, geo, { type: 'build', by: id, settlement: town.id, building: k }).ok) return true;
+  // a realm whose guns have less than a kit of rounds builds an arsenal before anything else (the player's steward leaves that to the audience)
+  if (id !== st.player) { const guns = st.armies.reduce((n, a) => n + (a.owner === id ? gunMen(st, a) : 0), 0); if (guns && ammoOf(st, id) < guns * RULES.ammoPer * RULES.ammoKit && towns[0] && command(st, geo, { type: 'build', by: id, settlement: towns[0].id, building: 'arsenal' }).ok) return true; }
+  for (const town of towns) for (const k of Object.keys(BUILDINGS)) if (k !== 'fort' && k !== 'arsenal' && !BUILDINGS[k].hand && (town.b[k] || 0) < maxLv(co, k) && command(st, geo, { type: 'build', by: id, settlement: town.id, building: k }).ok) return true;
   return false;
 }
 // who has a reason to send us a trade envoy: a realm whose land lies within envoyKm of ours (caravans), or one with a port within aiDealKm of a port of ours (ships). One unanswered offer at a time
