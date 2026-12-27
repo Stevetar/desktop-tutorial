@@ -563,13 +563,14 @@ function drawTrek() {
   const CREW = { trader: ['porter', 'man', 'porter', 'woman'], folk: ['man', 'woman', 'kid', 'porter'], farmer: ['man'], peddler: ['porter'], monk: ['monk'], noble: ['guard', 'official', 'guard'], hero: ['official', 'guard'], patrol: 0, bandit: 0, army: 0 };
   const unit = (px, py, [dx, dy], icon, col, text, walks, id, men = 1) => { const c = sprite(UNIT[icon]), w = c.width * u / c.k, hh = c.height * u / c.k, bob = walks && running && !RM.matches ? Math.abs(Math.sin(now / 110 + (id || 0))) * u : 0;
     // กองเดินเป็นขบวนหลายคนตามจำนวนจริง (2 คนต่อแถว ไม่เกิน 8) โจรม้ายังใช้รูปเดิม
-    if (icon in CREW) { const l = Math.hypot(dx, dy) || 1, ex = dx || dy ? dx / l : 1, ey = -dy / l, wide = men > 3 ? 2 : 1; TN.column(ctx, [[px, py], [px - ex * 150, py - ey * 150]], { h: 11.5 * u, wide, rows: wide > 1 ? clamp(Math.ceil(men / 5) + 1, 2, 4) : Math.min(men, 3), crew: CREW[icon] || undefined, col: icon === 'bandit' ? '#8a5a4a' : icon === 'patrol' ? '#c94a3a' : '#f2b31b', lead: icon === 'noble', run: walks && running && !RM.matches, t: now / 1000 + (id || 0) * .3, dpr: DPR }); }
+    if (icon === 'hero' && cam.s < CROWD) { ctx.beginPath(); ctx.arc(px, py, 4.5, 0, 7); ctx.fillStyle = '#ffe08a'; ctx.fill(); ctx.strokeStyle = 'rgba(42,20,32,.9)'; ctx.lineWidth = 2; ctx.stroke(); }
+    else if (icon in CREW) { const l = Math.hypot(dx, dy) || 1, ex = dx || dy ? dx / l : 1, ey = -dy / l, wide = men > 3 ? 2 : 1; TN.column(ctx, [[px, py], [px - ex * 150, py - ey * 150]], { h: 11.5 * u, wide, rows: wide > 1 ? clamp(Math.ceil(men / 5) + 1, 2, 4) : Math.min(men, 3), crew: CREW[icon] || undefined, col: icon === 'bandit' ? '#8a5a4a' : icon === 'patrol' ? '#c94a3a' : '#f2b31b', lead: icon === 'noble', run: walks && running && !RM.matches, t: now / 1000 + (id || 0) * .3, dpr: DPR }); }
     else { ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(px, py, w * .5, w * .14 + 1, 0, 0, 7); ctx.fill(); if (col) { ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke(); }
     ctx.save(); ctx.imageSmoothingEnabled = false; ctx.translate(Math.round(px), Math.round(py - bob)); if (dx < 0) ctx.scale(-1, 1); ctx.drawImage(c, -w / 2, -hh, w, hh); ctx.restore(); }
     ctx.font = '600 12px Sarabun, sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.fillStyle = col || '#fff'; if (id == null || named && !tags.some(q => Math.abs(q[0] - px) < 95 && Math.abs(q[1] - py - 12) < 14) && tags.push([px, py + 12])) { ctx.strokeText(text, px, py + 12); ctx.fillText(text, px, py + 12); } if (id != null) bandHits.push([id, px, py - hh / 2, Math.max(22, w / 2)]); };
   denHits = []; if (cam.s > 45) for (const d of dens(sim, geo, h)) { const dx = X(d.pos[0]), dy = Y(d.pos[1]); if (!onScreen(dx, dy, 40)) continue; ctx.font = `${Math.round(11 * u)}px sans-serif`; ctx.globalAlpha = d.razed ? .45 : 1; ctx.fillText(d.razed ? '🪵' : '🏕', dx, dy - 6 * u); ctx.globalAlpha = 1;
     if (named) { ctx.font = '600 12px Sarabun, sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.fillStyle = d.razed ? '#bbb' : '#f0a860'; const t = d.razed ? 'ซ่องร้าง' : `ซ่องโจร ${d.n}`; ctx.strokeText(t, dx, dy + 12); ctx.fillText(t, dx, dy + 12); tags.push([dx, dy + 12]); } denHits.push([d, dx, dy - 6 * u, 24]); }
-  for (const b of cam.s > 45 ? h.bands || [] : []) { if (b.camp) continue; const bx = X(lerp(b.was[0], b.pos[0], k)), by = Y(lerp(b.was[1], b.pos[1], k)), B = BANDS[b.k]; if (Math.hypot(bx - x, by - y) > R || !onScreen(bx, by, 60) || B.local && cam.s < 700) continue; // local people only show up close, or they would crowd the town
+  for (const b of cam.s >= CROWD ? h.bands || [] : []) { if (b.camp) continue; const bx = X(lerp(b.was[0], b.pos[0], k)), by = Y(lerp(b.was[1], b.pos[1], k)), B = BANDS[b.k]; if (Math.hypot(bx - x, by - y) > R || !onScreen(bx, by, 60) || B.local && cam.s < 700) continue; // local people only show up close, or they would crowd the town
     unit(bx, by, [0, 1].map(i => (b.way?.[0]?.[i] ?? b.pos[i] * 2 - b.was[i]) - b.pos[i]), B.icon, b.hunt ? '#ff6a5a' : B.foe ? '#f0a860' : '#b9ecb0', `${B.name} ${b.n}`, b.way || B.foe, b.id, b.n); if (b.fight) { ctx.font = '20px sans-serif'; ctx.fillText('⚔', bx, by - 34 * u / 1.3 - Math.abs(Math.sin(now / 200)) * 4); } }
   unit(x, y, [(h.way?.[0]?.[0] ?? h.pos[0]) - lo, (h.way?.[0]?.[1] ?? h.pos[1]) - la], 'hero', '#ffe08a', h.name + (h.guards ? ` +${h.guards}` : ''), h.way || h.ride, undefined, 1 + (h.guards || 0)); if (h.sail) { ctx.font = '22px sans-serif'; ctx.fillText('⛵', x, y - 34 * u / 1.3); } ctx.restore();
 }
@@ -1400,6 +1401,7 @@ function drawBuilding(t, x, y, u, k, lon, lat) {
 function xMark(x, y, r) { ctx.strokeStyle = '#e0574a'; ctx.lineWidth = Math.max(2, r * .35); ctx.beginPath(); ctx.moveTo(x - r, y - r); ctx.lineTo(x + r, y + r); ctx.moveTo(x + r, y - r); ctx.lineTo(x - r, y + r); ctx.stroke(); }
 
 // ---------- เมืองระยะกลาง: กลุ่มเรือนรอบวัดหรือวัง แทนหมุด ----------
+const CROWD = 420; // ซูมใกล้กว่านี้จึงเห็นคน ขบวนทัพ และกองคาราวาน (ผู้ใช้สั่ง 27 ธ.ค.)
 const NEAR_CITY = [1000, 1180]; // ช่วงซูมที่ภาพย่อเปลี่ยนเป็นเมืองจริง
 const isCap = s => sim?.countries?.[s.owner] && geo.seats[sim.countries[s.owner].capital]?.name === s.name;
 const townSize = s => Math.max(isCap(s) ? 34 : 0, s.pop >= 40000 ? 46 : s.pop >= 10000 ? 36 : s.pop >= 2000 ? 27 : 19); // รัศมีเป็นจุดจอที่ซูม 300
@@ -1413,11 +1415,9 @@ function bakeTown(s, a, R, q) { const isle = isIsle(s), bx = R * 1.6, up = R * (
   ctx = live; return c; }
 function drawTowns(alpha) { if (alpha <= .01) return; const s = cam.s, k = spread(s), box = [cam.lon - W / 2 / s, cam.lon + W / 2 / s, cam.lat - H / 2 / s, cam.lat + H / 2 / s], lod = lodAt(s), hi = s < 260 ? 1 : s < 560 ? 1.6 : 2.3;
   const L = state.sites.map(t => [t, anim.sites[t.id]]).filter(([t, a]) => a && midable(t)).map(([t, a]) => { const p = sitePos(a); return [t, a, X(p[0]), Y(p[1]), townSize(t) * k, p]; }).filter(([, , x, y, R, p]) => onScreen(x, y, R * 2) && !fogged(...p)).sort((p, q) => p[3] - q[3]); if (!L.length) return;
-  ctx.save(); ctx.globalAlpha = alpha; ctx.lineJoin = 'round'; const pads = new Path2D(), rings = new Path2D();
-  for (const [t, , x, y, R] of L) { if (isIsle(t)) { const p = isleBank(x, y, R / 29); ctx.strokeStyle = 'rgba(42,20,32,.72)'; ctx.lineWidth = 2; ctx.stroke(p); ctx.fillStyle = '#c79a58'; ctx.fill(p); rings.addPath(p); continue; }
-    const big = R / k > 33, f = hashStr(t.id) % 9, p = new Path2D(); for (let i = 0; i < 24; i++) { const an = i / 24 * 6.283, q = R * 1.24 * (1 + .06 * Math.sin(an * 3 + f)); p.lineTo(x + Math.cos(an) * q, y + Math.sin(an) * q * .78); } p.closePath();
-    if (big) for (const [c, w] of [['rgba(42,20,32,.8)', 7], ['#c56a42', 5], ['#fff1da', 1.6]]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.stroke(p); } ctx.fillStyle = '#dfc07e'; ctx.fill(p); if (!big) { ctx.strokeStyle = 'rgba(110,70,40,.45)'; ctx.lineWidth = 1.2; ctx.stroke(p); } pads.addPath(p); }
-  for (const [p, n] of [[pads, 4], [rings, 2]]) { ctx.save(); ctx.clip(p); strokeRivers(ctx, X, Y, box, lod, LODS[lod] * s, n); ctx.restore(); }
+  ctx.save(); ctx.globalAlpha = alpha; ctx.lineJoin = 'round'; const rings = new Path2D(); // เมืองวางบนพื้นหญ้าตรง ๆ ไม่มีแผ่นลานดินกับขอบขาว (ผู้ใช้สั่งตัด 27 ธ.ค.)
+  for (const [t, , x, y, R] of L) if (isIsle(t)) { const p = isleBank(x, y, R / 29); ctx.strokeStyle = 'rgba(42,20,32,.72)'; ctx.lineWidth = 2; ctx.stroke(p); ctx.fillStyle = '#c79a58'; ctx.fill(p); rings.addPath(p); }
+  ctx.save(); ctx.clip(rings); strokeRivers(ctx, X, Y, box, lod, LODS[lod] * s, 2); ctx.restore();
   for (const [t, a, x, y, R, p] of L) { const key = [townSize(t), hi, DPR, t.owner, a.n >> 3, lod, kitOf(yearNow(), t.lon, t.lat, t.owner).house].join(); if (a.mid?.key !== key) { a.mid = bakeTown(t, a, townSize(t) * hi, DPR); a.mid.key = key; }
     const c = a.mid, q = R / c.R; ctx.imageSmoothingEnabled = true; ctx.drawImage(c, x - c.bx * q, y - c.up * q, c.bx * 2 * q, (c.up + c.dn) * q);
     const fc = state.factions[t.owner]?.color || '#999', fx = x - R * .9, fy = y - R * .55; ctx.fillStyle = '#3a2a1a'; ctx.fillRect(fx - 1, fy - 15, 2, 15); ctx.fillStyle = fc; ctx.fillRect(fx + 1, fy - 15, 11, 7);
@@ -1446,7 +1446,7 @@ function drawLabels(alpha) {
   ctx.font = `600 ${cam.s < 130 ? 12 : 14}px Sarabun, sans-serif`; ctx.textAlign = 'center'; ctx.lineJoin = 'round';
   for (const s of [...state.sites].sort((a, b) => (b.owner === PLAYER) - (a.owner === PLAYER) || b.pop - a.pop)) { // our own towns claim label space first
     const a = anim.sites[s.id]; if (!a) continue;
-    const [lon, lat] = sitePos(a), x = X(lon), y = Y(lat) + (cam.s < 100 ? -10 : townR(s, a) * .95 + 16), txt = s.good && cam.s > 40 ? GOODS[s.good][1] + (s.deep ? GOODS[s.deep][1] : '') + ' ' + s.name : s.name, w = ctx.measureText(txt).width + 6;
+    const [lon, lat] = sitePos(a), x = X(lon), y = Y(lat) + (cam.s < 100 ? -10 : townR(s, a) * .78 + 15), txt = s.good && cam.s > 40 ? GOODS[s.good][1] + (s.deep ? GOODS[s.deep][1] : '') + ' ' + s.name : s.name, w = ctx.measureText(txt).width + 6;
     if (!onScreen(x, y) || fogged(lon, lat)) continue;
     const b = [x - w / 2, y - 12, x + w / 2, y + 3];
     if (boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) continue;
@@ -1682,7 +1682,7 @@ function drawMarch(a, lon, lat) {
   const px = P => P.map(([x, y]) => [X(x), Y(y)]), all = soft(soft(soft([...(a.trail || []), ...pts]))), at = (a.trail?.length || 0) + Math.min(i, L - 1), head = [lon, lat], ahead = px([head, ...all.slice(at)]), back = px([...all.slice(0, at), head]), raw = state.factions[a.owner]?.color || '#cccccc', col = a.owner === PLAYER ? '#f2b31b' : raw, w = clamp(3 + cam.s / 90, 4, 11), sea = !landAt(lon, lat);
   ctx.save(); ctx.lineCap = 'round'; ctx.setLineDash([w * .2, w * 1.9]); ctx.lineDashOffset = RM.matches ? 0 : -anT / 60; for (const [c, q] of [['rgba(42,20,32,.8)', w * .9], [col, w * .55]]) { ctx.strokeStyle = c; ctx.lineWidth = q; ctx.beginPath(); ahead.forEach(p => ctx.lineTo(...p)); ctx.stroke(); } ctx.restore();
   const [ex, ey] = ahead.at(-1); ctx.beginPath(); ctx.arc(ex, ey, w * .8, 0, 7); ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = 'rgba(42,20,32,.9)'; ctx.lineWidth = 2; ctx.stroke();
-  if (cam.s >= 60) TN.band(ctx, back, col, w); if (cam.s < 100 || sea) return;
+  if (cam.s >= 60) TN.band(ctx, back, col, w); if (cam.s < CROWD || sea) return;
   const h = clamp(15 + cam.s / 45, 17, 44), siam = cultureOf(a.lon, a.lat, a.owner) === 'sea' && a.tech < 5; TN.column(ctx, back.reverse(), { h, rows: clamp(Math.round(2 + a.men / 700), 3, 9), col, gun: a.tech >= 5 ? 3 : a.tech >= 3 ? 2 : 0, lead: siam && a.men >= 1000, run: running && !RM.matches, t: now / 1000, dpr: DPR });
 }
 // ---------- the battle screen: the player does not steer a battle, they watch it. Before it: who leads, how many, the odds, fight or fall back. During it: battalions of both sides on a field
@@ -1750,7 +1750,7 @@ function drawCounters() {
     if (a.owner !== PLAYER && fogged(lon, lat)) continue;
     if (a.path) drawMarch(a, lon, lat);
     const x = X(lon), y = Y(lat); if (!onScreen(x, y, 80)) continue;
-    const home = !a.path && state.sites.find(s => s.lon === a.lon && s.lat === a.lat), off = home ? cam.s < 100 ? 14 : townR(home, anim.sites[home.id]) * .95 + 34 : 16;
+    const home = !a.path && state.sites.find(s => s.lon === a.lon && s.lat === a.lat), off = home ? cam.s < 100 ? 14 : townR(home, anim.sites[home.id]) * .78 + 33 : 16;
     const [dx, dy] = a.path ? [clamp(26 + cam.s / 60, 28, 60), -14] : [-30, off], cy = place(x + dx, y + dy, false);
     counterHits.push(['army', [a], counter(x + dx, cy, a, false)]);
   }
