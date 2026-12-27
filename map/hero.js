@@ -326,7 +326,7 @@ export function foundTown(st, geo, h, way) {
 export const POSTS = { town: 3, realm: 5 }, JOBS = ['general', 'granary', 'clerk', 'abbot', 'mason', 'elder'];
 export const postCap = h => h.town?.stage === 'realm' ? POSTS.realm : POSTS.town;
 export function appoint(st, h, who) { const T = h.town, P = T?.posts, A = h.aud ??= { loyal: {}, snubs: {} }; if (!P || !JOBS.includes(who)) return { ok: false, reason: 'เมืองนี้มีข้าราชการครบอยู่แล้ว' };
-  if (P.includes(who)) { const name = officer(st, h, who); P.splice(P.indexOf(who), 1); delete A.men?.[who]; delete A.loyal[who]; return { ok: true, text: note(h, st.day, `ปลด${name}ออกจากตำแหน่ง`) }; }
+  if (P.includes(who)) { const name = officer(st, h, who); P.splice(P.indexOf(who), 1); delete A.men?.[who]; delete A.mood?.[who]; delete A.loyal[who]; return { ok: true, text: note(h, st.day, `ปลด${name}ออกจากตำแหน่ง`) }; }
   if (P.length >= postCap(h)) return { ok: false, reason: `แต่งตั้งได้ ${postCap(h)} ตำแหน่ง ต้องปลดคนเดิมก่อน หรือสถาปนาเป็นอาณาจักร` };
   P.push(who); return { ok: true, text: note(h, st.day, `แต่งตั้ง${officer(st, h, who)}`) }; }
 // ขั้นอาณาจักร: เมืองที่ไม่ขึ้นกับใครสถาปนาเป็นอาณาจักรได้ 2 ทาง · self = ประกาศเอง กรุงศรีถือเป็นกบฏและจะยกทัพมาในหนึ่งฤดู (ถ้ายังมีกำลัง) · recog = ถวายของกำนัล TOWN.crownGift ให้กรุงศรีรับรอง
@@ -897,13 +897,18 @@ ${h.log.slice(-5).map(l => '- ' + l.text).join('\n') || '- เพิ่งมา
 // ผู้เล่นรับเรื่องได้ AUD.orders เรื่อง เรื่องที่เหลือถูกเมิน: ความสงบของเมือง −AUD.calm ต่อเรื่อง ใจของคนนั้น −AUD.snub และครั้งหน้าเขามาก่อนพร้อมทวง (สภาพจริงของเรื่องก็ยังแย่ลงเองในโลก)
 // ponytail: ใจของขุนนาง (h.aud.loyal) ตอนนี้แค่จำและแสดง ยังไม่มีผลอื่น ต่อเมื่อทำระบบขุนนาง · ไม่มีการสุ่ม ไม่มีปุ่มจบตา · ตัวเลขเป็นค่าตั้งต้น
 // quit = ใจต่ำกว่านี้ลาออก (แม่ทัพทิ้งทัพ) เมืองเสียความสงบ quitCalm · ammoDays = กระสุนเหลือน้อยกว่ารบกี่วันจึงมาทูล · gift/cheer = เงินรางวัลหลังชนะ/ปลอบขวัญหลังแพ้
-export const AUD = { every: 90, orders: 2, seats: 4, snub: 10, thank: 5, calm: 3, loyal0: 60, army: 200, quit: 30, quitCalm: 10, ammoDays: 10, gift: 30, cheer: 20, glad: 15 };
+export const AUD = { every: 90, orders: 2, seats: 4, snub: 10, thank: 5, calm: 3, loyal0: 60, army: 200, quit: 30, quitCalm: 10, ammoDays: 10, gift: 30, cheer: 20, glad: 15, devoted: 85 };
 const FIRST = ['a_lost', 'a_won', 'a_strike', 'a_ammo', 'a_fuel', 'a_arsenal'], STAY = ['ai', 'kin', 'folk'], NAMES = ['ทองอิน', 'บุญเรือง', 'มั่น', 'สา', 'คำ', 'จันดี', 'เพิ่ม', 'อ่ำ', 'ศรี', 'แก้ว', 'ทิม', 'ปาน'];
 export const OFFICERS = { general: 'นายกอง', granary: 'นายยุ้ง', clerk: 'สมุห์บัญชี', abbot: 'หลวงพ่อ', mason: 'นายช่าง', elder: 'ขุน', folk: 'ผู้ใหญ่บ้าน', kin: 'คนในเรือน', ai: 'สหาย AI' };
 const SEAT = { calling: 'ai', s_war: 'general', s_grain: 'granary', s_flee: 'clerk', s_temple: 'abbot', s_office: 'elder', s_canal: 'mason', s_census: 'clerk', s_rally: 'folk', s_rice: 'granary', s_marry: 'kin', s_pupil: 'kin', a_arsenal: 'general', a_ammo: 'general', a_strike: 'general', a_won: 'general', a_lost: 'general', a_saw: 'mason', a_quarry: 'mason', a_smithy: 'mason', a_study: 'ai', a_general: 'general', a_fuel: 'mason' };
 // ชื่อผู้เข้าเฝ้า: แม่ทัพคือแม่ทัพจริงของทัพเรา (ถ้ามี) สหาย AI คือเครื่องที่ติดตัวมา ที่เหลือเป็นตำแหน่งในเมือง
 // คนในตำแหน่งมีชื่อของตัวเอง (ชาวเมืองที่รับตำแหน่งตอนเรื่องแรกของเขามาถึง) เก็บใน h.aud.men ลาออกแล้วคนใหม่มาแทน
 export const officer = (st, h, who) => who === 'general' && st.armies.find(a => a.owner === TOWN.id && a.general)?.general.name || (who === 'ai' ? h.ai?.name || OFFICERS.ai : `${OFFICERS[who]}${STAY.includes(who) ? '' : ((h.aud.men ??= {})[who] ??= NAMES[int(h, 0, NAMES.length - 1)])}`);
+// นิสัยข้าราชการ (ผู้ใช้ขอ "มีระบบคล้าย ck3 หน่อย" 27 ธ.ค.: ต่อยอดความพอใจที่มีอยู่ ไม่มีจอใหม่). แต่ละคนมีนิสัยหนึ่งอย่างติดตัวตั้งแต่รับตำแหน่ง (h.aud.mood):
+// snub = ถูกเมินแล้วเสียใจกี่เท่า · thank = ได้รับเรื่องแล้วพอใจกี่เท่า · stay = ไม่ลาออกแม้ใจต่ำ. คนที่ใจถึง AUD.devoted เตรียมงานมาให้เสร็จ เรื่องของเขาไม่กินคำสั่งของฤดู
+export const MOOD = { true: { name: 'ซื่อตรง', snub: .5, thank: 1 }, proud: { name: 'ทะเยอทะยาน', snub: 1.5, thank: 2 }, meek: { name: 'เจียมตัว', snub: 1, thank: 1, stay: true } };
+export const moodOf = (h, who) => STAY.includes(who) ? null : MOOD[((h.aud ??= { loyal: {}, snubs: {} }).mood ??= {})[who] ??= Object.keys(MOOD)[int(h, 0, 2)]];
+export const loyalOf = (h, who) => h.aud?.loyal?.[who] ?? AUD.loyal0;
 const warm = (h, who, n) => (h.aud ??= { loyal: {}, snubs: {} }).loyal[who] = clamp((h.aud.loyal[who] ?? AUD.loyal0) + n, 0, 100);
 const seatOf = st => { const co = st.countries[TOWN.id]; return co && st.settlements.find(t => t.prov === co.capital && t.seat); };
 const idle = (st, s) => s && !st.queue.some(q => q.kind === 'build' && q.settlement === s.id);
@@ -962,13 +967,13 @@ export function audience(st, h) {
 // รับเรื่องหนึ่งเรื่อง: ใช้คำสั่งของฤดูไป 1 แล้วเปิดเป็นเหตุการณ์ให้เลือกทางตามเดิม
 export function hear(st, h, id) {
   const A = h.aud, c = A?.open?.find(c => c.id === id); if (!c || h.event || !(A.left > 0)) return null;
-  A.left--; A.open = A.open.filter(x => x !== c); delete A.snubs[id]; A.loyal[c.who] = clamp((A.loyal[c.who] ?? AUD.loyal0) + AUD.thank, 0, 100); h.why = c.why; (h.seen ??= {})[id] = st.day; return h.event = h.last = id;
+  if (loyalOf(h, c.who) < AUD.devoted || STAY.includes(c.who)) A.left--; A.open = A.open.filter(x => x !== c); delete A.snubs[id]; A.loyal[c.who] = clamp(loyalOf(h, c.who) + AUD.thank * (moodOf(h, c.who)?.thank ?? 1), 0, 100); h.why = c.why; (h.seen ??= {})[id] = st.day; return h.event = h.last = id;
 }
 // เลิกว่าราชการ: เรื่องที่เหลือทุกเรื่องถือว่าถูกเมิน
 export function adjourn(st, h) {
   const A = h.aud, T = h.town; if (!A?.open) return null; const n = A.open.length;
-  for (const c of A.open) { A.snubs[c.id] = (A.snubs[c.id] || 0) + 1; A.loyal[c.who] = clamp((A.loyal[c.who] ?? AUD.loyal0) - AUD.snub, 0, 100); T.calm = clamp((T.calm ?? CARE.calm0) - AUD.calm, 0, 100); }
+  for (const c of A.open) { A.snubs[c.id] = (A.snubs[c.id] || 0) + 1; A.loyal[c.who] = clamp(loyalOf(h, c.who) - AUD.snub * (moodOf(h, c.who)?.snub ?? 1), 0, 100); T.calm = clamp((T.calm ?? CARE.calm0) - AUD.calm, 0, 100); }
   // ใจต่ำกว่า AUD.quit: แม่ทัพทิ้งทัพ (ทัพว่างแม่ทัพ) คนอื่นลาออก เมืองวุ่นวาย แล้วคนใหม่มารับตำแหน่ง
-  const gone = [...new Set(A.open.map(c => c.who))].filter(w => !STAY.includes(w) && A.loyal[w] < AUD.quit).map(w => { const who = officer(st, h, w), a = w === 'general' && st.armies.find(a => a.owner === TOWN.id && a.general); if (a) delete a.general; delete A.men?.[w]; A.loyal[w] = AUD.loyal0; T.calm = clamp(T.calm - AUD.quitCalm, 0, 100); return who; });
+  const gone = [...new Set(A.open.map(c => c.who))].filter(w => !STAY.includes(w) && !moodOf(h, w)?.stay && A.loyal[w] < AUD.quit).map(w => { const who = officer(st, h, w), a = w === 'general' && st.armies.find(a => a.owner === TOWN.id && a.general); if (a) delete a.general; delete A.men?.[w]; delete A.mood?.[w]; A.loyal[w] = AUD.loyal0; T.calm = clamp(T.calm - AUD.quitCalm, 0, 100); return who; });
   A.open = null; return n ? note(h, st.day, `เลิกว่าราชการ มี ${n} เรื่องที่ไม่ได้รับ ผู้ถูกเมินกลับไปด้วยความขุ่นใจ ความสงบของเมือง −${n * AUD.calm}${gone.length ? ` · ${gone.join(' และ ')}ทิ้งตำแหน่งไปแล้ว ความสงบ −${gone.length * AUD.quitCalm}` : ''}`) : null;
 }

@@ -3,7 +3,7 @@ import { warScene } from './warscene.js';
 import { WB, RES_W, WCOLS, WROWS, LAND, SEED, PLAYER as P0, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, marchPos, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
 import { eraWorld, ERAS, LAYOUT } from './era.js';
 import { chronicle } from './history.js';
-import { newHero, act as heroAct, monthEnd, choose, actPrompt, actRead, scenePrompt, tellPrompt, selfPop, purse, cues, raise, cuePrompt, STORY, TYPED, ACTIONS, EVENTS as HEV, KIT, gearUp, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, REST, IN_TOWN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise, camp, foundTown, campDen, RAID, POSTS, JOBS, postCap, appoint, crown, OFFICERS, audience, hear, adjourn, AUD, officer } from './hero.js';
+import { newHero, act as heroAct, monthEnd, choose, actPrompt, actRead, scenePrompt, tellPrompt, selfPop, purse, cues, raise, cuePrompt, STORY, TYPED, ACTIONS, EVENTS as HEV, KIT, gearUp, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, REST, IN_TOWN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise, camp, foundTown, campDen, RAID, POSTS, JOBS, postCap, appoint, crown, OFFICERS, moodOf, loyalOf, audience, hear, adjourn, AUD, officer } from './hero.js';
 import { STOCK as STK, BUILDINGS as BLD, gunMen, ammoOf, fuelUse, fuelOf, NATURE } from './sim.js';
 // building works take labour (👷 men from the town's manpower), only buying costs money
 const CARE_BTN = { census: '📜 สักเลก', patrol: '🗡 ปราบโจร', temple: `🛕 บูรณะวัด 👷${CARE.temple.work}`, grain: `🌾 ซื้อข้าว ${CARE.grain.cost}฿`, canal: `🚣 ขุดคลอง 👷${CARE.canal.work}`, office: `🏛 ตั้งกรมการ 👷${CARE.office.work}` };
@@ -496,7 +496,7 @@ function renderHero() {
   if (h.dead) return box.replaceChildren(stats, el('b', '☠ ตระกูลสิ้นสุดแล้ว'), el('small', h.log.at(-1)?.text || ''), el('small', 'เปิดเมนู ☰ แล้วเริ่มโลกใหม่เพื่อเล่นอีกครั้ง'));
   // the town and the realm: who holds an office (only their matters reach the audience), and the step up to a realm
   if (co && !camp(h) && town?.append) { const P = T.posts;
-    if (P) town.append(row(el('small', `🎖 ข้าราชการ ${P.length}/${postCap(h)} (เรื่องของตำแหน่งที่ว่างไม่มีใครนำมาเสนอ):`), ...JOBS.map(w => btn(P.includes(w) ? `✓ ${officer(sim, h, w)}` : OFFICERS[w], () => heroSay(appoint(sim, h, w)), 'hrel' + (P.includes(w) ? ' on' : '')))));
+    if (P) town.append(row(el('small', `🎖 ข้าราชการ ${P.length}/${postCap(h)} (เรื่องของตำแหน่งที่ว่างไม่มีใครนำมาเสนอ):`), ...JOBS.map(w => btn(P.includes(w) ? `✓ ${officer(sim, h, w)} (${moodOf(h, w).name} · ใจ ${Math.round(loyalOf(h, w))})` : OFFICERS[w], () => heroSay(appoint(sim, h, w)), 'hrel' + (P.includes(w) ? ' on' : '')))));
     if (T.stage !== 'realm' && !co.overlord) town.append(row(btn('👑 สถาปนาเป็นอาณาจักร', () => { heroFound = !heroFound; renderHero(); }, 'gold'), ...(heroFound ? [btn('ประกาศเอง กรุงศรีจะถือเป็นกบฏและยกทัพมาในหนึ่งฤดู', () => { const r = crown(sim, geo, h, 'self'); if (r.ok) heroFound = false; heroSay(r); }), btn(`ขอให้กรุงศรีรับรอง ถวายของกำนัล ${TOWN.crownGift} บาท`, () => { const r = crown(sim, geo, h, 'recog'); if (r.ok) heroFound = false; heroSay(r); }, h.money < TOWN.crownGift ? 'far' : null)] : [])));
     else if (T.stage === 'realm') town.append(el('small', `👑 อาณาจักร${T.name} · คุณเป็นกษัตริย์`, 'adv')); }
   // people (befriend + talk) fold away by default so the panel leaves the map visible on a phone
@@ -528,7 +528,7 @@ function renderHero() {
     const A = h.aud; $('toasts').replaceChildren(); if (!A.open.length) { adjourn(sim, h); saveSim(); return renderHero(); }
     if (audWorks) ev.replaceChildren(el('b', '🏭 โรงงานและคลัง (ดูอย่างเดียว)'), ...worksLines(), btn('กลับไปว่าราชการ', () => { audWorks = false; renderHero(); }, 'gold'));
     else ev.replaceChildren(el('b', `👑 ว่าราชการ · ${dTH(sim.day)}`), el('small', A.left > 0 ? `รับเรื่องได้อีก ${A.left} จาก ${AUD.orders} เรื่อง เรื่องที่ไม่รับ ผู้ทูลจะจำไว้และเมืองจะสงบน้อยลง` : 'สั่งครบแล้วสำหรับฤดูนี้ เรื่องที่เหลือต้องรอ'),
-      ...A.open.flatMap(c => [el('p', `${officer(sim, h, c.who)}: ${HEV[c.id].title}`), el('small', `สถานการณ์: ${c.why}`), c.snubs ? el('p', `ครั้งก่อนท่านไม่รับเรื่องนี้ (เมินมาแล้ว ${c.snubs} ครั้ง) ใจของเขาเหลือ ${A.loyal[c.who] ?? AUD.loyal0}`, 'dis') : null,
+      ...A.open.flatMap(c => [el('p', `${officer(sim, h, c.who)}${moodOf(h, c.who) ? ` (${moodOf(h, c.who).name} · ใจ ${Math.round(loyalOf(h, c.who))}${loyalOf(h, c.who) >= AUD.devoted ? ' · เตรียมงานมาแล้ว ไม่กินคำสั่ง' : ''})` : ''}: ${HEV[c.id].title}`), el('small', `สถานการณ์: ${c.why}`), c.snubs ? el('p', `ครั้งก่อนท่านไม่รับเรื่องนี้ (เมินมาแล้ว ${c.snubs} ครั้ง) ใจของเขาเหลือ ${A.loyal[c.who] ?? AUD.loyal0}`, 'dis') : null,
         btn('รับเรื่องนี้', () => { if (hear(sim, h, c.id)) { saveSim(); renderHero(); } }, null, A.left > 0 ? '' : 'สั่งครบแล้ว')]).filter(Boolean),
       row(btn('🏭 ดูโรงงานและคลัง', () => { audWorks = true; renderHero(); }), btn(`เลิกว่าราชการ (เมิน ${A.open.length} เรื่อง)`, () => { const t = adjourn(sim, h); if (t) toast([t]); saveSim(); renderHero(); }, 'gold')));
   } else if (heroJump) { // skipping years: the family policy stands in for the monthly choices; the risks are shown before every skip
@@ -734,7 +734,8 @@ const homeView = () => flyTo(W < H ? 103.5 : 107, 11, W < H ? H / 24.5 * .85 : M
 // ---------- site / fleet animation bookkeeping ----------
 const K = .0042, MAXH = 150;
 // houses on a log scale of the population, so a village (500), a town (5,000), a city (50,000) and a metropolis (a million) each look their size; the sim's economy (farms, markets, terrain, goods) drives the population, the picture follows it
-const houseCount = s => s.pop <= 0 ? 0 : clamp(Math.round(6 + 144 * Math.log(s.pop / 300) / Math.log(1e6 / 300)), 6, MAXH);
+// under 30 people a place is a camp: one house per 5 people (hero.js TOWN.self.house), so a man alone has one hut, not a village
+const houseCount = s => s.pop <= 0 ? 0 : s.pop < 30 ? Math.ceil(s.pop / 5) : clamp(Math.round(6 + 144 * Math.log(s.pop / 300) / Math.log(1e6 / 300)), 6, MAXH);
 const cityR = n => K * Math.sqrt(Math.max(n, 1)) + .006;
 function newSiteAnim(s) {
   const r = rng(hashStr(s.id));

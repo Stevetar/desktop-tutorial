@@ -414,19 +414,19 @@ import * as T from './trek.js'; import { dist } from './sim.js';
   assert.equal(audience(st, h), null, 'เปิดอยู่แล้วไม่เปิดซ้ำ'); assert.equal(hear(st, h, 'a_saw'), 'a_saw'); assert.equal(hear(st, h, 's_flee'), null, 'ทีละเรื่อง');
   assert(choose(h, 0, st.day, st, { seats: [{}] }).ok && st.queue.some(q => q.building === 'sawmill'), 'สั่งสร้างโรงเลื่อยจริง');
   assert.equal(hear(st, h, 's_flee'), 's_flee'); assert(choose(h, 0, st.day, st, null).ok); assert.equal(hear(st, h, 's_temple'), null, 'หมดคำสั่งของฤดู');
-  const calm = h.town.calm, n = h.aud.open.length; adjourn(st, h); assert(n >= 1 && h.town.calm === calm - n * AUD.calm && h.aud.snubs.s_temple === 1 && h.aud.loyal.abbot === AUD.loyal0 - AUD.snub, 'ถูกเมินแล้วจำ');
+  const calm = h.town.calm, n = h.aud.open.length; adjourn(st, h); assert(n >= 1 && h.town.calm === calm - n * AUD.calm && h.aud.snubs.s_temple === 1 && h.aud.loyal.abbot === AUD.loyal0 - AUD.snub * (await import('./hero.js')).MOOD[h.aud.mood.abbot].snub, 'ถูกเมินแล้วจำ');
   st.day += AUD.every - 1; assert.equal(audience(st, h), null, 'ยังไม่ถึงรอบ'); st.day++; assert.equal(audience(st, h)[0].id, 's_temple', 'คนที่ถูกเมินมาก่อน'); console.log('audience ok'); }
 // ขุนนางมีชื่อ ถูกเมินจนใจต่ำกว่า AUD.quit แล้วทิ้งตำแหน่ง · เรื่องกระสุนและสั่งทำศึกมาจากสภาพจริง สั่งแล้วทัพเดินจริง
 { const { audience, hear, adjourn, officer, AUD, TOWN } = await import('./hero.js'), h = gearUp(newHero('ก', 0, 3)); h.job = 'work'; h.inTown = 0; h.money = 0; h.kids = [{ name: 'ข' }]; h.town = { live: true, calm: 40, name: 'ทดสอบ' };
   const st = { day: 400, player: TOWN.id, queue: [], wars: [], log: [], armies: [], provinces: [{ controller: TOWN.id }], settlements: [{ id: 's', prov: 0, seat: true, b: { sawmill: 1, quarry: 1, smithy: 1, arsenal: 1 } }], countries: { [TOWN.id]: { treasury: 0, manpower: 500, capital: 0, taxRate: 1, levy: 6, stock: { ammo: 0 }, tech: { land: 2 } } } };
-  let quit = 0; for (let i = 0; i < 5; i++) { const l = audience(st, h); assert(l.some(c => c.id === 's_temple')); const name = officer(st, h, 'abbot'); assert(/^หลวงพ่อ./.test(name)); if (/ทิ้งตำแหน่ง/.test(adjourn(st, h))) quit++; st.day += AUD.every; }
-  assert(quit === 1 && h.aud.loyal.abbot === AUD.loyal0 - AUD.snub, `ลาออกครั้งเดียวแล้วคนใหม่มาแทน ${quit}`);
+  let quit = 0; for (let i = 0; i < 5; i++) { const l = audience(st, h); assert(l.some(c => c.id === 's_temple')); const name = officer(st, h, 'abbot'); assert(/^หลวงพ่อ./.test(name)); (h.aud.mood ??= {}).abbot = 'proud'; if (/ทิ้งตำแหน่ง/.test(adjourn(st, h))) quit++; st.day += AUD.every; }
+  assert(quit >= 1 && h.aud.loyal.abbot < AUD.loyal0, `ลาออกแล้วคนใหม่มาแทน ${quit} ${h.aud.loyal.abbot}`); // คนทะเยอทะยานถูกเมินเสียใจ 1.5 เท่า
   st.armies.push({ id: 1, owner: TOWN.id, prov: 0, units: { musket: 1000 }, morale: 1 }); assert(audience(st, h).some(c => c.id === 'a_ammo' && /พอรบ 0 วัน/.test(c.why)), 'กระสุนหมดมีคนมาทูล'); adjourn(st, h); console.log('court ok'); }
 // เมืองคนเดียวกับ AI: ไม่มีผู้ติดตามหรือชื่อเสียงก็ตั้งได้ พลเมือง 1 คน มีแรงเครื่องจักร TOWN.self.bots ให้สร้างโรงเลื่อยหลังแรก
 { const { planTown, townSite, selfPop, TOWN } = await import('./hero.js'), h = gearUp(newHero('ก', 0, 3)); h.fame = 0; h.folk = 0; h.money = 0; h.charge = 0; assert.equal(selfPop(h), 1);
   const geo = { provAt: () => 0, seats: [{ lon: 0, lat: 0 }] }, st = { day: 0, provinces: [{}], countries: {} }, r = planTown(st, geo, h, 'self', 5, 5); assert(r.ok && townSite(h).pop === 1 && /แค่คุณกับ/.test(r.text), r.reason); assert(TOWN.self.bots >= 60); console.log('alone ok'); }
 { // ขั้นการปกครอง: เมืองที่ตั้งเองเริ่มเป็นค่าย (ไม่มีว่าราชการ ไม่ถูกทวงส่วย ตัวเอกอดได้) สถาปนาเองแล้วจึงเป็นเมือง กรุงศรีรู้และนัดทวงส่วยในหนึ่งฤดู · เซฟเก่าที่ไม่มี stage เป็นเมือง
-  const { camp, foundTown: found, audience, campDen, RAID, appoint, crown, POSTS, postCap } = await import('./hero.js'), SIM = await import('./sim.js'), W = await import('./world.js'), { eraWorld } = await import('./era.js');
+  const { camp, foundTown: found, audience, campDen, RAID, appoint, crown, POSTS, postCap, MOOD, moodOf, loyalOf, hear, adjourn, AUD: AU } = await import('./hero.js'), SIM = await import('./sim.js'), W = await import('./world.js'), { eraWorld } = await import('./era.js');
   const { sites, factions } = eraWorld(W.SEED, 1657), RR = SIM.landRaster(W.LAND), g0 = SIM.buildGeo(sites, RR), st = SIM.newGame(g0, factions, { seed: 2, player: null }), h = newHero('กล้า', 0, 4);
   const r = planTown(st, g0, h, 'self', 101.6, 15.6, 'ค่ายทดสอบ'); assert(r.ok, r.reason); st.day = h.town.due; const g = SIM.buildGeo([...sites, townSite(h)], RR), s0 = settle(st, g0, g, factions, h); assert(s0.ok && camp(h) && h.town.stage === 'camp', s0.reason);
   h.aud = { loyal: {}, snubs: {} }; assert.equal(audience(st, h), null, 'ค่ายไม่มีว่าราชการ');
@@ -439,6 +439,10 @@ import * as T from './trek.js'; import { dist } from './sim.js';
   // ข้าราชการ 3 ตำแหน่ง: ตำแหน่งที่ว่างไม่มีเรื่องมาเสนอ · อาณาจักร: ประกาศเองถูกนัดปราบในหนึ่งฤดู ได้ 5 ตำแหน่ง
   assert.deepEqual(h.town.posts, []); for (const w of ['general', 'mason', 'clerk']) assert(appoint(st, h, w).ok); assert(!appoint(st, h, 'abbot').ok && postCap(h) === POSTS.town, 'เกิน 3 ไม่ได้');
   { h.event = null; h.aud.at = -1e9; st.countries.hero.stock = { wood: 0 }; const l = audience(st, h) || []; assert(l.length && l.every(c => ['general', 'mason', 'clerk', 'ai', 'kin', 'folk'].includes(c.who)), `เฉพาะตำแหน่งที่ตั้งไว้ ${l.map(c => c.who)}`); h.aud.open = null; }
+  // นิสัยข้าราชการ: ทะเยอทะยานถูกเมินเสียใจ 1.5 เท่า · เจียมตัวไม่ลาออก · ใจถึง devoted เรื่องของเขาไม่กินคำสั่ง
+  { const A = h.aud; A.mood = { general: 'proud', mason: 'meek' }; A.loyal = { general: 60, mason: 20 }; A.open = [{ id: 'a_saw', who: 'mason' }, { id: 'a_general', who: 'general' }]; A.snubs = {}; adjourn(st, h);
+    assert(A.loyal.general === 60 - AU.snub * MOOD.proud.snub && h.town.posts.includes('mason') && A.mood.mason === 'meek', `${A.loyal.general}`);
+    A.loyal.mason = AU.devoted; A.open = [{ id: 'a_saw', who: 'mason', why: 'x' }]; A.left = 2; h.event = null; assert(hear(st, h, 'a_saw') && A.left === 2, 'คนที่ภักดีมากไม่กินคำสั่ง'); h.event = null; A.open = null; }
   assert(appoint(st, h, 'clerk').ok && h.town.posts.length === 2, 'ปลดได้'); const c = crown(st, g, h, 'self'); assert(c.ok && h.town.stage === 'realm' && postCap(h) === POSTS.realm && h.town.punish === st.day + TOWN.season, c.reason); assert(!crown(st, g, h, 'self').ok);
   assert(!found(st, g, h, 'self').ok); const old = { town: { live: true } }; assert(!camp(old), 'เซฟเก่าเป็นเมือง'); console.log('camp ok'); }
 
