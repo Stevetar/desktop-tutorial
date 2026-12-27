@@ -154,7 +154,7 @@ export const GOODS = { rice: ['ข้าว', '🌾', 'food'], fish: ['ปลา
   coal: ['ถ่านหิน', '⚫', 'deep', 4], oil: ['น้ำมัน', '🛢', 'deep', 6], aluminium: ['อะลูมิเนียม', '🔩', 'deep', 7], uranium: ['ยูเรเนียม', '☢', 'deep', 9] };
 // a project for a unit of tech ≥ n needs the realm to hold that good (coal only makes projects cheaper)
 export const NEEDS = [[6, 'oil'], [8, 'aluminium'], [10, 'uranium']];
-const lacks = (co, tech) => NEEDS.filter(([t, g]) => tech >= t && !co.goods?.includes(g)).map(([, g]) => GOODS[g][0]);
+export const lacks = (co, tech) => NEEDS.filter(([t, g]) => tech >= t && !co.goods?.includes(g)).map(([, g]) => GOODS[g][0]);
 // ponytail: real-world deposits as boxes [lon0, lon1, lat0, lat1, good, share of provinces in the box]
 const DEEP = [[44, 60, 24, 38, 'oil', .7], [49, 51, 39, 41, 'oil', 1], [113, 116, 3.5, 6, 'oil', 1], [95, 106, -6, 6, 'oil', .3], [94, 97, 19, 22.5, 'oil', .6], [6, 10, 3, 7, 'oil', .5], [-100, -90, 26, 36, 'oil', .6],
   [-6, 2, 50, 56, 'coal', .7], [6, 9, 50, 52, 'coal', 1], [110, 120, 34, 42, 'coal', .5], [99, 100.5, 17.5, 19, 'coal', 1], [82, 88, 21, 25, 'coal', .4], [135, 142, 33, 42, 'coal', .3],
@@ -676,7 +676,7 @@ export function command(st, geo, c) {
       if (c.annex && !st.provinces.some(p => p.owner === c.target && p.controller === c.by)) return no('ไม่ได้ยึดดินแดนของอีกฝ่ายไว้');
       if (c.annex && st.provinces.some(p => p.owner === c.by && p.controller === c.target)) return no('อีกฝ่ายยังยึดดินแดนเราอยู่ ผนวกไม่ได้');
       if (c.folk) { const home = st.settlements.filter(x => x.prov === st.countries[c.by].capital).sort((a, b) => b.pop - a.pop)[0]; let n = 0; if (home) for (const t of st.settlements) { const p = st.provinces[t.prov]; if (p.owner === c.target && p.controller === c.by) { const k = Math.floor(t.pop * RULES.folk); t.pop -= k; n += k; } } if (home) home.pop += n; like(st, c.by, c.target, -10); c.moved = n; } // the old way of war: the victor carries people home
-      st.wars.splice(i, 1); const pair = [c.by, c.target]; st.truces = [...(st.truces || []).filter(t => t[2] > st.day), [c.by, c.target, st.day + RULES.truceDays]];
+      st.wars.splice(i, 1); const pair = [c.by, c.target]; for (const a of st.armies) if (pair.includes(a.owner) && pair.includes(a.host)) delete a.host; st.truces = [...(st.truces || []).filter(t => t[2] > st.day), [c.by, c.target, st.day + RULES.truceDays]];
       for (const [k, p] of st.provinces.entries()) {
         if (want ? want.has(k) : c.annex && p.owner === c.target && p.controller === c.by) p.owner = c.by;
         if (pair.includes(p.owner) && pair.includes(p.controller)) p.controller = p.owner;
@@ -941,6 +941,8 @@ function battles(st, geo, ev) {
     const fortMul = d === p.controller ? 1 / (1 + RULES.fortDefense * p.fort) / (landOf(geo, prov).def ?? 1) : 1, ra = Math.floor(rnd(st) * 10), rd = Math.floor(rnd(st) * 10);
     const hitD = Math.round(strength(st, att) * luck(ra) * fortMul * RULES.killRate), hitA = Math.round(strength(st, def) * luck(rd) * RULES.killRate);
     const lost = [wound(att, Math.round(hitA * takeOf(att))), wound(def, Math.round(hitD * takeOf(def)))]; let ammo = 0;
+    // ทัพปราบเป็นทัพเดียวที่ยกมาครั้งเดียว: คนที่ตายในศึกหักจากโควตา ไม่มีชุดใหม่มาแทนไม่รู้จบ (hero.js ตั้ง quota และเลิกศึกเมื่อเหลือน้อย)
+    for (const [side, foe, n] of [[att, def, lost[0]], [def, att, lost[1]]]) { const q = st.countries[side[0].owner]?.quota, f = foe[0].owner; if (q?.[f]) q[f] = Math.max(1, q[f] - n); }
     for (const a of [...att, ...def]) { const S = st.countries[a.owner]?.stock, n = S?.ammo > 0 ? Math.min(S.ammo, gunMen(st, a) * RULES.ammoPer) : 0; burn(st, a, ev); if (!n) continue; S.ammo -= n; if (a.owner === st.player) ammo += n; if (S.ammo <= 0) ev.push({ t: 'dry', by: a.owner, prov }); }
     for (const a of [...att, ...def]) { a.path = null; a.km = 0; fought.add(a.id); if (wet(st, a)) a.wet = st.day; const g = a.general; if (g && (g.xp = (g.xp || 0) + 1) % RULES.genXp === 0 && g.skill < RULES.genMax) { g.skill++; ev.push({ t: 'seasoned', by: a.owner, army: a.id, general: g.name, skill: g.skill }); } }
     ev.push({ t: 'battle', prov, att: att.map(a => a.id), def: def.map(a => a.id), lost, rolls: [ra, rd], ...(ammo ? { ammo } : {}) });
@@ -1013,7 +1015,7 @@ function ai(st, geo, ev) {
         if (prey && command(st, geo, { type: 'declare', by: id, target: prey }).ok) ev.push({ t: 'war', by: id, target: prey });
       }
     }
-    { const at = {}; for (const a of st.armies.filter(a => a.owner === id && !a.path && !a.retreat && a.goal == null && !(a.manual > st.day))) { const b = at[a.prov]; if (!b) { at[a.prov] = a; continue; } // idle armies standing together become one
+    { const at = {}; for (const a of st.armies.filter(a => a.owner === id && !a.path && !a.retreat && a.goal == null && !(a.manual > st.day))) { const k = a.prov + (a.host || ''), b = at[k]; if (!b) { at[k] = a; continue; } // idle armies standing together become one
       for (const [u, v] of Object.entries(a.units)) b.units[u] = (b.units[u] || 0) + v; b.general ??= a.general; a.units = {}; } st.armies = st.armies.filter(a => Object.keys(a.units).length); }
     const men = st.armies.reduce((n, a) => n + (a.owner === id ? armyMen(a) : 0), 0), pop = st.provinces.reduce((n, p) => n + (p.owner === id ? p.pop : 0), 0) + st.settlements.reduce((n, t) => n + (st.provinces[t.prov].owner === id ? t.pop : 0), 0);
     if (co.treasury > 50 && co.manpower > 1000 && men < pop * .04 && (id !== st.player || st.wars.some(w => w.includes(id)))) { // ponytail: standing armies stay under 4% of the people // the player's own draft is left for the player in peacetime
@@ -1089,17 +1091,18 @@ function badLanding(st, geo, a, p, fs) {
 }
 function march(st, geo, id) {
   const co = st.countries[id], fs = st.wars.filter(w => w.includes(id)).map(w => w[0] === id ? w[1] : w[0]); if (!fs.length) return;
-  const foeAt = new Set(st.armies.filter(a => fs.includes(a.owner) && !a.retreat).map(a => a.prov)), invaded = [...foeAt].filter(i => st.provinces[i].owner === id);
-  const incoming = new Set(st.armies.filter(o => fs.includes(o.owner) && o.path && !o.retreat).map(o => o.path[0]));
-  // co.quota = { ฝ่าย: จำนวนคน } (hero.js ตั้งให้ทัพปราบ): ส่งทัพไปรบฝ่ายนั้นได้ไม่เกินเท่านี้ ที่เหลืออยู่บ้าน ทัพที่ใหญ่เกินถูกแบ่ง ส่วนเกินตั้งเป็นทัพใหม่เฝ้าบ้าน
-  // ponytail: ใช้เฉพาะตอนรบกับฝ่ายนั้นฝ่ายเดียวและไม่ถูกบุก · ทัพที่แพ้แล้วจะถูกส่งชุดใหม่มาแทนจนเต็มโควตา
-  const quota = fs.length === 1 && !invaded.length && co.quota?.[fs[0]], away = a => st.provinces[a.prov].owner !== id || a.path && st.provinces[a.path.at(-1)].owner !== id;
-  let sent = quota ? st.armies.reduce((n, a) => n + (a.owner === id && away(a) ? armyMen(a) : 0), 0) : 0;
+  const foeAt = new Map(), incoming = new Set(st.armies.filter(o => fs.includes(o.owner) && o.path && !o.retreat).map(o => o.path[0]));
+  for (const a of st.armies) if (fs.includes(a.owner) && !a.retreat) { if (!foeAt.has(a.prov)) foeAt.set(a.prov, new Set()); foeAt.get(a.prov).add(a.owner); }
+  const invaded = [...foeAt.keys()].filter(i => st.provinces[i].owner === id);
+  // co.quota = { ฝ่าย: จำนวนคน } (hero.js ตั้งให้ทัพปราบ): ทัพที่ไปรบฝ่ายนั้นมีตรา a.host และรวมกันไม่เกินเท่านี้ ทัพอื่นไม่ไปยุ่งแม้มีศึกด้านอื่นด้วย ทัพที่ใหญ่เกินถูกแบ่ง
+  // คนที่ตายในศึกหักจากโควตาแล้ว (battles) ทัพที่เหลือรวมพลมาใหม่ได้เท่าที่ยังเหลือ. ponytail: รู้จักโควตาทีละฝ่ายเดียว
+  const qf = fs.find(f => co.quota?.[f]), quota = qf && co.quota[qf]; let sent = quota ? st.armies.reduce((n, a) => n + (a.owner === id && a.host === qf ? armyMen(a) : 0), 0) : 0;
   for (const a of st.armies) {
-    if (quota && a.owner === id && !away(a)) { const need = quota - sent, men = armyMen(a); if (need < 50) continue;
+    if (quota && a.owner === id && a.host !== qf && a.goal == null && !a.retreat && !engaged(st, a) && st.provinces[a.prov].owner === id && quota - sent >= 50) { const need = quota - sent, men = armyMen(a); a.path = null; a.km = 0;
       if (men > need) { const b = { id: st.nextId++, owner: id, prov: a.prov, units: {}, morale: a.morale, path: null, km: 0 }; for (const [u, v] of Object.entries(a.units)) { const k = Math.round(v * need / men); if (v - k) b.units[u] = v - k; if (k) a.units[u] = k; else delete a.units[u]; }
         if (armyMen(b)) st.armies.push(b); }
-      sent += armyMen(a); }
+      a.host = qf; sent += armyMen(a); }
+    const mine = quota && a.host === qf, F = !quota ? fs : mine ? [qf] : fs.filter(f => f !== qf), guard = mine ? [] : invaded; if (a.owner === id && a.goal == null && !F.length && !guard.length) continue;
     if (a.owner !== id || a.retreat || engaged(st, a) || a.manual > st.day || id === st.player && st.provinces[a.prov].siege?.by === id) continue; // a siege the player started is never pulled off
     if (a.goal != null) { // a scripted campaign marches on its goal until the goal is no longer enemy land; while the garrison is stronger it camps next door
       if (fs.includes(st.provinces[a.goal].controller)) {
@@ -1109,10 +1112,11 @@ function march(st, geo, id) {
       }
       delete a.goal;
     }
-    if (co.defensive) { if (a.prov !== co.capital && a.path?.at(-1) !== co.capital) command(st, geo, { type: 'move', army: a.id, to: co.capital, by: id }); continue; } // holds the capital behind its walls
+    // เมืองที่ตั้งเอง (โหมดตัวละคร): ทัพไม่ยกไปตีแดนเขาเอง อยู่รักษาเมืองหลวง ออกไปช่วยเมืองของเราที่ถูกบุกเมื่อสู้ไหว ผู้เล่นสั่งบุกเองได้เสมอ. โหมดอาณาจักรเดิมไม่เปลี่ยน
+    if (co.defensive || id === st.player && st.hero?.town?.live && (!guard.length || F.some(f => might(st, f) > 2 * might(st, id)))) { if (a.prov !== co.capital && a.path?.at(-1) !== co.capital) command(st, geo, { type: 'move', army: a.id, to: co.capital, by: id }); continue; } // holds the capital behind its walls
     if (!a.path && incoming.has(a.prov)) continue; // hold and meet them here; two armies chasing each other just swap provinces. ponytail: armies crossing mid-road don't fight
-    if (a.path && !badLanding(st, geo, a, [a.prov, ...a.path], fs) && (id === st.player || !invaded.length || invaded.includes(a.path.at(-1)))) continue;
-    const ok = i => canPass(st, id, i); let p = (invaded.length && route(geo, a.prov, i => invaded.includes(i), false, ok)) || route(geo, a.prov, i => foeAt.has(i) || fs.includes(st.provinces[i].controller), false, ok);
+    if (a.path && !badLanding(st, geo, a, [a.prov, ...a.path], fs) && (id === st.player || !guard.length || guard.includes(a.path.at(-1)))) continue;
+    const ok = i => canPass(st, id, i); let p = (guard.length && route(geo, a.prov, i => guard.includes(i), false, ok)) || route(geo, a.prov, i => F.some(f => foeAt.get(i)?.has(f)) || F.includes(st.provinces[i].controller), false, ok);
     if (p && badLanding(st, geo, a, p, fs)) { // go round by dry land, or wait on this bank until rested or joined by more men
       const to = p.at(-1), dry = geo.dry ??= { ...geo, adj: geo.adj.map(l => l.filter(e => !e[2])) }; p = route(dry, a.prov, to, false, ok);
       if (!p || p.length < 2 || badLanding(st, geo, a, p, fs)) { a.path = null; a.km = 0; continue; }
