@@ -301,7 +301,7 @@ EVENTS.tribute = { auto: true, title: 'ข้าหลวงจากกรุ�
 export const camp = h => !!h.town?.live && ['camp', 'village'].includes(h.town.stage);
 // ขั้นใหม่ (ผู้ใช้สั่ง 27 ธ.ค. "ตั้งเมืองก็คือตั้งเมือง ขยายแล้วจึงเป็นอาณาจักร แต่ละขั้นต้องมีเงื่อนไข"): ค่าย > หมู่บ้าน (เกิดเอง) > เมือง > อาณาจักร. ตัวเลขเงื่อนไขทั้งหมดอยู่ใน STEP เป็นค่าตั้งต้น
 // camp(h) = ค่ายหรือหมู่บ้าน (ยังไม่มีข้าราชการและว่าราชการ). st.countries.hero.rank เก็บขั้นเดียวกันไว้ให้ sim.js ใช้ (แคว้นอื่นมองเราตามขั้น) อาณาจักรไม่มี rank เหมือนแคว้นอื่นทุกแคว้น
-export const STEP = { village: { pop: 30 }, town: { pop: 300, vassalPop: 150, rice: 10, calm: 50, men: 100, like: 10 }, realm: { holds: 2, people: 5000, vassalPeople: 3000, fame: 50, like: 40, paid: 1 } };
+export const STEP = { village: { pop: 30 }, town: { pop: 300, vassalPop: 150, rice: 10, calm: 50, men: 100, like: 10 }, realm: { holds: 2, people: 4000, vassalPeople: 3000, fame: 50, like: 40, paid: 1 } };
 export const STAGES = { camp: 'ค่าย', village: 'หมู่บ้าน', town: 'เมือง', realm: 'อาณาจักร' };
 function setStage(st, h, stage) { const co = st.countries[TOWN.id]; h.town.stage = stage; h.town.ladder = true; co.host = h.town.host || TOWN.lord; if (stage === 'realm') delete co.rank; else co.rank = stage; }
 const capital = st => st.settlements.find(t => t.prov === st.countries[TOWN.id].capital && t.seat), soldiers = st => Math.round(st.armies.reduce((n, a) => n + (a.owner === TOWN.id ? armyMen(a) : 0), 0));
