@@ -4,7 +4,7 @@ import { RIVERS, WB, RES_W, WCOLS, WROWS, LAND, SEED, PLAYER as P0, BUILDINGS, A
 import { eraWorld, ERAS, LAYOUT } from './era.js';
 import { chronicle } from './history.js';
 import { newHero, act as heroAct, monthEnd, choose, actPrompt, actRead, scenePrompt, tellPrompt, selfPop, purse, cues, raise, cuePrompt, STORY, TYPED, ACTIONS, EVENTS as HEV, KIT, gearUp, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, REST, IN_TOWN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise, camp, foundTown, STAGES, hamlet, stepNeeds, restage, campDen, RAID, POSTS, JOBS, postCap, appoint, crown, postName, vassals, moodOf, loyalOf, audience, hear, adjourn, AUD, officer, startLord } from './hero.js';
-import { STOCK as STK, BUILDINGS as BLD, gunMen, armed, armedAll, needOf, spareArms, gearDays, factories, lineUnit, lineMakes, recruitCost, fuelUse, fuelOf, NATURE, squadPos, lineShares, worksOf, studyDays, meOf } from './sim.js';
+import { STOCK as STK, BUILDINGS as BLD, gunMen, armed, armedAll, needOf, spareArms, gearDays, factories, lineUnit, lineMakes, recruitCost, fuelUse, fuelOf, NATURE, squadPos, lineShares, worksOf, studyDays, meOf, motor, banditOdds } from './sim.js';
 // building works take labour (👷 men from the town's manpower), only buying costs money
 const CARE_BTN = { census: '📜 สักเลก', patrol: '🗡 ปราบโจร', temple: `🛕 บูรณะวัด 👷${CARE.temple.work}`, grain: `🌾 ซื้อข้าว ${CARE.grain.cost}฿`, canal: `🚣 ขุดคลอง 👷${CARE.canal.work}`, office: `🏛 ตั้งกรมการ 👷${CARE.office.work}` };
 import { command, strength, rolesOf, refitPlan, shoreGuns, wet, PRICE, TREE, studyBlock, studyMats, maxLv, seaWay, landWay, harbour, homePort, seaFights, seaOdds, lacks, hullTech, hullCost, freeMix, crewOf, tradeGain, pirateOdds, campOf, UNIT_TYPES, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, faceOf, small, addRealm, orderGuide, applyOrders, invariants, armyMen, armyCost, marchSpeed, pathDays, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, goodsBook, envoyScore, ENVOY, REGION, inRegion, missionScore, ASKS, PLEDGE, TRAITS, MAIL, factionBook, pactWith, matsFor, honor as simHonor, migrate, TERRAIN, oreOdds, freeShips, lairOdds } from './sim.js';
@@ -177,7 +177,7 @@ function simStacks() {
     const tech = Math.max(2, ...units.map(u => u.tech));
     return { id: a.id, owner: a.owner, label: `กองทัพ ${a.id}${a.retreat ? ' (กำลังถอย)' : ''}`, general: a.general, lon, lat, men, tech, stars: tech >= 8 ? 3 : tech >= 5 ? 2 : tech >= 3 ? 1 : 0, morale: Math.round(a.morale * 100),
       power: units.reduce((n, u) => n + u.power, 0), units, battle: !a.retreat && sim.armies.some(o => o.prov === a.prov && !o.retreat && atWar(sim, a.owner, o.owner)),
-      ...(a.path ? { via: [...new Set([a.prov, ...a.path].map(i => TERRAIN[geo.seats[i].terrain]).filter(t => t?.march > 1).map(t => t.icon + ' ' + t.name))], trail: leg0.slice(0, leg0.length - ahead.length), path: [[lon, lat], ...ahead, ...a.path.slice(1).flatMap((v, i) => legWay(a.path[i], v).slice(1))], dep: sim.day, days: Math.max(1, pathDays(geo, a, a.path) - a.km / marchSpeed(a)) } : {}) };
+      ...(a.path ? { via: [...new Set([a.prov, ...a.path].map(i => TERRAIN[geo.seats[i].terrain]).filter(t => t?.march > 1).map(t => t.icon + ' ' + t.name))], trail: leg0.slice(0, leg0.length - ahead.length), path: [[lon, lat], ...ahead, ...a.path.slice(1).flatMap((v, i) => legWay(a.path[i], v).slice(1))], dep: sim.day, days: Math.max(1, pathDays(geo, a, a.path) - a.km / marchSpeed(a)), nights: !!a.retreat || motor(a) || !geo.adj[a.prov].some(e => e[0] === a.path[0]) } : {}) };
   });
 }
 // a realm at a glance from where we stand: ruler, strength against ours, relations
@@ -191,10 +191,10 @@ const commitSim = animate => commit(state, simView(), animate);
 // header: the realm we play, in its colour
 const showRealm = () => { const c = sim.countries[sim.player]; renderHero(); $('realm').textContent = sim.hero ? title(sim.hero) : c ? c.name.replace(/\s*\(.*\)/, '') : 'โลกใหม่'; document.querySelector('#bar .flag').style.background = c?.color || ''; };
 function saveSim(remote = true) {
-  simSaved = sim.day; const json = JSON.stringify(sim); try { localStorage.setItem(SKEY, json); } catch {}
+  simSaved = sim.day; const json = JSON.stringify(sim); try { localStorage.setItem(SKEY, json); localStorage.setItem(SKEY + '.t', Date.now()); } catch {}
   if (remote && db) db.doc('sim/main').set({ json, day: sim.day, t: Date.now() }).then(() => setSync('ok'), e => setSync(e?.code === 'invalid_argument' ? 'ro' : 'err'));
 }
-function newWorld(era = sim?.era || NEW_ERA, seed = Math.floor(Math.random() * 1e9)) { return Object.assign(newGame(geo, worldOf(era).factions, { seed, player: null }), { era, year0: era, layout: LAYOUT }); }
+function newWorld(era = sim?.era || NEW_ERA, seed = Math.floor(Math.random() * 1e9)) { return Object.assign(newGame(geo, worldOf(era).factions, { seed, player: null }), { era, year0: era, layout: LAYOUT, wid: Date.now().toString(36) }); }
 // setup: the player writes who they are in their own words; the host conjures it once, at creation (no god mode afterwards)
 let picking = null, crDraw = null, crPick = null;
 function simSetup() { $('newRealm').hidden = false; $('toasts').replaceChildren(); eraText(); crDraw ??= creator($('cr'), { start: startHero, lord: on => { $('nrLord').hidden = !on; }, pick: fn => { crPick = fn; $('newRealm').hidden = true; $('toasts').replaceChildren(); toast(['แตะเมืองของกรุงศรีที่อยากไปเริ่ม']); focus(100.7, 14.6, W < 700 ? 60 : 90); },
@@ -345,7 +345,7 @@ function townActs(o) {
     geo.seats[t.prov].coast && row(b('⚓ เปิดเส้นทางค้า', () => pickMap('⚓ แตะเมืองท่าปลายทางของเรือค้า', (lon, lat) => { const to = portNear(lon, lat, t.prov); if (to < 0) return toast(['✗ แถวนั้นไม่มีเมืองท่า ลองแตะใกล้จุดเมืองริมทะเล']); order({ type: 'trade', prov: t.prov, to }); })),
       ...(co.routes || []).filter(r => r.from === t.prov && !r.land).map(r => b(`✕ เลิกค้า ${geo.seats[r.to].name} (${r.n} ลำ +${(tradeGain(geo, r) * (pactWith(sim, sim.player, sim.provinces[r.to].controller) ? 1 : SR.tradeNoPact)).toFixed(1)}฿${pactWith(sim, sim.player, sim.provinces[r.to].controller) ? '' : ' ไม่มีสัญญาการค้า'} ☠${Math.round(pirateOdds(co, r, sim, geo) * 100)}%)`, () => order({ type: 'trade', prov: t.prov, to: r.to, n: 0 })))),
     row(b(`🐪 ส่งคาราวาน (${SR.caravanCost}฿ ต่อกอง)`, () => pickMap('🐪 แตะเมืองปลายทางของคาราวาน (ต้องมีสัญญาการค้า)', (lon, lat) => { let to = -1, bd = Math.max(60 / cam.s, 1.4); geo.seats.forEach((p, i) => { const d = Math.hypot((p.lon - lon) * Math.cos(lat * Math.PI / 180), p.lat - lat); if (!p.filler && i !== t.prov && d < bd) { bd = d; to = i; } }); if (to < 0) return toast(['✗ แถวนั้นไม่มีเมือง ลองแตะใกล้จุดเมือง']); order({ type: 'trade', prov: t.prov, to, land: true, n: 3 }); })),
-      ...(co.routes || []).filter(r => r.from === t.prov && r.land).map(r => b(`✕ เลิกคาราวาน ${geo.seats[r.to].name} (${r.n} กอง +${(tradeGain(geo, r) * SR.caravanRate).toFixed(1)}฿)`, () => order({ type: 'trade', prov: t.prov, to: r.to, n: 0 })))),
+      ...(co.routes || []).filter(r => r.from === t.prov && r.land).map(r => b(`✕ เลิกคาราวาน ${geo.seats[r.to].name} (${r.n} กอง +${(tradeGain(geo, r) * SR.caravanRate).toFixed(1)}฿ ☠${Math.round(banditOdds(sim, sim.player, r) * 100)}%)`, () => order({ type: 'trade', prov: t.prov, to: r.to, n: 0 })))),
     sim.provinces[t.prov].mine ? el('p', `⛏ เหมือง${GOODS[sim.provinces[t.prov].mine][0]}`) : !sim.provinces[t.prov].dug && row(b(`⛏ สำรวจหาแร่ (${SR.prospectCost}฿ · โอกาส ${Math.round(oreOdds(geo, t.prov) * 100)}%)`, () => order({ type: 'prospect', prov: t.prov }))),
     row(b('🏘 ตั้งหมู่บ้านใหม่', () => pickMap('🏘 แตะแผนที่ตรงที่จะตั้งหมู่บ้าน (ติดกับแดนเรา)', (lon, lat) => { [lon, lat] = shore(lon, lat); order({ type: 'found', lon, lat }); })),
       !sim.hero && t.prov === co.capital && campOf(sim, geo, sim.player) && b('⛺ ย้ายค่าย', () => $('bCamp').onclick()))].filter(Boolean);
@@ -394,7 +394,7 @@ function heroSetOff(text) {
   if (!heroMin) heroMin = heroFold = true; // the panel folds on the road and opens again when the walk ends
   cam.fly = null; setRunning(true); renderHero(); follow = midOff();
 }
-const heroAt = () => { const h = sim.hero, k = clamp(simDay - sim.day, 0, 1); return [lerp(h.was[0], h.pos[0], k), lerp(h.was[1], h.pos[1], k)]; };
+const heroAt = () => { const h = sim.hero, k = clamp(walk(simDay) - sim.day, 0, 1); return [lerp(h.was[0], h.pos[0], k), lerp(h.was[1], h.pos[1], k)]; };
 function heroMonth() {
   const h = sim.hero;
   // the trail of homes: when the family's town changes, the old place joins h.trail (20 at most)
@@ -520,7 +520,7 @@ function renderHero() {
     town = el('details'); town.open = true; town.append(el('summary', `${village ? '🛖 หมู่บ้าน' : '🏕 ค่าย'}${T.name} · คน ${fmt(cap?.pop || 0)} · แรงงาน ${fmt(co.manpower)} · 🪵 ${Math.floor(co.stock?.wood || 0)} 🪨 ${Math.floor(co.stock?.stone || 0)} · สุขภาพ ${h.hp ?? 100}`),
       el('small', village ? `มีผู้ใหญ่บ้านดูแล ยังไม่มีข้าราชการ คุณสั่งสร้างเองทุกหลัง · ${co.overlord ? 'ขึ้นกับกรุงศรี ส่งส่วยอยู่' : 'ยังไม่ขึ้นกับใคร'}` : 'ยังเป็นค่าย ไม่มีข้าราชการ คุณต้องหาเลี้ยงตัวและสั่งสร้างเองทุกหลัง หิวหรือป่วยหนักถึงตายได้', 'dim'),
       village ? needLine('จะเป็นเมืองได้เมื่อ', stepNeeds(sim, h, ways[0]).filter(n => n.all)) : needLine('จะเป็นหมู่บ้านเองเมื่อ', hamlet(sim)),
-      (() => { const d = campDen(sim, geo, h); return d ? el('small', `⚔ ซ่องโจรใกล้${simName(d.i)} ${d.n} คน ห่าง ${d.km} กม.${d.at != null ? ` จะมาอีกราว ${Math.max(0, d.at - sim.day)} วัน` : ''} · กำลังเฝ้าค่ายตอนนี้ ${d.guard} (ชาวค่าย คนคุ้มกัน ทหาร และป้อม หุ่นแรงงานสู้ไม่เป็น)`, d.guard >= d.n ? 'adv' : 'dis') : el('small', 'ไม่มีซ่องโจรในระยะที่มาถึงค่ายได้', 'dim'); })(),
+      (() => { const d = campDen(sim, geo, h); return d ? el('small', `⚔ ซ่องโจรใกล้${simName(d.i)} ${d.n} คน ห่าง ${d.km} กม.${d.at != null ? ` จะมาอีกราว ${Math.max(0, d.at - sim.day)} วัน` : ''} · กำลังเฝ้าค่าย กลางวัน ${d.guard} กลางคืน ${d.dark} (โจรชอบมากลางคืน ชาวค่ายหลับช่วยได้ครึ่งเดียว คนคุ้มกันกับทหารช่วยเต็ม ป้อมนับสองเท่า หุ่นแรงงานสู้ไม่เป็น)`, Math.min(d.guard, d.dark) >= d.n ? 'adv' : 'dis') : el('small', 'ไม่มีซ่องโจรในระยะที่มาถึงค่ายได้', 'dim'); })(),
       row(btn(village ? '🔨 สร้างในหมู่บ้าน' : '🔨 สร้างในค่าย', () => hq('build')), ...(village ? [btn('⚔ เกณฑ์ทหาร 100', () => heroSay(rule(sim, geo, h, 'recruit', 100))), ...['grain', 'canal'].map(k => btn(CARE_BTN[k], () => heroSay(rule(sim, geo, h, k)))), !co.overlord && sim.countries[TOWN.lord] && btn(`✉ ของกำนัลให้กรุงศรี ${TOWN.envoy}฿`, doAct('envoy', TOWN.lord), h.acts < 1 || ACTIONS.envoy.can(h, TOWN.lord, sim) ? 'far' : null), btn('🏘 สถาปนาเป็นเมือง', () => { heroFound = !heroFound; renderHero(); }, ways.some(k => stepNeeds(sim, h, k).every(n => n.ok)) ? 'gold' : null)] : [])),
       ...(village && heroFound ? ways.flatMap(k => { const l = stepNeeds(sim, h, k); return [way(k, WAY[k], l.every(n => n.ok) ? 'gold' : 'far'), needLine('ต้องมี', l.filter(n => !n.all))]; }) : []));
   }
@@ -616,11 +616,11 @@ async function heroJumpRun(policy, years) {
 function drawCaravans() { if (!SIM || !sim.player) return; ctx.save(); ctx.font = '16px sans-serif'; ctx.textAlign = 'center';
   for (const l of sim.lairs || []) { const s = geo.seats[l.prov]; if (!fogged(s.lon, s.lat)) { ctx.font = '20px sans-serif'; ctx.fillText('☠', X(s.lon), Y(s.lat) + 7); ctx.font = '16px sans-serif'; } }
   for (const r of sim.countries[sim.player]?.routes || []) if (r.land) { const pts = r.way.map(([lo, la]) => [X(lo), Y(la)]); ctx.setLineDash([2, 6]); ctx.strokeStyle = '#e9c46a'; ctx.lineWidth = 2; ctx.beginPath(); pts.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); ctx.setLineDash([]);
-    const f = RM.matches ? .5 : (now / 20000 + r.to * .37) % 1, k = Math.min(pts.length - 2, Math.floor(f * (pts.length - 1))), u = f * (pts.length - 1) - k; ctx.fillText('🐪', lerp(pts[k][0], pts[k + 1][0], u), lerp(pts[k][1], pts[k + 1][1], u) - 4); } ctx.restore(); }
+    const trip = Math.max(1, r.km / SR.armySpeed), go = (walk(simDay) / trip + r.to * .37) % 2, f = go > 1 ? 2 - go : go, k = Math.min(pts.length - 2, Math.floor(f * (pts.length - 1))), u = f * (pts.length - 1) - k; ctx.fillText(isNight() && nightA > .5 ? '⛺' : '🐪', lerp(pts[k][0], pts[k + 1][0], u), lerp(pts[k][1], pts[k + 1][1], u) - 4); } ctx.restore(); }
 // the character on the road: the way ahead, how far it can see, and the parties walking around it (red ring = chasing)
 let denHits = [], bandHits = []; // [party id, x, y, reach] of every party drawn, for taps
 function drawTrek() {
-  const h = SIM && sim.hero; if (!h?.pos || h.dead) return; const [lo, la] = heroAt(), x = X(lo), y = Y(la), k = clamp(simDay - sim.day, 0, 1), eye = eyeOf(h, nightAt(hourNow() % HOURS)), R = eye / 111 * cam.s;
+  const h = SIM && sim.hero; if (!h?.pos || h.dead) return; const [lo, la] = heroAt(), x = X(lo), y = Y(la), kDay = clamp(walk(simDay) - sim.day, 0, 1), kFoe = prowl(clamp(simDay - sim.day, 0, 1)), eye = eyeOf(h, nightAt(hourNow() % HOURS)), R = eye / 111 * cam.s;
   if (follow != null && running && h.way) { const e = .06; cam.lon += (lo - cam.lon) * e; cam.lat += (la - follow / cam.s - cam.lat) * e; clampCam(); }
   ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(240,210,122,.35)'; ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.stroke();
   if (h.way) { const pts = [[x, y], ...h.way.map(p => [X(p[0]), Y(p[1])])], [ex, ey] = pts.at(-1); ctx.setLineDash([5, 5]); for (const [c, w] of [['rgba(0,0,0,.6)', 5], ['#fff3c4', 2.5]]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); pts.forEach(([a, b], i) => i ? ctx.lineTo(a, b) : ctx.moveTo(a, b)); ctx.stroke(); } ctx.setLineDash([]); ctx.font = '18px sans-serif'; ctx.fillText('🚩', ex + 5, ey - 8); }
@@ -636,7 +636,7 @@ function drawTrek() {
     ctx.font = '600 12px Sarabun, sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.fillStyle = col || '#fff'; if (id == null || named && !tags.some(q => Math.abs(q[0] - px) < 95 && Math.abs(q[1] - py - 12) < 26) && tags.push([px, py + 12])) { ctx.strokeText(text, px, py + 12); ctx.fillText(text, px, py + 12); } if (id != null) bandHits.push([id, px, py - hh / 2, Math.max(22, w / 2)]); };
   denHits = []; if (cam.s > 45) for (const d of dens(sim, geo, h)) { const dx = X(d.pos[0]), dy = Y(d.pos[1]); if (!onScreen(dx, dy, 40)) continue; ctx.font = `${Math.round(11 * u)}px sans-serif`; ctx.globalAlpha = d.razed ? .45 : 1; ctx.fillText(d.razed ? '🪵' : '🏕', dx, dy - 6 * u); ctx.globalAlpha = 1;
     if (named) { ctx.font = '600 12px Sarabun, sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.fillStyle = d.razed ? '#bbb' : '#f0a860'; const t = d.razed ? 'ซ่องร้าง' : `ซ่องโจร ${d.n}`; ctx.strokeText(t, dx, dy + 12); ctx.fillText(t, dx, dy + 12); tags.push([dx, dy + 12]); } denHits.push([d, dx, dy - 6 * u, 24]); }
-  for (const b of cam.s >= CROWD ? h.bands || [] : []) { if (b.camp) continue; const bx = X(lerp(b.was[0], b.pos[0], k)), by = Y(lerp(b.was[1], b.pos[1], k)), B = BANDS[b.k]; if (Math.hypot(bx - x, by - y) > R || !onScreen(bx, by, 60) || B.local && cam.s < 700) continue; // local people only show up close, or they would crowd the town
+  for (const b of cam.s >= CROWD ? h.bands || [] : []) { if (b.camp) continue; const k = BANDS[b.k].foe ? kFoe : kDay, bx = X(lerp(b.was[0], b.pos[0], k)), by = Y(lerp(b.was[1], b.pos[1], k)), B = BANDS[b.k]; if (Math.hypot(bx - x, by - y) > R || !onScreen(bx, by, 60) || B.local && cam.s < 700) continue; // local people only show up close, or they would crowd the town
     unit(bx, by, [0, 1].map(i => (b.way?.[0]?.[i] ?? b.pos[i] * 2 - b.was[i]) - b.pos[i]), B.icon, b.hunt ? '#ff6a5a' : B.foe ? '#f0a860' : '#b9ecb0', `${B.name} ${b.n}`, b.way || B.foe, b.id, b.n); if (b.fight) { ctx.font = '20px sans-serif'; ctx.fillText('⚔', bx, by - 34 * u / 1.3 - Math.abs(Math.sin(now / 200)) * 4); } }
   unit(x, y, [(h.way?.[0]?.[0] ?? h.pos[0]) - lo, (h.way?.[0]?.[1] ?? h.pos[1]) - la], 'hero', '#ffe08a', h.name + (h.guards ? ` +${h.guards}` : ''), h.way || h.ride, undefined, 1 + (h.guards || 0)); if (h.sail) { ctx.font = '22px sans-serif'; ctx.fillText('⛵', x, y - 34 * u / 1.3); } ctx.restore();
 }
@@ -737,6 +737,30 @@ let geo = null, sim = null, simSaved = 0;
 let oldSave = null;
 const oldLadder = s => s?.hero?.town?.live && !s.hero.town.ladder && s.countries[TOWN.id], keepOld = json => { oldSave = json; try { if (!localStorage.getItem(SKEY + '.before-ladder')) localStorage.setItem(SKEY + '.before-ladder', json); } catch {} };
 const pushOld = () => { if (db && oldSave) db.doc('sim/before-ladder').set({ json: oldSave, t: Date.now() }).then(() => { oldSave = null; }, () => {}); };
+// ---------- worlds set aside: starting a new world keeps the one being played (with its chat and story memory), here and in the shared store, and the menu brings it back.
+// A save from before this has no wid: there was only ever one, so it is 'first' on every device. ponytail: at most WMAX worlds, the player deletes one to make room; nothing is dropped silently
+const WKEY = SKEY + '.worlds', WMAX = 5, wid = s => s.wid || 'first', real = s => !!(s.player || s.hero);
+let kept = []; try { kept = JSON.parse(localStorage.getItem(WKEY)) || []; } catch {}
+const others = () => kept.filter(w => w.id !== wid(sim)).sort((a, b) => b.t - a.t);
+const putKept = () => { try { localStorage.setItem(WKEY, JSON.stringify(kept)); return true; } catch { return false; } };
+const showKept = () => { const w = others()[0]; $('bWorlds').hidden = !w; $('crBack').hidden = !w; if (w) $('crBack').textContent = `↩ กลับไปโลกของ${w.name}`; };
+const pullKept = () => db?.collection('sim').get().then(q => { for (const d of q.docs) { const w = d.data(); if (d.id.startsWith('world-') && w?.json && !kept.some(k => k.id === w.id && k.day >= w.day)) kept = [...kept.filter(k => k.id !== w.id), w]; } putKept(); showKept(); }).catch(() => {});
+// true = the world is safe somewhere, or there was nothing to keep
+// away = another device already moved the shared chat and memory on to another world, so this world's own come from its kept copy. The world is read before the first wait: by the end of it `sim` may be another one
+async function keepWorld(away) {
+  if (!real(sim)) return true; const id = wid(sim), day = sim.day, json = JSON.stringify(sim), name = sim.hero?.name || cname(sim.player), mem0 = memory; if (away) await pullKept(); const old = kept.find(k => k.id === id); if (old && (away ? old.day >= day : old.day > day)) return true;
+  const chat = []; let room = 3e5; if (!away) for (const m of (db ? await allChat() : chatMsgs).filter(m => !m.local).reverse()) { const { _id, ...d } = m, n = JSON.stringify(d).length; if ((room -= n) < 0) break; chat.unshift(d); }
+  const w = JSON.parse(JSON.stringify({ id, name, day, t: Date.now(), json, chat: away ? old?.chat || [] : chat, mem: away ? old?.mem || '' : mem0 })); kept = [...kept.filter(k => k.id !== id), w];
+  const here = putKept(); if (!db) return here; return db.doc('sim/world-' + id).set(w).then(() => true, () => here);
+}
+const chatTo = async msgs => { chatMsgs = msgs; renderChat(); if (!db) return; try { const c = db.collection(CHAT), q = await c.get(); await Promise.all(q.docs.map(d => c.doc(d.id).delete())); await Promise.all(msgs.map((m, i) => c.doc(`m-${m.t}-${i}`).set(m))); } catch {} };
+function useWorld(n, g, say) { sim = n; geo = g; polProv = seenR = null; polSig = ''; PLAYER = sim.player || P0; heroPick = null; heroAsk = false; picking = crPick = null; $('toasts').replaceChildren(); resetTo(simView(), false); showKept(); if (!real(sim)) return simSetup(); $('newRealm').hidden = true; toast([say]); if (!heroView()) homeView(); }
+let swapping = false;
+async function backTo(w) { if (swapping) return; swapping = true; setRunning(false); try {
+  let n = null; try { n = JSON.parse(w.json); } catch {} const g = n && fitGeo(n); if (!g || invariants(n, g).length) return toast(['✗ โลกนี้เปิดไม่ได้ โลกที่เล่นอยู่ไม่ถูกแตะ']);
+  if (!await keepWorld()) return toast(['✗ เก็บโลกที่เล่นอยู่ไม่สำเร็จ จึงยังไม่สลับ']);
+  if (oldLadder(n)) restage(n, n.hero); n.wid = w.id; hq(); $('menu').hidden = true; useWorld(n, g, `กลับมาที่โลกของ${w.name} ${dTH(n.day)}`); showRealm(); saveSim(); memory = w.mem || ''; db?.doc(MEMDOC).set({ text: memory, t: Date.now() }).catch(() => {}); await chatTo(w.chat || []); } finally { swapping = false; } }
+function openWorlds(note) { page(null, 'โลกที่เก็บไว้', [note && el('small', note, 'dis'), el('small', 'แตะ "เล่นต่อ" แล้วโลกที่เล่นอยู่ตอนนี้จะถูกเก็บไว้ให้เอง'), ...others().map(w => { let sure = false; const del = hb('ลบ', () => { if (!sure) { sure = true; del.textContent = 'แตะอีกครั้งเพื่อลบถาวร'; return; } kept = kept.filter(k => k !== w); putKept(); db?.doc('sim/world-' + w.id).delete().catch(() => {}); showKept(); others().length ? openWorlds() : hq(); }); return box_('div', 'hrow', box_('div', 'hhead', el('b', w.name), el('small', dTH(w.day))), box_('div', 'row', hb('▶ เล่นต่อ', () => backTo(w), 'gold'), del)); })]); }
 if (SIM) {
   try { sim = JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch { sim = null; }
   // a fresh world waits for the player to create a realm (sim.player null = setup); saves that fit no layout are dropped
@@ -752,6 +776,9 @@ const SPEEDS = [1, 2, 5, 10, 25], HOURS = 24, DAWN = 6, DAY_SEC = 7.5, WALK_SEC 
 const pace = () => war && war.end == null ? Math.min(5, speed) : speed; // a battle keeps its own three speeds
 const hourNow = () => Math.floor(simDay * HOURS + 1e-6) + DAWN; // the rules run once a day, at dawn, so events come at 06:00 and never in the dead of night; the date on the bar turns at 24:00
 const nightAt = h => clamp(Math.max((h - 17.5) / 2, (6.5 - h) / 2)); // 0 by day, 1 from 19:30 to 04:30
+// a day of the rules runs 06:00 to 06:00, so its first half is daylight. walk: folk and foot armies cover the day's road before dusk and stand still at night; prowl: robbers do a third of theirs by day and two thirds by night
+const walk = d => Math.floor(d) + Math.min(1, d % 1 * 2), prowl = k => k < .5 ? k * 2 / 3 : 1 / 3 + (k - .5) * 4 / 3, isNight = () => nightAt(hourNow() % HOURS) > .5;
+const stackPos = a => marchPos(a, a.nights ? simDay : walk(simDay));
 let simDay = SIM ? sim.day + hourOf() : state.clock?.day ?? 0, shownHour = -1, speed = 1, running = false, anT = 0, shownDay = -1, clockSaved = 0, reports = [];
 if (!SIM) try { simDay = Math.max(simDay, +localStorage.getItem(KEY + '.day') || 0); reports = JSON.parse(localStorage.getItem(KEY + '.reports') || '[]'); } catch {}
 const stuck = new Set(); // tasks whose completion patch was refused, so the loop doesn't retry every frame
@@ -1118,6 +1145,7 @@ function openWorks() { const co = sim.countries[sim.player], N = worksOf(sim), f
   out.push(el('h4', 'สายผลิตอาวุธ'));
   if (co.tech.land < 3) out.push(el('small', 'ทหารเทค 2 ใช้หอกดาบ ไม่ต้องใช้โรงงาน สายผลิตเริ่มที่เทค 3 (ปืนคาบศิลา)'));
   else { out.push(el('small', N ? `โรงงานอาวุธ ${N} หลัง · ว่าง ${idle} หลัง${idle ? ' กด + เพื่อให้ทำงาน' : ' อยากเพิ่มสายไหน ให้กด − ที่สายอื่นก่อน'}` : 'ยังไม่มีโรงงานอาวุธ รบแล้วอาวุธที่พังไม่มีของใหม่มาแทน ไปสร้างที่แท็บก่อสร้าง', N && !idle ? null : 'dis'));
+    if (co.shift) out.push(el('small', `🌙 เปิดกะกลางคืนอยู่ ผลิตเพิ่ม ${pct(SR.nightShift)}% ใช้เชื้อเพลิงหลังละ ${SR.shiftFuel} ต่อเดือน และชาวเมืองพอใจลดลง ปิดเองเมื่ออาวุธครบ`, 'adv'));
     if (N && !co.goods?.includes('iron')) out.push(el('small', `ขาดเหล็ก ผลิตได้ ${pct(SR.short)}% ต้องมีแหล่งเหล็กหรือเปิดเส้นทางค้ากับเมืองที่มีเหล็ก`, 'dis'));
     for (const r of can) { const L = co.lines?.[r], have = Math.floor(co.arms?.[r] || 0), lack = n[r] - have, make = Math.round(lineMakes(sim, sim.player, r, f)), a = now[r] || 0, w = box_('div', 'works', ...Array.from({ length: Math.min(a, 30) }, () => el('i'))), pm = d => { const b = hb(d < 0 ? '−' : '+', () => run({ alloc: { ...now, [r]: a + d } }), null, d < 0 ? a < 1 : idle < 1); b.setAttribute('aria-label', (d < 0 ? 'ลด' : 'เพิ่ม') + 'โรงงานสาย' + ROLES[r].name); return b; };
       out.push(box_('div', 'hrow', box_('div', 'hhead', el('b', `${ROLES[r].icon} ${UNIT_TYPES[lineUnit(co, r)].name}`), N ? box_('div', 'pm', pm(-1), el('b', a), pm(1)) : null), a ? w : null,
@@ -1273,9 +1301,9 @@ function bandInfo(id) {
     h.load && B.icon === 'trader' && el('p', `คุณหาบ${GOODS[h.load.good][1]}${GOODS[h.load.good][0]}อยู่`, 'dim'), b.why && el('p', b.back ? `${b.why} · กำลังกลับ` : b.why, 'dim'), !b.army && el('p', `🥾 เดินวันละ ${Math.round(bandSpeed(b))} กม. · เราเดินวันละ ${Math.round(heroSpeed(h))} กม.`, 'dim'), b.hunt && el('p', 'กำลังไล่ตามคุณ', 'dis'), h.ai?.trust >= KIT.advise && el('p', `${h.ai.name}: ถ้าสู้กันเรามีโอกาสชนะ ${Math.round(p * 100)}%`, p >= .5 ? 'adv' : 'dis'), h.ride?.id === id ? el('p', 'คุณกำลังเดินไปกับเขา', 'adv') : go].filter(Boolean)); info.hidden = false;
 }
 // how the army's size weighs on the road: its pace and what it eats (1 kg of rice a man a day)
-function armyRoad(id) { const a = sim.armies.find(x => x.id === id); return a ? el('p', `${a.low ? `📦 เสบียง${a.low > 1 ? 'ถูกตัดขาด' : 'ส่งถึงไม่พอ'} แรงเหลือ ${SR.lowHit[a.low] * 100}% · ` : ''}🥾 เดินวันละ ${Math.round(marchSpeed(a))} กม. · 🌾 กินข้าววันละ ${(armyMen(a) / 1000).toFixed(1)} ตัน · ค่าบำรุงเดือนละ ${armyCost(a, a.abroad > 0).toFixed(1)}฿${a.path ? ' (กำลังเดินทัพ แพงขึ้น)' : ''}`, 'dim') : ''; }
+function armyRoad(id) { const a = sim.armies.find(x => x.id === id); return a ? el('p', `${a.low ? `📦 เสบียง${a.low > 1 ? 'ถูกตัดขาด' : 'ส่งถึงไม่พอ'} แรงเหลือ ${SR.lowHit[a.low] * 100}% · ` : ''}🥾 เดินวันละ ${Math.round(marchSpeed(a))} กม. ${motor(a) ? 'วิ่งต่อกลางคืนได้' : a.retreat ? '🌙 กำลังถอย เดินทั้งคืน' : 'กลางคืนตั้งค่ายพัก'} · 🌾 กินข้าววันละ ${(armyMen(a) / 1000).toFixed(1)} ตัน · ค่าบำรุงเดือนละ ${armyCost(a, a.abroad > 0).toFixed(1)}฿${a.path ? ' (กำลังเดินทัพ แพงขึ้น)' : ''}`, 'dim') : ''; }
 function armyInfo(a) {
-  const fac = state.factions[a.owner], info = $('info'), [alon, alat] = marchPos(a, simDay), near = state.sites.filter(s => !fogged(s.lon, s.lat)).sort((p, q) => Math.hypot(p.lon - alon, p.lat - alat) - Math.hypot(q.lon - alon, q.lat - alat))[0];
+  const fac = state.factions[a.owner], info = $('info'), [alon, alat] = stackPos(a), near = state.sites.filter(s => !fogged(s.lon, s.lat)).sort((p, q) => Math.hypot(p.lon - alon, p.lat - alat) - Math.hypot(q.lon - alon, q.lat - alat))[0];
   const mods = modifiers(state, a.owner).filter(m => ['land', 'all'].includes(m.type));
   const order = el('button', 'สั่งการหน่วยนี้ทางแชท', 'gold'); order.onclick = () => { $('chatIn').value = `สั่ง${a.label}${a.owner === PLAYER ? '' : ' (' + fac.name + ')'}: `; grow(); openDock(true); $('chatIn').focus(); };
   info.replaceChildren(el('h3', `${'★'.repeat(a.stars || 0)} ${a.label}`), el('p', fac?.name || a.owner, 'dim'),
@@ -1471,7 +1499,7 @@ function drawCity(s, a, alpha) {
   if (SP && !lite && !isle) for (let k = 0; k < 5; k++) { // boats on the water around the town
     const an = k * 1.26 + hashStr(s.id) % 6, rr = cityR(a.n) * (.5 + k * .22), bl = lon + Math.cos(an) * rr, ba = lat + Math.sin(an) * rr * .8; if (dryAt(bl, ba) || landAt(bl, ba) === 1) continue;
     spr('boat', X(bl) + (RM.matches ? 0 : Math.sin(now / 1400 + k) * u * 6), Y(ba), u * .9); }
-  if (a.n > 3 && s.status !== 'ruined' && !RM.matches && !lite && !isle) for (let k = 0, np = Math.min(14, a.n >> 2); k < np; k++) { // townsfolk walking between houses
+  if (a.n > 3 && s.status !== 'ruined' && !RM.matches && !lite && !isle) for (let k = 0, np = Math.round(Math.min(14, a.n >> 2) * (1 - .85 * nightAt(hourNow() % HOURS) * nightA)); k < np; k++) { // townsfolk walking between houses
     const A = a.houses[(k * 7) % a.n], Bh = a.houses[(k * 13 + 5) % a.n], t = (now / (5000 + k * 700) + k * .37) % 2, u = t < 1 ? t : 2 - t;
     if (!dryAt(lon + lerp(A.dx, Bh.dx, u), lat + lerp(A.dy, Bh.dy, u))) continue; // nobody walks on the river
     const px = x0 + lerp(A.dx, Bh.dx, u) * sc, py = y0 - lerp(A.dy, Bh.dy, u) * sc + hs * .5, ps = Math.max(1.5, hs * .22);
@@ -1938,9 +1966,9 @@ function drawCounters() {
     placed.push([x - 4, y - h / 2, x + w, y + h / 2]); return y;
   };
   for (const a of stacksCache) { // armies first: they get the best spot
-    const [lon, lat] = marchPos(a, simDay);
+    const [lon, lat] = stackPos(a);
     if (a.owner !== PLAYER && fogged(lon, lat)) continue;
-    if (a.path) drawMarch(a, lon, lat);
+    if (a.path) drawMarch(a, lon, lat); if (a.path && !a.nights && isNight() && nightA > .5 && onScreen(X(lon), Y(lat), 20)) { ctx.font = '16px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('⛺', X(lon), Y(lat) + 5); }
     const x = X(lon), y = Y(lat); if (!onScreen(x, y, 80)) continue;
     const home = !a.path && state.sites.find(s => s.lon === a.lon && s.lat === a.lat), off = home ? cam.s < 100 ? 14 : townR(home, anim.sites[home.id]) * .78 + 33 : 16;
     const [dx, dy] = a.path ? [clamp(26 + cam.s / 60, 28, 60), -14] : [-30, off], cy = place(x + dx, y + dy, false, a.owner === PLAYER); if (cy == null) continue; // ซูมไกล: ป้ายทัพแคว้นอื่นที่จะทับกันไม่วาด
@@ -2020,13 +2048,17 @@ if (SIM) {
   $('chatIn').placeholder = 'สั่งการในฐานะผู้ปกครอง…';
   $('bMode').hidden = true; // the remake has no way back to the old worldpatch story
   let armW = 0;
-  $('bNewWorld').onclick = e => {
+  $('crBack').onclick = () => others()[0] && backTo(others()[0]); $('bWorlds').onclick = () => { $('menu').hidden = true; openWorlds(); }; showKept();
+  $('bNewWorld').onclick = async e => {
     // the first tap must not close the menu (its click handler hides it), or the confirming second tap can never land
-    const b = $('bNewWorld'); if (!armW) { e.stopPropagation(); b.textContent = 'แตะอีกครั้งเพื่อเริ่มโลกใหม่'; armW = setTimeout(() => { armW = 0; b.textContent = '🔄 เริ่มโลกใหม่'; }, 3000); return; }
-    clearTimeout(armW); armW = 0; b.textContent = '🔄 เริ่มโลกใหม่'; setRunning(false); heroPick = null; heroAsk = false;
-    geo = makeGeo([], NEW_ERA); polProv = seenR = null; polSig = ''; sim = newWorld(NEW_ERA); PLAYER = P0; saveSim(); chatMsgs = []; renderChat(); db?.collection(CHAT).get().then(q => q.docs.forEach(d => db.collection(CHAT).doc(d.id).delete())).catch(() => {}); resetTo(simView(), false); $('menu').hidden = true; simSetup(); worldView();
+    const b = $('bNewWorld'); if (!armW) { e.stopPropagation(); b.textContent = 'แตะอีกครั้ง (โลกนี้จะถูกเก็บไว้)'; armW = setTimeout(() => { armW = 0; b.textContent = '🔄 เริ่มโลกใหม่'; }, 3000); return; }
+    clearTimeout(armW); armW = 0; b.textContent = '🔄 เริ่มโลกใหม่'; setRunning(false);
+    if (swapping) return; if (real(sim) && others().length >= WMAX) { $('menu').hidden = true; return openWorlds(`เก็บได้ ${WMAX} โลก ลบโลกที่ไม่เล่นแล้วออกก่อน จึงเริ่มโลกใหม่ได้`); }
+    swapping = true; const safe = await keepWorld().catch(() => false); swapping = false; if (!safe) return toast(['✗ เก็บโลกเดิมไม่สำเร็จ จึงยังไม่เริ่มโลกใหม่']);
+    heroPick = null; heroAsk = false;
+    geo = makeGeo([], NEW_ERA); polProv = seenR = null; polSig = ''; sim = newWorld(NEW_ERA); PLAYER = P0; saveSim(); showKept(); memory = ''; db?.doc(MEMDOC).set({ text: '', t: Date.now() }).catch(() => {}); chatTo([]); resetTo(simView(), false); $('menu').hidden = true; simSetup(); worldView();
   };
-} else $('bNewWorld').hidden = true;
+} else $('bNewWorld').hidden = $('bWorlds').hidden = true;
 $('bMode').onclick = () => { try { localStorage.setItem('ironfort.mode', SIM ? 'patch' : 'sim'); } catch {} location.reload(); };
 // a character save opens on the character (the old opening flew to the sea off the fort, so a loaded game showed water)
 const heroView = () => { const h = SIM && sim.hero, p = h && (h.pos || [geo.seats[h.prov].lon, geo.seats[h.prov].lat]); if (p) focus(p[0], p[1], 300); return !!p; };
@@ -2072,11 +2104,13 @@ const syncTimer = setTimeout(() => { if ($('sync').dataset.k === 'wait') setSync
 (window.claude?.use ? window.claude.use('db') : Promise.resolve(null)).then(d => {
   db = d; if (!db) { clearTimeout(syncTimer); return setSync('local'); }
   // sim: the shared save wins when it is further along (another device played on); it must pass the invariants to be loaded
-  if (SIM) { clearTimeout(syncTimer); setSync('ok'); pushOld(); db.doc('sim/main').get().then(doc => {
-    const r = doc.data(); if (!r?.json || ((sim.player || sim.hero) && !(r.day > sim.day))) return;
-    let n; try { n = JSON.parse(r.json); } catch { return; } const g = n && fitGeo(n); if (!g || invariants(n, g).length) return;
+  if (SIM) { clearTimeout(syncTimer); setSync('ok'); pushOld(); pullKept(); db.doc('sim/main').get().then(async doc => {
+    const r = doc.data(); if (!r?.json) return; let n; try { n = JSON.parse(r.json); } catch { return; }
+    // the same world: the one further along wins. Another world: the one played last wins, and ours is set aside
+    const swap = n && real(sim) && wid(n) !== wid(sim), mineT = +localStorage.getItem(SKEY + '.t') || 0; if (real(sim) && !(swap ? real(n) && r.t > mineT : r.day > sim.day)) return; const g = n && fitGeo(n); if (!g || invariants(n, g).length) return;
     if (oldLadder(n)) { keepOld(r.json); restage(n, n.hero); pushOld(); }
-    sim = n; geo = g; polProv = seenR = null; polSig = ''; PLAYER = sim.player || P0; $('toasts').replaceChildren(); resetTo(simView(), false); if (!sim.player && !sim.hero) simSetup(); else { $('newRealm').hidden = true; picking = null; toast([`โหลดเซฟจากคลาวด์: ${dTH(sim.day)}`]); heroView(); } // the setup sheet was opened while the local save was still empty
+    if (swap && !await keepWorld(true)) return;
+    useWorld(n, g, `โหลดเซฟจากคลาวด์: ${dTH(n.day)}`); // the setup sheet was opened while the local save was still empty
   }, () => {}); }
   db.collection('patches').onSnapshot(snap => { if (!snap.metadata.fromCache) clearTimeout(syncTimer); onRemote(snap); },
     e => { clearTimeout(syncTimer); setSync(e?.code === 'revoked' || e?.code === 'not_granted' ? 'local' : 'err'); });

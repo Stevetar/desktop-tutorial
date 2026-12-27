@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { SEED, LAND } from './world.js';
 import { eraWorld } from './era.js';
+import * as S from './sim.js';
 import { tradeReach, walkAt, landWay } from './sim.js';
 import { PRICE, shoreGuns, pathDays, marchSpeed, armyCost, landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor, addRealm, orderGuide, applyOrders, unitOf, resolveProv, canPass, truce, opinion, supplyOf, outbreak, aiPerk, freeShips, lairOdds, homePort, harbour, waterWay, seaFights, seaWay, migrate, tradeGain, pirateOdds, maxLv, BUILDINGS, goodsBook, landlord, envoyScore, GOODS, might, missionScore, missionDays, MAIL, perksOf, perkK, factionBook, matsFor, honor, pactWith, capOf, REGION, provIn } from './sim.js';
 
@@ -395,6 +396,14 @@ console.log(`war soak: ${a.s.wars.length} wars open, battle-days ${a.seen.battle
   const town = g.settlements.find(x => x.prov === fo.capital); fo.treasury = 1e5; fo.tech.land = 2; assert.match(command(g, geo, { type: 'build', by: 'fort', settlement: town.id, building: 'works' }).reason, /เทค 5/); fo.tech.land = 8; fo.goods = [];
   assert.match(command(g, geo, { type: 'build', by: 'fort', settlement: town.id, building: 'works' }).reason, /เหล็ก/); assert.deepEqual(matsFor(BUILDINGS.power, 1), ['iron', 'coal']); fo.goods = ['iron']; fo.manpower = 1e5; fo.stock = { wood: 1e4, stone: 1e4 }; assert.ok(command(g, geo, { type: 'build', by: 'fort', settlement: town.id, building: 'works' }).ok);
   const c0 = capOf(town); town.b.mill = 1; assert.equal(capOf(town), c0 + BUILDINGS.mill.cap); town.b.press = 1; const crew = fo.crew; g.day = 719; step(g, geo); assert.equal(fo.crew, crew, 'a press keeps the knowledge'); assert.deepEqual(invariants(g, geo), []); }
+// the night outside battle: walls make a caravan's nights safe, vehicles drive on, radar ends the edge of small ships, the works open a night shift only in need
+{ const g = newGame(geo, SEED.factions, { player: 'fort' }), r = { path: [0, 1], km: 1000, from: 0, land: true }, odds = f => { g.provinces[0].fort = f[0]; g.provinces[1].fort = f[1]; return S.banditOdds(g, 'nobody', r); };
+  assert.ok(Math.abs(odds([1, 0]) - RULES.banditRisk) < 1e-9 && odds([1, 1]) < odds([1, 0]) && odds([0, 0]) > odds([1, 0]), 'ค้างคืนในเมืองมีป้อมปลอดภัยกว่า');
+  assert.ok(S.marchSpeed({ units: { armor: 500 } }) === RULES.armySpeed * RULES.nightRoad && S.marchSpeed({ units: { armor: 500, levy: 1 } }) === RULES.armySpeed, 'มีทหารเดินเท้าด้วยต้องหยุดพัก');
+  const [x, y] = Object.keys(g.countries);
+  const q = k => [{ id: 1, n: 10, at: 0, k: { [k]: 10 } }], even = () => S.seaOdds(g, x, q('raider2'), y, [{ id: 2, n: 3, at: 0, k: { heavy2: 3 } }]); g.countries[x].tech.land = g.countries[y].tech.land = 2; const blind = even(); g.countries[y].tech.land = RULES.radarTech; assert.ok(even() < blind, 'เรดาร์เห็นเรือซุ่มตอนกลางคืน'); 
+  const w = newGame(geo, SEED.factions, { player: 'fort' }), co = w.countries.fort, home = w.settlements.find(t => t.prov === co.capital); Object.values(w.countries).forEach(c => c.auto = false); home.b.arsenal = 2; co.tech.land = RULES.nightTech; co.goods = ['iron', 'coal', 'oil']; co.arms = { foot: 0, shock: 0, anti: 0, guns: 0 }; co.stock = { wood: 0, stone: 0, fuel: 1e5 }; w.armies.find(a => a.owner === 'fort').units = { musket: 5000 };
+  const month = z => { const c = structuredClone(z); c.day = RULES.monthDays - 1; step(c, geo); return c.countries.fort; }; assert.ok(!month(w).shift, 'ยามสงบไม่เปิดกะกลางคืน'); w.wars.push(['fort', Object.keys(w.countries).find(k => k !== 'fort')]); const on = month(w); assert.ok(on.shift && on.stock.fuel < 1e5, 'ศึกและอาวุธขาดจึงเปิดกะ'); co.stock.fuel = 0; assert.ok(!month(w).shift, 'ไม่มีเชื้อเพลิงก็ปิด'); }
 // caravans: a land route needs a pact, pays less than ships, and stops when the road crosses an enemy
 { const g = newGame(geo, SEED.factions, { player: 'fort' }); Object.values(g.countries).forEach(c => c.auto = false); const fo = g.countries.fort; RULES.banditRisk = 0; fo.treasury = 1e4;
   const from = fo.capital, to = geo.adj[from].map(([j]) => j).find(j => g.provinces[j].controller && g.provinces[j].controller !== 'fort'), host = g.provinces[to].controller;

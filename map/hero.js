@@ -341,16 +341,19 @@ export function restage(st, h) { const T = h?.town, co = st.countries[TOWN.id]; 
 // มาครั้งแรกหลังรู้ตัว RAID.first วัน แล้วทุก RAID.every วัน. คนเฝ้าค่าย = แรงงานที่ว่างอยู่ (หุ่นและคนที่ไม่ได้ถูกส่งไปก่อสร้าง) + ทหาร + ป้อมระดับละ RAID.fort: ไม่น้อยกว่าโจรก็ไล่ได้
 // เฝ้าไม่พอ: เสียเงินและไม้หิน RAID.take และตัวเอกเจ็บ RAID.hurt (ถึง 0 ตายจริง ทายาทรับช่วงถ้ามี). ponytail: โจรไม่เผาอาคาร และซ่องไม่โตตามของที่ปล้นได้
 export const DEN = {}; // trek.js fills this with lairOf, denMen, razed when it loads (it imports this file, so this file cannot import it)
-export const RAID = { km: 80, first: 120, every: 180, take: .5, hurt: 30, fort: 15 };
+export const RAID = { km: 80, first: 120, every: 180, take: .5, hurt: 30, fort: 15, night: 2 };
+// กลางคืนโจรมาบ่อยกว่ากลางวัน RAID.night เท่า ชาวค่ายหลับอยู่ช่วยได้ครึ่งเดียว แต่ป้อมที่มียามจุดไฟนับสองเท่า (dark = กำลังเฝ้าตอนกลางคืน)
 export function campDen(st, geo, h) { const co = st.countries[TOWN.id], T = h.town; if (!co || !camp(h) || !DEN.lairOf) return null; const { lairOf, denMen, razed } = DEN, cl = Math.cos(T.lat * Math.PI / 180);
   const l = [co.capital, ...geo.adj[co.capital].map(e => e[0])].map(i => { const p = lairOf(geo, i); return p && !razed(h, i, st.day) && { i, n: denMen(i), km: Math.round(Math.hypot((p[0] - T.lon) * cl, p[1] - T.lat) * 111) }; }).filter(d => d && d.km <= RAID.km).sort((a, b) => a.km - b.km)[0];
-  return l ? { ...l, guard: Math.floor(Math.max(0, (st.settlements.find(t => t.prov === co.capital && t.seat)?.pop || 1) - 1) + (h.guards || 0) + st.armies.reduce((n, a) => n + (a.owner === TOWN.id ? armyMen(a) : 0), 0) + (st.provinces[co.capital].fort || 0) * RAID.fort + plus(h, 'guard')), at: T.raidAt } : null; }
+  if (!l) return null; const folk = Math.max(0, (st.settlements.find(t => t.prov === co.capital && t.seat)?.pop || 1) - 1), fort = (st.provinces[co.capital].fort || 0) * RAID.fort, men = (h.guards || 0) + st.armies.reduce((n, a) => n + (a.owner === TOWN.id ? armyMen(a) : 0), 0) + plus(h, 'guard');
+  return { ...l, guard: Math.floor(folk + men + fort), dark: Math.floor(folk / 2 + men + fort * 2), at: T.raidAt }; }
 function campRaid(st, geo, h) { const T = h.town, d = campDen(st, geo, h), co = st.countries[TOWN.id]; if (!d) { delete T.raidAt; return null; }
   if (T.raidAt == null) { T.raidAt = st.day + RAID.first; return note(h, st.day, `พบรอยเท้าคนแปลกหน้ารอบค่าย ซ่องโจรใกล้${geo.seats[d.i].name}มีราว ${d.n} คน อยู่ห่าง ${d.km} กม. คงมาเยือนในราว ${RAID.first} วัน`); }
   if (st.day < T.raidAt) return null; T.raidAt = st.day + RAID.every;
-  if (d.guard >= d.n) return note(h, st.day, `โจร ${d.n} คนจากซ่องใกล้${geo.seats[d.i].name}มาถึงค่าย เห็นกำลังเฝ้าค่าย ${d.guard} ก็ถอยกลับเข้าป่า (${apply(h, { fame: 2 })})`);
+  const night = rnd(h) < RAID.night / (1 + RAID.night), G = night ? d.dark : d.guard, when = night ? 'เมื่อคืน ' : '';
+  if (G >= d.n) return note(h, st.day, `${when}โจร ${d.n} คนจากซ่องใกล้${geo.seats[d.i].name}มาถึงค่าย เห็นกำลังเฝ้าค่าย ${G} ก็ถอยกลับเข้าป่า (${apply(h, { fame: 2 })})`);
   const S = co.stock ??= {}, lost = ['wood', 'stone'].map(g => { const n = Math.floor((S[g] || 0) * RAID.take); S[g] = (S[g] || 0) - n; return n; }), money = Math.floor(Math.max(0, h.money) * RAID.take);
-  const text = note(h, st.day, `โจร ${d.n} คนจากซ่องใกล้${geo.seats[d.i].name}บุกปล้นค่าย คนเฝ้ามีแค่ ${d.guard} คน เสียไม้ ${lost[0]} หิน ${lost[1]} (${apply(h, { money: -money })}) และคุณถูกทำร้าย`);
+  const text = note(h, st.day, `${when}โจร ${d.n} คนจากซ่องใกล้${geo.seats[d.i].name}บุกปล้นค่าย กำลังเฝ้ามีแค่ ${G} เสียไม้ ${lost[0]} หิน ${lost[1]} (${apply(h, { money: -money })}) และคุณถูกทำร้าย`);
   const hurt = Math.round(RAID.hurt * mul(h, 'hurt')); if ((h.hp ?? 100) <= hurt) { h.hp = 60; kin(h, st.day, true); } else h.hp = (h.hp ?? 100) - hurt; return text; }
 export function foundTown(st, geo, h, way) {
   const T = h.town, lord = st.countries[TOWN.lord], no = reason => ({ ok: false, reason }); if (!camp(h)) return no('เป็นเมืองอยู่แล้ว'); if (T.stage === 'camp') return no(`ยังเป็นค่าย จะเป็นหมู่บ้านเองเมื่อมีคน ${STEP.village.pop} คนและมีไร่นา`);
@@ -508,7 +511,7 @@ export function serviceMonth(st, geo, h) {
 // ponytail: มีเฉพาะเมืองของผู้เล่น (เก็บใน h.town) เมืองอื่นในโลกไม่มีค่าเหล่านี้ · ไพร่หนี = กำลังพลสำรองรั่วเดือนละ (อัตรา ÷ 12) · ยังไม่มีขุดคลอง ตลาด กรมการ ส่วยแทนแรง
 // work = แรงงานจากกำลังคนของเมืองที่งานก่อสร้างใช้ไป (ผู้ใช้สั่ง: สร้างด้วยมือตัวเอง ไม่ใช้เงิน) · cost = เงิน เหลือเฉพาะการซื้อ (ข้าว)
 export const CARE = { calm0: 60, mend: 1, rice0: 6, riceMax: 24, crop: 13.5, rain: [.6, 1.2], cropLevy: { 4: 1.1, 6: 1, 8: .85 }, hungry: -5, leave: .98, fleeNear: 10, fleeFar: 25, fleeCap: 60, fleeBad: 30,
-  levyFlee: { 4: -.5, 6: 0, 8: .5 }, levyCalm: { 4: 2, 6: 0, 8: -1 }, taxCalm: { low: 1, mid: 0, high: -2 }, unrest: 40, unrestFlee: 1, rainWar: 2, warCalm: -1, warRice: .5,
+  levyFlee: { 4: -.5, 6: 0, 8: .5 }, levyCalm: { 4: 2, 6: 0, 8: -1 }, taxCalm: { low: 1, mid: 0, high: -2 }, unrest: 40, unrestFlee: 1, rainWar: 2, warCalm: -1, shift: -1, warRice: .5,
   bandit: 30, banditLoss: .1, revolt: 15, revoltOdds: .2, revoltPop: .9, revoltFame: -10, revoltCalm: 40,
   census: { name: 'สำรวจสักเลกไพร่ ได้ไพร่เข้าบัญชีเพิ่ม แต่ชาวบ้านไม่พอใจ', men: .02, calm: -5, wait: 360 }, patrol: { name: 'ส่งทหารออกปราบโจร บ้านเมืองสงบขึ้น', men: 100, calm: 10, wait: 30 },
   temple: { name: 'บูรณะวัดประจำเมือง', work: 40, calm: 5, monk: 10, fame: 5, wait: 360 }, grain: { name: 'ซื้อข้าวเข้ายุ้งฉาง', cost: 100, rice: 2 },
@@ -526,7 +529,7 @@ function townCare(st, geo, h, co) {
   if (T.office && T.rice < 3 && co.treasury >= C.grain.cost / 2) { co.treasury -= C.grain.cost / 2; T.rice += C.grain.rice; } // the officials buy grain from the town chest before it runs dry
   if (T.suai) { co.treasury += C.suai.gold * Math.max(1, (cap?.pop || 0) / 1000); co.manpower = Math.round(co.manpower * C.suai.men); }
   if (hungry && !T.starve) note(h, st.day, `ข้าวในยุ้งของ${T.name}หมด ผู้คนอดอยากและเริ่มทิ้งเมือง`); T.starve = hungry;
-  T.calm = clamp(T.calm + C.taxCalm[tax] + C.levyCalm[levy] + (T.office ? C.office.calm : 0) + (T.suai ? C.suai.calm : 0) + (war ? C.warCalm : 0) + (hungry ? C.hungry : 0) + (!war && !hungry && T.calm < C.calm0 ? C.mend : 0) + plus(h, 'calm'), 0, 100); // a quiet month mends a little, up to the starting calm
+  T.calm = clamp(T.calm + C.taxCalm[tax] + C.levyCalm[levy] + (T.office ? C.office.calm : 0) + (T.suai ? C.suai.calm : 0) + (war ? C.warCalm : 0) + (co.shift ? C.shift : 0) + (hungry ? C.hungry : 0) + (!war && !hungry && T.calm < C.calm0 ? C.mend : 0) + plus(h, 'calm'), 0, 100); // a quiet month mends a little, up to the starting calm
   T.flee = clamp(T.flee + (T.suai ? C.suai.flee : C.levyFlee[levy]) + (T.calm < C.unrest ? C.unrestFlee : 0) + (war && monsoon(st, geo.seats[co.capital]) ? C.rainWar : 0), 0, C.fleeCap);
   co.manpower = Math.round(co.manpower * (1 - T.flee / 1200));
   if (cap && (hungry || T.flee >= C.fleeBad)) cap.pop = Math.max(1, Math.round(cap.pop * C.leave));

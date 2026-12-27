@@ -129,6 +129,9 @@ function cellWay(geo, a, b, G, land) {
   const out = [[A.lon, A.lat], cells[0]]; for (let i = 0; i < cells.length - 1;) { let j = cells.length - 1; while (j > i + 1 && !line(i, j)) j--; out.push(cells[j]); i = j; }
   out.push([B.lon, B.lat]); return out.map(p => [+p[0].toFixed(2), +p[1].toFixed(2)]);
 }
+// the monthly chance robbers rob a caravan: one part of the risk by day, nightRob parts by night, and a night behind a town's walls is safe (half the nights safe = the old odds); our army in the home town halves it
+export const openNights = (st, r) => r.path.filter(i => !st.provinces[i].fort).length / r.path.length;
+export const banditOdds = (st, id, r) => Math.min(RULES.pirateMax, RULES.banditRisk * r.km / 1000 * (1 + RULES.nightRob * openNights(st, r)) / (1 + RULES.nightRob / 2)) * (st.armies.some(a => a.owner === id && a.prov === r.from) ? .5 : 1);
 export const tradeGain = (geo, r) => r.n * RULES.tradeShip * Math.min(RULES.tradeFarMax, 1 + r.km / RULES.tradeFar) * (geo.seats[r.from].res !== geo.seats[r.to].res ? RULES.tradeMix : 1);
 // the monthly chance pirates raid route r of realm co
 // st and geo are optional: with them the lairs near the way count too
@@ -194,7 +197,10 @@ export function netOf(st, geo, id) { const co = st.countries[id], ok = new Set([
   return i => seen.has(i); }
 const seaFed = (st, geo, a) => { const co = st.countries[a.owner]; return geo.seats[a.prov].coast && !(co.blockade > st.day) && co.ships * RULES.shipMen >= armyMen(a); };
 // weight on the road: up to marchFree men walk armySpeed km a day, every tenfold more loses marchDrag of it (10,000 = 15 km, 100,000 = 10 km); ships carry any army at full speed. A month spent marching costs roadUpkeep more upkeep (carts, rice, buffaloes)
-export const RULES = { nightAtt: .35, nightDef: .25, nightTech: 6, truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays: 5, marchFree: 1000, marchDrag: .25, roadUpkeep: .5, taxPerPop: .0003, court: .03, manpowerPerPop: .0005, manpowerCapPerPop: .05, popGrowth: .001, upkeepPer1000: .3, recruitDays: 30,
+// the night outside battle (the user's draft, 27 Dec). The numbers in use before were whole-day averages, so a realm without night gear plays as it did; gear and forts are what move it:
+// nightRoad = an army all on vehicles drives through the night; robbers strike twice as often by night (nightRob), so a caravan that sleeps behind walls is safer than one that camps in the open;
+// nightSea = edge of small ships in the dark (and what big ones lose), gone against a foe with radar; radarTech = tech of radar, radarSee = how much further it finds a fleet; nightShift = extra output of the works, paid with shiftFuel per works a month
+export const RULES = { nightRoad: 1.5, nightRob: 2, nightSea: .1, radarTech: 7, radarSee: 1.5, nightShift: .5, shiftFuel: 20, nightAtt: .35, nightDef: .25, nightTech: 6, truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays: 5, marchFree: 1000, marchDrag: .25, roadUpkeep: .5, taxPerPop: .0003, court: .03, manpowerPerPop: .0005, manpowerCapPerPop: .05, popGrowth: .001, upkeepPer1000: .3, recruitDays: 30,
   // projects: cost = projectCost × (tech−1), days = projectDays × (tech−1); a project may reach at most one tech level above the realm's
   projectCost: 100, projectDays: 60, aiSpeed: .5, aiTax: 1.5, aiGold: 3, logMax: 500,
   campPop: 5000, campSpeed: 10, campInsult: 20, rural: 2000, settlers: 200, foundCost: 20, foundDays: 60, spacingKm: 15, villageCap: 3000, maxLevel: 3, techPerLevel: 2, techBuild: .15, townGrowth: .02, settleChance: .06,
@@ -339,7 +345,8 @@ export function newGame(geo, factions, { seed = 1771, player = 'fort' } = {}) {
 }
 export const armyMen = a => Object.values(a.units).reduce((n, v) => n + v, 0);
 export const load = (n, free) => Math.max(.4, 1 - RULES.marchDrag * Math.log10(Math.max(1, n / free)));
-export const marchSpeed = a => RULES.armySpeed * load(armyMen(a), RULES.marchFree);
+export const motor = a => Object.keys(a.units).length > 0 && Object.keys(a.units).every(u => UNIT_TYPES[u]?.fuel); // headlights: only an army all on vehicles keeps going at night, the foot soldiers beside them must sleep
+export const marchSpeed = a => RULES.armySpeed * load(armyMen(a), RULES.marchFree) * (motor(a) ? RULES.nightRoad : 1);
 const byLand = (geo, i, j) => geo.adj[i].some(e => e[0] === j), paceOf = (geo, a) => byLand(geo, a.prov, a.path[0]) ? marchSpeed(a) : RULES.armySpeed; // an army rests at night (armySpeed is a day with its night's rest)
 // what an army costs a month, in treasury
 export const armyCost = (a, away) => armyMen(a) / 1000 * RULES.upkeepPer1000 * (away ? 2 : 1) * (1 + RULES.roadUpkeep * Math.min(1, (a.road || 0) / RULES.monthDays));
@@ -393,15 +400,18 @@ export const hullCost = (co, hull) => HULLS[hull].v * (1 + RULES.shipNew * (hull
 const seaFire = (st, id, g = armed(st, id).guns) => c => (techOf(c) < 3 ? 1 : volleyOf(g, RULES.shipVolley)) * (kindOf(c) === 'carrier' && fuelOf(st, id) <= 0 ? RULES.stall : 1);
 const seaLead = (st, id, l) => goodBonus(st, id) * l.reduce((n, q) => n + valOf(q) * (1 + .1 * (q.general?.skill || 0)) * natureOf(q).hit, 0) / (l.reduce((n, q) => n + valOf(q), 0) || 1);
 // what squadrons l of realm id would sink of the foe's in a day, by class
-const seaHits = (st, id, l, foe) => { const lead = seaLead(st, id, l), h = hits(sumMix(l), sumMix(foe), seaFire(st, id)); for (const c in h) h[c] *= lead; return h; }, sumOf = o => Object.values(o).reduce((a, b) => a + b, 0);
+// in the dark fast ships and raiders close in unseen and big guns miss: half of every day's fight, unless radar sees them
+export const radar = (st, id) => st.countries[id]?.tech.land >= RULES.radarTech;
+const dark = (st, id, by) => c => radar(st, by) ? 1 : ['fast', 'raider'].includes(kindOf(c)) ? 1 + RULES.nightSea : radar(st, id) ? 1 : 1 - RULES.nightSea;
+const seaHits = (st, id, l, foe, by) => { const lead = seaLead(st, id, l), f = seaFire(st, id), n = dark(st, id, by), h = hits(sumMix(l), sumMix(foe), c => f(c) * n(c)); for (const c in h) h[c] *= lead; return h; }, sumOf = o => Object.values(o).reduce((a, b) => a + b, 0);
 // how many times stronger a's squadrons are than b's: who beats whom, tech, rounds and hulls together (fire and staying power both count, hence the root)
-export const seaOdds = (st, a, al, b, bl) => { const val = l => l.reduce((n, q) => n + valOf(q), 0) || 1; return Math.sqrt((sumOf(seaHits(st, a, al, bl)) / val(bl)) / Math.max(1e-9, sumOf(seaHits(st, b, bl, al)) / val(al))); };
+export const seaOdds = (st, a, al, b, bl) => { const val = l => l.reduce((n, q) => n + valOf(q), 0) || 1; return Math.sqrt((sumOf(seaHits(st, a, al, bl, b)) / val(bl)) / Math.max(1e-9, sumOf(seaHits(st, b, bl, al, a)) / val(al))); };
 export function squadPos(st, geo, q) { const s = geo.seats[q.at]; if (!q.due) return s; const w = q.way, L = w.map((p, i) => i ? Math.hypot(p[0] - w[i - 1][0], p[1] - w[i - 1][1]) : 0); let left = L.reduce((a, b) => a + b, 0) * Math.max(0, Math.min(1, (st.day - q.dep) / (q.due - q.dep)));
   for (let i = 1; i < w.length; i++) { if (left <= L[i]) { const k = left / (L[i] || 1); return { lon: w[i - 1][0] + (w[i][0] - w[i - 1][0]) * k, lat: w[i - 1][1] + (w[i][1] - w[i - 1][1]) * k }; } left -= L[i]; } return { lon: w.at(-1)[0], lat: w.at(-1)[1] }; }
 // every sea battle of today: { sides: [{ by, l }, { by, l }], lon, lat }
 export function seaFights(st, geo) {
   const all = Object.entries(st.countries).flatMap(([by, co]) => (co.squads || []).filter(q => !q.flee && q.n > 0).map(q => ({ by, q, at: squadPos(st, geo, q) }))), used = new Set(), out = [];
-  const near = (x, y) => dist(x.at, y.at) < (x.q.due || y.q.due ? RULES.seaMeet : 25);
+  const near = (x, y) => dist(x.at, y.at) < (x.q.due || y.q.due ? RULES.seaMeet * (radar(st, x.by) || radar(st, y.by) ? RULES.radarSee : 1) : 25);
   for (const x of all) { if (used.has(x.q)) continue; const y = all.find(y => !used.has(y.q) && atWar(st, x.by, y.by) && near(x, y)); if (!y) continue;
     const side = (o, foe) => all.filter(z => z.by === o.by && !used.has(z.q) && (z === o || near(z, foe))).map(z => z.q), a = side(x, y), b = side(y, x); for (const q of [...a, ...b]) used.add(q); out.push({ sides: [{ by: x.by, l: a }, { by: y.by, l: b }], lon: x.at.lon, lat: x.at.lat }); }
   return out;
@@ -429,7 +439,7 @@ function seaDay(st, geo, ev) {
     for (const s of sides) for (const q of s.l) { q.n0 ??= q.n; q.v0 ??= valOf(q); q.day0 ??= st.day; if (q.due) { q.dep++; q.due++; } } // a fight holds a squadron where it is
     const mix = sides.map(s => sumMix(s.l)), was = sides.map(s => s.l.reduce((k, q) => k + valOf(q), 0)), luck = sides.map(() => .7 + .6 * rnd(st));
     // a day never takes more than seaDay of a side; both sides are slowed by the same factor, so the better fleet keeps its edge
-    const raw = sides.map((s, i) => { const h = seaHits(st, sides[1 - i].by, sides[1 - i].l, s.l), k = luck[1 - i] * RULES.seaKill * takeOf(s.l); for (const c in h) h[c] *= k; return h; }), slow = Math.min(1, RULES.seaDay / Math.max(...raw.map((h, i) => sumOf(h) / (was[i] || 1))));
+    const raw = sides.map((s, i) => { const h = seaHits(st, sides[1 - i].by, sides[1 - i].l, s.l, s.by), k = luck[1 - i] * RULES.seaKill * takeOf(s.l); for (const c in h) h[c] *= k; return h; }), slow = Math.min(1, RULES.seaDay / Math.max(...raw.map((h, i) => sumOf(h) / (was[i] || 1))));
     sides.forEach((s, i) => { const co = st.countries[s.by], S = co.stock, guns = gunShips(mix[i]), air = Object.entries(mix[i]).reduce((n, [c, x]) => n + (kindOf(c) === 'carrier' ? x : 0), 0);
       for (const q of s.l) { if (typeof q.hurt !== 'object') q.hurt = {}; const m = q.k = mixOf(q), v = valOf(q); for (const c in m) { const all = m[c]; q.hurt[c] = (q.hurt[c] || 0) + raw[i][c] * slow / HULLS[kindOf(c)].v * all / mix[i][c]; const n = Math.min(all, Math.floor(q.hurt[c])); if (!n) continue; q.hurt[c] -= n; q.n -= n; m[c] -= n; co.ships = Math.max(0, co.ships - n); if (co.kinds?.[c]) co.kinds[c] = Math.max(0, co.kinds[c] - n); }
         q.crew = (q.crew || 0) * valOf(q) / (v || 1); const g = q.general; if (g && (g.xp = (g.xp || 0) + 1) % RULES.genXp === 0 && g.skill < RULES.genMax) g.skill++; }
@@ -514,9 +524,11 @@ export const lineUnit = (co, k) => Object.keys(UNIT_TYPES).filter(u => { const U
 export function lineShares(st, id) { const co = st.countries[id], n = needOf(st, id), can = RK.filter(k => lineUnit(co, k)), w = Object.fromEntries(RK.map(k => [k, can.includes(k) ? n[k] * Math.max(.4, 2 - (co.arms?.[k] || 0) / (n[k] || 1)) ** 3 : 0])); let all = sumOf(w); if (!all && can.length) { w[can[0]] = 1; all = 1; }
   if (co.alloc) { const N = Math.max(worksOf(st, id), sumOf(co.alloc)) || 1; return Object.fromEntries(RK.map(k => [k, can.includes(k) ? (co.alloc[k] || 0) / N : 0])); }
   const f = can.includes(co.focus) ? co.focus : null; return Object.fromEntries(RK.map(k => { const x = all ? w[k] / all : 0; if (!f) return [k, x]; const rest = all - w[f]; return [k, k === f ? rest ? RULES.lineFocus : 1 : rest ? (1 - RULES.lineFocus) * w[k] / rest : 0]; })); }
-export const lineMakes = (st, id, k, f = factories(st, id)) => { const co = st.countries[id], L = co.lines?.[k], u = lineUnit(co, k); return L && u ? f * meOf(co, 'works') * RULES.lineOut * L.s * L.e * (co.goods?.includes('iron') ? 1 : RULES.short) / (UNIT_TYPES[u].cost / RULES.lineCost) : 0; };
+// the night shift opens by itself: at war, electric light, weapons short and fuel to spare beyond the vehicles' own kit. co.shift holds for the month
+const nightWork = (st, id, co, f, n) => co.tech.land >= RULES.nightTech && RK.some(k => co.arms[k] < n[k]) && Object.keys(st.countries).some(o => atWar(st, id, o)) && fuelOf(st, id) >= f * RULES.shiftFuel + st.armies.reduce((m, a) => m + (a.owner === id ? fuelUse(st, a) * RULES.fuelKit : 0), 0);
+export const lineMakes = (st, id, k, f = factories(st, id)) => { const co = st.countries[id], L = co.lines?.[k], u = lineUnit(co, k); return L && u ? f * meOf(co, 'works') * (co.shift ? 1 + RULES.nightShift : 1) * RULES.lineOut * L.s * L.e * (co.goods?.includes('iron') ? 1 : RULES.short) / (UNIT_TYPES[u].cost / RULES.lineCost) : 0; };
 function produce(st, id, co) {
-  const f = factories(st, id); if (!f || !co.arms) return; const want = lineShares(st, id), n = needOf(st, id), first = !co.lines; co.lines ??= {};
+  const f = factories(st, id); if (!f || !co.arms) return; const want = lineShares(st, id), n = needOf(st, id), first = !co.lines; co.lines ??= {}; if (nightWork(st, id, co, f, n)) { co.shift = true; co.stock.fuel -= f * RULES.shiftFuel; } else delete co.shift;
   for (const k of RK) { const L = co.lines[k] ??= { s: 0, e: RULES.effStart }, u = lineUnit(co, k), to = first || co.alloc ? want[k] : L.s + (want[k] - L.s) * RULES.lineTurn; if (to > L.s) L.e = (L.e * L.s + RULES.effStart * (to - L.s)) / to; L.s = to < .005 ? 0 : to; if (L.u && u && u !== L.u) L.e *= RULES.effSwap; L.u = u;
     const make = lineMakes(st, id, k, f); if (make > 0) { co.arms[k] = Math.max(co.arms[k], Math.min(Math.max(RULES.stockCap, 2 * n[k]), co.arms[k] + make)); L.e = Math.min(1, L.e + RULES.effUp); } } }
 // training a man takes his kit from the store first; what the store lacks is bought with him (kitShare of the price)
@@ -894,7 +906,7 @@ export function command(st, geo, c) {
         const path = route(geo, c.prov, c.to, false, i => { const k = st.provinces[i].controller; return !k || !atWar(st, c.by, k); }); if (!path) return no('ไม่มีทางบกไปถึงเมืองนั้น');
         const m = Math.min(n, RULES.caravanCap), cost = RULES.caravanCost * Math.max(0, m - (rs[old]?.n || 0)); if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost})`); co.treasury -= cost;
         const way = path.map(i => [geo.seats[i].lon, geo.seats[i].lat]), r = { from: c.prov, to: c.to, n: m, land: true, path, way, km: Math.round(path.reduce((k, v, i) => k + (i ? dist(geo.seats[path[i - 1]], geo.seats[v]) : 0), 0)) };
-        old < 0 ? rs.push(r) : rs[old] = r; return { ok: true, cost, gain: +(tradeGain(geo, r) * RULES.caravanRate).toFixed(1), note: `🐪 คาราวาน ${m} กอง เดินไป${geo.seats[c.to].name || 'เมืองนั้น'} ${r.km} กม. ได้ราว ${(tradeGain(geo, r) * RULES.caravanRate).toFixed(1)}฿ ต่อเดือน · เสี่ยงโจรป่า ${Math.round(Math.min(RULES.pirateMax, RULES.banditRisk * r.km / 1000) * 100)}% ต่อเดือน (ลดครึ่งเมื่อมีทัพเราประจำเมืองต้นทาง)` }; }
+        old < 0 ? rs.push(r) : rs[old] = r; return { ok: true, cost, gain: +(tradeGain(geo, r) * RULES.caravanRate).toFixed(1), note: `🐪 คาราวาน ${m} กอง เดินไป${geo.seats[c.to].name || 'เมืองนั้น'} ${r.km} กม. ได้ราว ${(tradeGain(geo, r) * RULES.caravanRate).toFixed(1)}฿ ต่อเดือน · เสี่ยงโจรป่า ${Math.round(banditOdds(st, c.by, r) * 100)}% ต่อเดือน (ค้างคืนในเมืองที่มีป้อมปลอดภัยกว่า และลดครึ่งเมื่อมีทัพเราประจำเมืองต้นทาง)` }; }
       if (st.provinces[c.prov].controller !== c.by || !geo.seats[c.prov].coast) return no('ต้นทางต้องเป็นเมืองท่าที่เราควบคุม');
       if (c.to === c.prov || !geo.seats[c.to].coast) return no('ปลายทางต้องเป็นเมืองท่าอีกแห่ง');
       const host = st.provinces[c.to].controller; if (host && atWar(st, c.by, host)) return no('ค้ากับคู่สงครามไม่ได้');
@@ -1045,7 +1057,7 @@ export function step(st, geo) {
       co.routes = co.routes.filter(r => r.n > 0 && st.provinces[r.from].controller === id);
       for (const r of co.routes) { const host = st.provinces[r.to].controller; if (st.provinces[r.from].controller !== id || st.provinces[r.from].closed || st.provinces[r.to].closed || host && atWar(st, id, host)) continue;
         if (r.land ? r.path.some(i => { const k = st.provinces[i].controller; return k && atWar(st, id, k); }) : co.blockade > st.day) continue; // a road through enemy land, or a blockaded coast
-        const odds = r.land ? Math.min(RULES.pirateMax, RULES.banditRisk * r.km / 1000) * (st.armies.some(a => a.owner === id && a.prov === r.from) ? .5 : 1) : pirateOdds(co, r, st, geo); if (odds > 0 && rnd(st) < odds) { if (!r.land) co.ships--; r.n--; ev.push({ t: 'pirate', by: id, prov: r.to, from: r.from, land: r.land }); continue; }
+        const odds = r.land ? banditOdds(st, id, r) : pirateOdds(co, r, st, geo); if (odds > 0 && rnd(st) < odds) { if (!r.land) co.ships--; r.n--; ev.push({ t: 'pirate', by: id, prov: r.to, from: r.from, land: r.land }); continue; }
         const g = tradeGain(geo, r) * (pactWith(st, id, host) ? 1 : RULES.tradeNoPact) * (r.land ? RULES.caravanRate : 1 + .25 * Math.max(0, ...st.settlements.filter(x => x.prov === r.from).map(x => x.b.harbour || 0))), s = geo.seats[r.to]; trade[id] = (trade[id] || 0) + g; if (host && host !== id) trade[host] = (trade[host] || 0) + g * RULES.tradeShare;
         // the ships bring home what that port sells (and what its realm digs up) for as long as they sail: a pirate month, a blockade, a war or closed gates stop it
         // ponytail: any one ship carries enough and the goods ride free with the route; a price per good if imports prove too cheap
