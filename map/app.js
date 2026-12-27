@@ -581,7 +581,7 @@ function drawTrek() {
     else if (icon in CREW) { const l = Math.hypot(dx, dy) || 1, ex = dx || dy ? dx / l : 1, ey = -dy / l, wide = men > 3 ? 2 : 1; TN.column(ctx, [[px, py], [px - ex * 150, py - ey * 150]], { h: 11.5 * u, wide, rows: wide > 1 ? clamp(Math.ceil(men / 5) + 1, 2, 4) : Math.min(men, 3), crew: CREW[icon] || undefined, col: icon === 'bandit' ? '#8a5a4a' : icon === 'patrol' ? '#c94a3a' : '#f2b31b', lead: icon === 'noble', run: walks && running && !RM.matches, t: now / 1000 + (id || 0) * .3, dpr: DPR }); }
     else { ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(px, py, w * .5, w * .14 + 1, 0, 0, 7); ctx.fill(); if (col) { ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke(); }
     ctx.save(); ctx.imageSmoothingEnabled = false; ctx.translate(Math.round(px), Math.round(py - bob)); if (dx < 0) ctx.scale(-1, 1); ctx.drawImage(c, -w / 2, -hh, w, hh); ctx.restore(); }
-    ctx.font = '600 12px Sarabun, sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.fillStyle = col || '#fff'; if (id == null || named && !tags.some(q => Math.abs(q[0] - px) < 95 && Math.abs(q[1] - py - 12) < 14) && tags.push([px, py + 12])) { ctx.strokeText(text, px, py + 12); ctx.fillText(text, px, py + 12); } if (id != null) bandHits.push([id, px, py - hh / 2, Math.max(22, w / 2)]); };
+    ctx.font = '600 12px Sarabun, sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.fillStyle = col || '#fff'; if (id == null || named && !tags.some(q => Math.abs(q[0] - px) < 95 && Math.abs(q[1] - py - 12) < 26) && tags.push([px, py + 12])) { ctx.strokeText(text, px, py + 12); ctx.fillText(text, px, py + 12); } if (id != null) bandHits.push([id, px, py - hh / 2, Math.max(22, w / 2)]); };
   denHits = []; if (cam.s > 45) for (const d of dens(sim, geo, h)) { const dx = X(d.pos[0]), dy = Y(d.pos[1]); if (!onScreen(dx, dy, 40)) continue; ctx.font = `${Math.round(11 * u)}px sans-serif`; ctx.globalAlpha = d.razed ? .45 : 1; ctx.fillText(d.razed ? '🪵' : '🏕', dx, dy - 6 * u); ctx.globalAlpha = 1;
     if (named) { ctx.font = '600 12px Sarabun, sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.fillStyle = d.razed ? '#bbb' : '#f0a860'; const t = d.razed ? 'ซ่องร้าง' : `ซ่องโจร ${d.n}`; ctx.strokeText(t, dx, dy + 12); ctx.fillText(t, dx, dy + 12); tags.push([dx, dy + 12]); } denHits.push([d, dx, dy - 6 * u, 24]); }
   for (const b of cam.s >= CROWD ? h.bands || [] : []) { if (b.camp) continue; const bx = X(lerp(b.was[0], b.pos[0], k)), by = Y(lerp(b.was[1], b.pos[1], k)), B = BANDS[b.k]; if (Math.hypot(bx - x, by - y) > R || !onScreen(bx, by, 60) || B.local && cam.s < 700) continue; // local people only show up close, or they would crowd the town
@@ -589,23 +589,18 @@ function drawTrek() {
   unit(x, y, [(h.way?.[0]?.[0] ?? h.pos[0]) - lo, (h.way?.[0]?.[1] ?? h.pos[1]) - la], 'hero', '#ffe08a', h.name + (h.guards ? ` +${h.guards}` : ''), h.way || h.ride, undefined, 1 + (h.guards || 0)); if (h.sail) { ctx.font = '22px sans-serif'; ctx.fillText('⛵', x, y - 34 * u / 1.3); } ctx.restore();
 }
 function drawHero() {
-  const h = SIM && sim.hero; if (!h) return; const c = hprov(), near = sstep(700, 1300, cam.s), t = sim.settlements.find(x => x.prov === h.prov && x.seat), R = cityR(anim.sites['s' + t?.id]?.n || 1) * cam.s;
+  const h = SIM && sim.hero; if (!h) return; const c = hprov(), near = sstep(700, 1300, cam.s), t = sim.settlements.find(x => x.prov === h.prov && x.seat), a = anim.sites['s' + t?.id], R = cityR(a?.n || 1) * cam.s;
   const pts = [...(h.trail || []), [c.lon, c.lat]].map(([lo, la]) => [X(lo), Y(la)]);
   if (pts.length > 1) { ctx.setLineDash([6, 6]); for (const [col, w] of [['rgba(0,0,0,.5)', 4], ['#f0d27a', 2]]) { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath(); pts.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); } ctx.setLineDash([]);
     ctx.fillStyle = '#f0d27a'; for (const [x, y] of pts.slice(0, -1)) { ctx.beginPath(); ctx.arc(x, y, 3, 0, 7); ctx.fill(); } }
-  if (near < .5) { const x = X(c.lon), y = Y(c.lat) - 16;
+  if (near < .5) { const x = X(c.lon), y = Y(c.lat) - (t && cam.s >= 100 ? Math.max(16, townSize(t) * spread(cam.s) * .8 + 14) : 16); // หมุดบ้านลอยเหนือเมือง ไม่ทับเรือน
     ctx.fillStyle = '#d9b24a'; ctx.strokeStyle = '#12151b'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 11, 0, 7); ctx.fill(); ctx.stroke();
     ctx.font = '14px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('🏠', x, y + 1); return; }
-  // near: the house stands just outside the town to the south-west, sized with the zoom
-  const u = clamp(cam.s / 300, 5, 16), x = X(c.lon) - R * .85 - u * 2.5, y = Y(c.lat) + R * .7 + u * 1.5;
-  ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(x, y + u * .9, u * 1.6, u * .5, 0, 0, 7); ctx.fill();
-  ctx.fillStyle = '#6b4a2b'; for (const dx of [-1.1, 1.1]) ctx.fillRect(x + dx * u - u * .1, y, u * .2, u * .9);
-  ctx.fillStyle = '#c9a36b'; ctx.fillRect(x - u * 1.3, y - u * .7, u * 2.6, u * .9);
-  ctx.fillStyle = '#8a5a2e'; ctx.beginPath(); ctx.moveTo(x - u * 1.7, y - u * .6); ctx.lineTo(x, y - u * 2); ctx.lineTo(x + u * 1.7, y - u * .6); ctx.fill();
-  ctx.fillStyle = '#3a2a1a'; ctx.fillRect(x - u * .25, y - u * .5, u * .5, u * .7);
-  ctx.strokeStyle = '#f0d27a'; ctx.lineWidth = 2; ctx.strokeRect(x - u * 1.9, y - u * 2.2, u * 3.8, u * 3.4);
+  // ใกล้: ในค่ายเรือนหลังแรกคือเรือนของตัวเอก (ไม่วาดหลังเกิน) ในเมืองเรือนอยู่ขอบเมืองทางตะวันตกเฉียงใต้ รูปและขนาดเดียวกับเรือนชาวเมือง
+  const u = Math.max(.5, cam.s * .00028), own = isCamp(t) && a?.spot ? a.houses[0] : null, out = [2.5, 2.1, 2.9, 1.6, 3.4, .8, .3, 5, 5.8].map(q => [X(c.lon) + Math.cos(q) * (R * 1.1 + u * 18), Y(c.lat) + Math.sin(q) * (R * .95 + u * 20)]), [x, y] = own ? [X(a.lon + own.dx), Y(a.lat + own.dy) + u * 2] : out.map(p => [...p, cam.lon + (p[0] - W / 2) / cam.s, cam.lat - (p[1] - H / 2) / cam.s]).find(([, , lo, la]) => dryAt(lo, la) && riverGap(lo, la) > u * 16 / cam.s) || out[0]; // ด้านแรกที่ไม่ตกน้ำ
+  if (!own) { ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(x + u * 5, y, u * 12, u * 3, 0, 0, 7); ctx.fill(); TN.S.k = 0; spr('house', x, y, u); }
   const name = `เรือน${h.name}`; ctx.font = '600 13px Sarabun, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; const w = ctx.measureText(name).width + 10;
-  ctx.fillStyle = 'rgba(17,20,26,.85)'; ctx.fillRect(x - w / 2, y - u * 2.2 - 21, w, 18); ctx.fillStyle = '#f0d27a'; ctx.fillText(name, x, y - u * 2.2 - 19); // above the house: the town's own name stands below
+  ctx.fillStyle = 'rgba(17,20,26,.85)'; ctx.fillRect(x - w / 2, y - u * 34 - 20, w, 18); ctx.fillStyle = '#f0d27a'; ctx.fillText(name, x, y - u * 34 - 18); // above the house: the town's own name stands below
 }
 function simBrief() {
   // ponytail: routine shipyard and monthly naval news would crowd a fallen capital out of the host's last 15 events
@@ -735,7 +730,8 @@ const homeView = () => flyTo(W < H ? 103.5 : 107, 11, W < H ? H / 24.5 * .85 : M
 const K = .0042, MAXH = 150;
 // houses on a log scale of the population, so a village (500), a town (5,000), a city (50,000) and a metropolis (a million) each look their size; the sim's economy (farms, markets, terrain, goods) drives the population, the picture follows it
 // under 30 people a place is a camp: one house per 5 people (hero.js TOWN.self.house), so a man alone has one hut, not a village
-const houseCount = s => s.pop <= 0 ? 0 : s.pop < 30 ? Math.ceil(s.pop / 5) : clamp(Math.round(6 + 144 * Math.log(s.pop / 300) / Math.log(1e6 / 300)), 6, MAXH);
+const houseCount = s => s.pop <= 0 ? 0 : isCamp(s) ? Math.ceil(s.pop / 5) : clamp(Math.round(6 + 144 * Math.log(s.pop / 300) / Math.log(1e6 / 300)), 6, MAXH);
+const isCamp = s => s?.pop > 0 && s.pop < 30;
 const cityR = n => K * Math.sqrt(Math.max(n, 1)) + .006;
 function newSiteAnim(s) {
   const r = rng(hashStr(s.id));
@@ -1297,6 +1293,8 @@ function drawCity(s, a, alpha) {
     ctx.fillStyle = k % 2 ? 'rgba(190,196,110,.75)' : 'rgba(132,168,84,.75)'; ctx.fillRect(fx - fw / 2, fy - fh / 2, fw, fh);
     ctx.fillStyle = 'rgba(70,90,40,.35)'; for (let q = 1; q < 4; q++) ctx.fillRect(fx - fw / 2, fy - fh / 2 + q * fh / 4, fw, Math.max(1, fh * .06));
   }
+  // ค่ายไม่กี่คน: ลานดินเท่าที่ใช้ ไม่มีถนนกับลานเมือง
+  const camp = isCamp(s), yard = (x, y, r) => { ctx.fillStyle = '#dcc488'; ctx.beginPath(); ctx.ellipse(x, y, r, r * .6, 0, 0, 7); ctx.fill(); };
   const dirt = r => { ctx.fillStyle = '#dcc488'; ctx.beginPath(); ctx.ellipse(x0, y0, r, r * .82, 0, 0, 7); ctx.fill(); };
   // houses, back to front
   const ig = a.houses[a.ign];
@@ -1311,8 +1309,8 @@ function drawCity(s, a, alpha) {
   if (isle) a.blots = isleLots(lon + ISLE_DX, lat);
   const body = () => {
   if (SP) ring(null); if (SP && wl > 2 && !a.river && !/^[mf]/.test(kit.walls[3])) { TN.moat(ctx, x0, y0 + u * 4, Rw + 4, (Rw + 4) * .82, u, a.gates || []); }
-  if (s.status !== 'ruined') { ctx.globalAlpha = alpha * (a.river ? .4 : 1); dirt(wl ? Rw + 4 : Rw * .96); ctx.globalAlpha = alpha; }
-  if (SP) { // roads inside the wall (edge first, then the surface, so crossings join), wooden bridges over short water on the main roads, then the paved square
+  if (s.status !== 'ruined') { ctx.globalAlpha = alpha * (a.river ? .4 : 1); if (camp && SP) { yard(X(a.core[0]), Y(a.core[1]), a.pw * sc * .7); for (const h of a.houses.slice(0, a.n)) if (!h.raft) yard(x0 + h.dx * sc, y0 - h.dy * sc + u, u * 17); } else dirt(wl ? Rw + 4 : Rw * .96); ctx.globalAlpha = alpha; }
+  if (SP && camp) ring(false); else if (SP) { // roads inside the wall (edge first, then the surface, so crossings join), wooden bridges over short water on the main roads, then the paved square
     const rw = Rw / sc + .002, path = (bridge) => { ctx.beginPath(); for (const rd of a.roads) { let pen = false, gap = 0, last = null; for (const q of rd.pts) { const ok = q[3] <= rw;
       if (ok && q[2]) { if (bridge) { if (last && gap && gap <= 5 && rd.main) { ctx.moveTo(X(last[0]), Y(last[1])); ctx.lineTo(X(q[0]), Y(q[1])); } } else if (pen && !gap) ctx.lineTo(X(q[0]), Y(q[1])); else ctx.moveTo(X(q[0]), Y(q[1])); pen = true; gap = 0; last = q; }
       else if (ok && last) gap++; else { pen = false; last = null; gap = 0; } } } ctx.stroke(); };
@@ -1348,7 +1346,7 @@ function drawCity(s, a, alpha) {
   }
   ctx.globalAlpha = alpha; TN.S.k = 0; for (const q of late) spr(...q); };
   // เมืองที่นิ่งแล้ว (ไม่ได้ซูม) วาดครั้งเดียวเก็บเป็นภาพ เลื่อนจอจึงเบา
-  const kids = a.houses.slice(0, a.n).some(h => now - h.born < 600) || a.houses.some(h => h.died !== null && now - h.died < 600), bx = Math.ceil(Rw + u * 34), by = Math.ceil(Rw * .82 + u * 46), bk = [DPR, a.n, wl, s.status, lite, s.owner, JSON.stringify(s.blv || 0), kit.house].join();
+  const kids = a.houses.slice(0, a.n).some(h => now - h.born < 600) || a.houses.some(h => h.died !== null && now - h.died < 600), bx = Math.ceil(Rw + u * 34), by = Math.ceil(Rw * .82 + u * 46), bk = [DPR, a.n, wl, s.status, lite, s.owner, JSON.stringify(s.blv || 0), kit.house, camp].join();
   if (isle) drawIsleTown(s, a, x0 + ISLE_DX * sc, y0, wl); else if (!SP || kids || alpha < .99 || bx * by * DPR * DPR * 4 > 7e6) body(); else if (a.bake?.key === bk && (a.bake.s === cam.s || a.zs !== cam.s && cam.s / a.bake.s > .55 && cam.s / a.bake.s < 1.8)) { a.zs = cam.s; const q = cam.s / a.bake.s, [w, h] = a.bake.half; ctx.drawImage(a.bake, x0 - w * q, y0 - h * q, w * 2 * q, h * 2 * q); } else if (a.zs !== cam.s) { a.zs = cam.s; body(); } else { const c = document.createElement('canvas'); c.width = bx * 2 * DPR; c.height = by * 2 * DPR; const live = ctx; ctx = c.getContext('2d'); ctx.setTransform(DPR, 0, 0, DPR, (bx - x0) * DPR, (by - y0) * DPR); body(); ctx = live; c.key = bk; c.s = cam.s; c.half = [bx, by]; if (BAKED.push(a) > 6) { const o = BAKED.shift(); if (!BAKED.includes(o)) o.bake = null; } a.bake = c; ctx.drawImage(c, x0 - bx, y0 - by, bx * 2, by * 2); }
   if (SP && !lite && !isle) for (let k = 0; k < 5; k++) { // boats on the water around the town
     const an = k * 1.26 + hashStr(s.id) % 6, rr = cityR(a.n) * (.5 + k * .22), bl = lon + Math.cos(an) * rr, ba = lat + Math.sin(an) * rr * .8; if (dryAt(bl, ba) || landAt(bl, ba) === 1) continue;
@@ -1400,7 +1398,7 @@ function drawCity(s, a, alpha) {
   if (s.kind === 'fort' && s.owner === 'fort' && s.pop > 1000) drawShip(x0 + R * .3, y0 + R + hs * 4, 0, 'destroyer', clamp(.035 * sc, 16, 140), 1);
   if (s.status === 'closed') { const x = x0, y = y0 + R + hs * 3; ctx.strokeStyle = '#333'; ctx.lineWidth = 2; ctx.setLineDash([4, 2]); ctx.beginPath(); ctx.moveTo(x - R * .6, y); ctx.lineTo(x + R * .6, y); ctx.stroke(); ctx.setLineDash([]); xMark(x, y, Math.max(5, hs * 1.5)); }
   // flag
-  const fc = state.factions[s.owner]?.color || '#999', fh = Math.max(8, hs * 3);
+  const fc = state.factions[s.owner]?.color || '#999', fh = Math.max(8, hs * (isCamp(s) ? 1.6 : 3));
   const [fx, fy] = isle ? [x0 + (ISLE_DX - 10 * ISLE_DEG) * sc, y0 - 14 * ISLE_DEG * sc] : sc >= SPR_MIN && a.core ? [X(a.core[0]) - a.pw * sc * .9, Y(a.core[1]) + a.ph * sc * .5] : [x0, y0]; // in the sprite scene the flag flies at the corner of the square, not over the buildings
   ctx.fillStyle = '#3a2a1a'; ctx.fillRect(fx - 1, fy - fh, 2, fh); ctx.fillStyle = fc; ctx.fillRect(fx + 1, fy - fh, fh * .7, fh * .45);
   ctx.globalAlpha = 1;
@@ -1434,13 +1432,14 @@ function xMark(x, y, r) { ctx.strokeStyle = '#e0574a'; ctx.lineWidth = Math.max(
 const CROWD = 420; // ซูมใกล้กว่านี้จึงเห็นคน ขบวนทัพ และกองคาราวาน (ผู้ใช้สั่ง 27 ธ.ค.)
 const NEAR_CITY = [1000, 1180]; // ช่วงซูมที่ภาพย่อเปลี่ยนเป็นเมืองจริง
 const isCap = s => sim?.countries?.[s.owner] && geo.seats[sim.countries[s.owner].capital]?.name === s.name;
-const townSize = s => Math.max(isCap(s) ? 34 : 0, s.pop >= 40000 ? 46 : s.pop >= 10000 ? 36 : s.pop >= 2000 ? 27 : 19); // รัศมีเป็นจุดจอที่ซูม 300
+const townSize = s => isCamp(s) ? 11 : Math.max(isCap(s) && s.pop >= 2000 ? 34 : 0, s.pop >= 40000 ? 46 : s.pop >= 10000 ? 36 : s.pop >= 2000 ? 27 : 19); // รัศมีเป็นจุดจอที่ซูม 300
 const isIsle = s => SIM && s.kind !== 'ruin' && s.name.includes('อยุธยา') && kitOf(yearNow(), s.lon, s.lat, s.owner).house === 'house';
 const midAlpha = () => sstep(92, 108, cam.s) * (1 - sstep(...NEAR_CITY, cam.s)), midable = s => s.pop > 0 && s.kind !== 'ruin' && s.status !== 'ruined';
 const townR = (s, a) => cam.s > 1090 ? isIsle(s) ? 34 * ISLE_DEG * cam.s : cityR(a?.n || 20) * cam.s : cam.s < 100 || !midable(s) ? 12 : townSize(s) * spread(cam.s); // รัศมีที่เห็นบนจอ
 function bakeTown(s, a, R, q) { const isle = isIsle(s), bx = R * 1.6, up = R * (isle ? 1.3 : 2.1), dn = R * 1.25, c = document.createElement('canvas'); c.width = bx * 2 * q; c.height = (up + dn) * q; Object.assign(c, { bx, up, dn, R }); const live = ctx; ctx = c.getContext('2d'); ctx.setTransform(q, 0, 0, q, bx * q, up * q);
-  if (isle) drawIsle(ctx, 0, 0, R / 29, { full: Math.min(1, a.n / 110), big: true, dpr: q }); else { const kit = kitOf(yearNow(), s.lon, s.lat, s.owner), rnd = rng(hashStr(s.id) + 3), small = R < 24, hero = [...new Set([...landmarks(s.name), ...(REALM[s.realm] ? [REALM[s.realm]] : []), ...(!small || rnd() < .6 ? [kit.landmark] : [])])].slice(0, 3), L = hero.map((n, i) => [[.12, -.02, .02][i] * R, [0, -.62, .6][i] * R, n, R * (small ? .034 : i ? .02 : .026)]), hw = (7.5 + R * .14) / 32;
-    for (let i = 0, k = 0, n = small ? 6 : R < 32 ? 11 : R < 40 ? 18 : 26; k < 300 && i < n; k++) { const an = rnd() * 6.283, d = Math.sqrt(.1 + rnd() * .9) * R, x = Math.cos(an) * d * 1.08, y = Math.sin(an) * d * .8; if (L.some((o, j) => Math.abs(o[1] - x) < hw * 27 && Math.abs(o[0] - y) < hw * 15 || j < hero.length && y > o[0] && y - o[0] < hw * 22 && Math.abs(o[1] - x) < R * .4) || riverGap(s.lon + x / cam.s, s.lat - y / cam.s) < 4 / cam.s) continue; L.push([y, x, rnd() < .25 ? kit.house2 : kit.house, hw * (.92 + rnd() * .2)]); i++; }
+  if (isle) drawIsle(ctx, 0, 0, R / 29, { full: Math.min(1, a.n / 110), big: true, dpr: q }); else { const kit = kitOf(yearNow(), s.lon, s.lat, s.owner), rnd = rng(hashStr(s.id) + 3), small = R < 24, hero = [...new Set([...landmarks(s.name), ...(REALM[s.realm] ? [REALM[s.realm]] : []), ...(a.n > 40 ? [kit.landmark] : [])])].slice(0, 3), L = hero.map((n, i) => [[.12, -.02, .02][i] * R, [0, -.62, .6][i] * R, n, R * (small ? .034 : i ? .02 : .026)]), hw = (7.5 + R * .14) / 32 * (isCamp(s) ? 1.4 : 1);
+    // จำนวนเรือนเท่ากับตอนซูมเข้า (a.n รวมอาคารหลัก) เมืองใหญ่ที่ที่ไม่พอวาดเท่าที่ลงได้ และเพิ่มขึ้นเมื่อซูมเข้า จึงไม่มีทางมากกว่าของจริง
+    for (let i = 0, k = 0, n = Math.min(a.n - L.length, Math.max(6, Math.round(R * R * .0022 / hw / hw))); k < 400 && i < n; k++) { const an = rnd() * 6.283, d = Math.sqrt(.1 + rnd() * .9) * R, x = Math.cos(an) * d * 1.08, y = Math.sin(an) * d * .8; if (L.some((o, j) => Math.abs(o[1] - x) < hw * 27 && Math.abs(o[0] - y) < hw * 15 || j < hero.length && y > o[0] && y - o[0] < hw * 22 && Math.abs(o[1] - x) < R * .4) || riverGap(s.lon + x / cam.s, s.lat - y / cam.s) < 4 / cam.s) continue; L.push([y, x, rnd() < .25 ? kit.house2 : kit.house, hw * (.92 + rnd() * .2)]); i++; }
     L.sort((p, q) => p[0] - q[0]); L.forEach(([y, x, n, u], i) => { TN.S.k = i; spr(n, x, y, u * (TN.has(n) ? 1 : 1.45)); }); TN.S.k = 0; }
   ctx = live; return c; }
 function drawTowns(alpha) { if (alpha <= .01) return; const s = cam.s, k = spread(s), box = [cam.lon - W / 2 / s, cam.lon + W / 2 / s, cam.lat - H / 2 / s, cam.lat + H / 2 / s], lod = lodAt(s), hi = s < 260 ? 1 : s < 560 ? 1.6 : 2.3;
@@ -1448,7 +1447,7 @@ function drawTowns(alpha) { if (alpha <= .01) return; const s = cam.s, k = sprea
   ctx.save(); ctx.globalAlpha = alpha; ctx.lineJoin = 'round'; const rings = new Path2D(); // เมืองวางบนพื้นหญ้าตรง ๆ ไม่มีแผ่นลานดินกับขอบขาว (ผู้ใช้สั่งตัด 27 ธ.ค.)
   for (const [t, , x, y, R] of L) if (isIsle(t)) { const p = isleBank(x, y, R / 29); ctx.strokeStyle = 'rgba(42,20,32,.72)'; ctx.lineWidth = 2; ctx.stroke(p); ctx.fillStyle = '#c79a58'; ctx.fill(p); rings.addPath(p); }
   ctx.save(); ctx.clip(rings); strokeRivers(ctx, X, Y, box, lod, LODS[lod] * s, 2); ctx.restore();
-  for (const [t, a, x, y, R, p] of L) { const key = [townSize(t), hi, DPR, t.owner, a.n >> 3, lod, kitOf(yearNow(), t.lon, t.lat, t.owner).house].join(); if (a.mid?.key !== key) { a.mid = bakeTown(t, a, townSize(t) * hi, DPR); a.mid.key = key; }
+  for (const [t, a, x, y, R, p] of L) { const key = [townSize(t), hi, DPR, t.owner, a.n, lod, kitOf(yearNow(), t.lon, t.lat, t.owner).house].join(); if (a.mid?.key !== key) { a.mid = bakeTown(t, a, townSize(t) * hi, DPR); a.mid.key = key; }
     const c = a.mid, q = R / c.R; ctx.imageSmoothingEnabled = true; ctx.drawImage(c, x - c.bx * q, y - c.up * q, c.bx * 2 * q, (c.up + c.dn) * q);
     const fc = state.factions[t.owner]?.color || '#999', fx = x - R * .9, fy = y - R * .55; ctx.fillStyle = '#3a2a1a'; ctx.fillRect(fx - 1, fy - 15, 2, 15); ctx.fillStyle = fc; ctx.fillRect(fx + 1, fy - 15, 11, 7);
     if (t.status === 'siege') { ctx.strokeStyle = '#e0574a'; ctx.setLineDash([6, 5]); ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(x, y, R * 1.45, R * 1.15, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); } if (t.status === 'closed') xMark(x + R, y - R * .6, 5); }
