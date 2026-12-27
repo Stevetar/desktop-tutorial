@@ -451,7 +451,7 @@ export function envoyScore(st, geo, L, pick, tone = 0) {
 // ---------- missions, pledges and honor: what the player may ask of a realm, and the points the realm gives the ask (the formula decides; the AI host only words the reply) ----------
 export const WEST = new Set(['dutch', 'britain', 'france', 'spain', 'portugal', 'denmark', 'sweden']);
 // [name, points needed, must be known first]
-export const ASKS = { greet: ['ส่งสาส์นทำความรู้จัก', 0], pact: ['ขอทำสัญญาการค้า', 15, 1], access: ['ขอผ่านแดน', 25, 1], alliance: ['ขอเป็นพันธมิตร', 50, 1], vassal: ['ให้เขามาขึ้นกับเรา', 70, 1], submit: ['ขอขึ้นเป็นเมืองขึ้นของเขา', 0], china: ['ส่งทูตบรรณาการไปจีน', 0] };
+export const ASKS = { greet: ['ส่งสาส์นทำความรู้จัก', 0], pact: ['ขอทำสัญญาการค้า', 15, 1], access: ['ขอผ่านแดน', 25, 1], alliance: ['ขอเป็นพันธมิตร', 50, 1], vassal: ['ให้เขามาขึ้นกับเรา', 55, 1], submit: ['ขอขึ้นเป็นเมืองขึ้นของเขา', 0], china: ['ส่งทูตบรรณาการไปจีน', 0] };
 // [name, points, gold, honor lost when we break it by making war on them]
 export const PLEDGE = { oath: ['ถือน้ำสาบาน', 5, 0, 10], hostage: ['ถวายตัวประกัน', 15, 0, 20], marriage: ['ผูกดองด้วยการแต่งงาน', 20, 50, 20] };
 export const TRAITS = [['นักรบ', 'ดูกำลังทัพหนักกว่าอย่างอื่น'], ['พ่อค้า', 'ดูของกำนัลหนักกว่าอย่างอื่น'], ['ผู้ทรงธรรม', 'ดูชื่อเสียงและคำสัตย์หนักกว่าอย่างอื่น']];

@@ -196,7 +196,7 @@ function choose0(h, k, day, st, geo) {
 // ---------- เมืองของตัวเองและเมืองอิสระ (เอกสารออกแบบหัวข้อเดียวกัน) ตัวเลขเป็นค่าตั้งต้น ยังไม่ได้จูน ----------
 // ทาง 2ก เมืองขึ้น · 2ข อิสระตั้งแต่แรก · ทาง 3 ฉวยจังหวะตอนกรุงศรีอ่อนแอ (ตั้งแบบ 2ข โดยไม่ถูกเรียกส่วย)
 // ponytail: ทาง 1 (เจ้าเมืองแยกตัว) รอระบบยศ · เมืองขึ้นประกาศอิสระทีหลังได้ด้วยสงครามกู้เอกราชของ sim (declare ใส่เจ้าเหนือหัว)
-export const TOWN = { self: { days: 90, bots: 60, house: 5, fame: 2, arm: .1, call: .2, gold: 5 }, money: 1000, folk: 200, rice: 6, days: 180, bribe: 300, favor: 20, nearDays: 15, spot: .05, protect: 40, tribute: .2, fall: 3, parley: 12, force: 1.5, forceMin: 300, season: 90, fine: 50, recogGift: 100, crownGift: 500, crownFame: 50, equal: 80, post: 50, postGold: 2, envoy: 50, envoyGain: 5, chest: 100, chestGold: 10, lord: 'ayutthaya', id: 'hero' };
+export const TOWN = { self: { days: 90, bots: 90, house: 5, fame: 2, arm: .1, call: .2, gold: 5 }, money: 1000, folk: 200, rice: 6, days: 180, bribe: 300, favor: 20, nearDays: 15, spot: .05, protect: 40, tribute: .2, fall: 3, parley: 12, force: 1.5, forceMin: 300, season: 90, fine: 50, recogGift: 100, crownGift: 500, rajGift: 200, crownFame: 50, equal: 80, post: 50, postGold: 2, envoy: 50, envoyGain: 5, chest: 100, chestGold: 10, lord: 'ayutthaya', id: 'hero' };
 export const FOREIGN = ['dutch', 'france', 'britain', 'portugal'];
 export const TAX = { low: [.7, 'เบา', .005], mid: [1, 'ปกติ', 0], high: [1.3, 'หนัก', -.01] }, LEVY = { 4: [4, .0025], 6: [6, 0], 8: [8, -.005] };
 // กรุงศรีอ่อนแอ = ไม่มีฝ่ายนี้แล้ว หรือเมืองหลวงตกอยู่ในมือคนอื่น
@@ -333,16 +333,23 @@ export function appoint(st, h, who) { const T = h.town, P = T?.posts, A = h.aud 
   P.push(who); return { ok: true, text: note(h, st.day, `แต่งตั้ง${officer(st, h, who)}`) }; }
 // ขั้นอาณาจักร: เมืองที่ไม่ขึ้นกับใครสถาปนาเป็นอาณาจักรได้ 2 ทาง · self = ประกาศเอง กรุงศรีถือเป็นกบฏและจะยกทัพมาในหนึ่งฤดู (ถ้ายังมีกำลัง) · recog = ถวายของกำนัล TOWN.crownGift ให้กรุงศรีรับรอง
 // ได้ตำแหน่งข้าราชการเป็น POSTS.realm และชื่อเสียง TOWN.crownFame. ponytail: เสนาบดีสี่กรมและเมืองขึ้นของเราเองยังไม่มี
+// a market sells what the stores hold beyond SELL.keep, every month: the only way timber and stone turn into money (starting values)
+export const SELL = { keep: 100, wood: .5, stone: 1 };
+function sell(st, h) { const co = st.countries[TOWN.id], seat = st.settlements.find(t => t.prov === co.capital && t.seat), S = co.stock; if (!seat?.b.market || !S) return; let gain = 0; const sold = [];
+  for (const g of ['wood', 'stone']) { const n = Math.floor((S[g] || 0) - SELL.keep); if (n > 0) { S[g] -= n; gain += n * SELL[g] * seat.b.market; sold.push(`${g === 'wood' ? 'ไม้' : 'หิน'} ${n}`); } }
+  if (gain >= 1) note(h, st.day, `ตลาดขาย${sold.join(' ')}ที่เหลือใช้ (${apply(h, { money: Math.floor(gain) })})`); }
 export function crown(st, geo, h, way) { const T = h.town, co = st.countries[TOWN.id], lord = st.countries[TOWN.lord], no = reason => ({ ok: false, reason });
-  if (!T?.live || !co || camp(h) || T.stage === 'realm') return no('ต้องเป็นเมืองก่อน'); if (co.overlord) return no('ยังเป็นเมืองขึ้นอยู่ ต้องประกาศอิสระก่อน');
+  if (!T?.live || !co || camp(h) || T.stage === 'realm') return no('ต้องเป็นเมืองก่อน'); if (co.overlord && way !== 'raj') return no('ยังเป็นเมืองขึ้นอยู่ ขอให้เจ้าเหนือหัวยกขึ้นเป็นประเทศราช หรือประกาศอิสระก่อน');
+  if (way === 'raj') { const L = st.countries[co.overlord]; if (!L) return no('ต้องเป็นเมืองขึ้นของใครก่อน'); if (h.money < TOWN.rajGift) return no(`ของกำนัลต้องใช้ ${TOWN.rajGift} บาท (มี ${h.money})`); apply(h, { money: -TOWN.rajGift }); L.treasury += TOWN.rajGift; like(st, TOWN.id, co.overlord, 10); } else
   if (way === 'recog') { if (!lord || atWar(st, TOWN.id, TOWN.lord)) return no('ไม่มีกรุงศรีให้ไปขอ หรือกำลังรบกันอยู่'); if (h.money < TOWN.crownGift) return no(`ของกำนัลต้องใช้ ${TOWN.crownGift} บาท (มี ${h.money})`); apply(h, { money: -TOWN.crownGift }); lord.treasury += TOWN.crownGift; like(st, TOWN.id, TOWN.lord, 10); T.asked = T.known = true; }
   else if (lord && !atWar(st, TOWN.id, TOWN.lord)) { like(st, TOWN.id, TOWN.lord, -30); T.asked = T.known = true; T.punish = st.day + TOWN.season; }
   T.stage = 'realm'; T.posts ??= [...JOBS].slice(0, POSTS.town);
-  return { ok: true, text: note(h, st.day, `${h.name}สถาปนา${T.name}เป็นอาณาจักร ${way === 'recog' ? 'กรุงศรีส่งราชสาส์นรับรอง' : lord && T.punish ? `กรุงศรีประกาศว่าเป็นกบฏ ทัพปราบจะออกในราว ${TOWN.season} วัน` : 'ไม่มีใครขวาง'} แต่งตั้งข้าราชการได้ ${POSTS.realm} ตำแหน่ง (${apply(h, { fame: TOWN.crownFame })})`) }; }
+  return { ok: true, text: note(h, st.day, `${h.name}สถาปนา${T.name}เป็นอาณาจักร ${way === 'raj' ? `${st.countries[co.overlord].name}ยกขึ้นเป็นประเทศราช ยังส่งส่วยเหมือนเดิม` : way === 'recog' ? 'กรุงศรีส่งราชสาส์นรับรอง' : lord && T.punish ? `กรุงศรีประกาศว่าเป็นกบฏ ทัพปราบจะออกในราว ${TOWN.season} วัน` : 'ไม่มีใครขวาง'} แต่งตั้งข้าราชการได้ ${POSTS.realm} ตำแหน่ง (${apply(h, { fame: TOWN.crownFame })})`) }; }
 // ทุกต้นเดือนหลัง monthEnd: ผลของภาษีและการเกณฑ์ต่อพลเมือง สถานีการค้า และท่าทีของกรุงศรีต่อเมืองอิสระ คืนข้อความข่าว (ถ้ามี)
 export function townMonth(st, geo, h) {
   const T = h.town, co = st.countries[TOWN.id]; if (!T?.live) return; if (co) co.ruler = h.name;
   if (!co || !st.provinces.some(p => p.owner === TOWN.id)) { T.live = false; T.lost = true; if (st.player === TOWN.id) st.player = null; return note(h, st.day, `${T.name}ไม่ใช่ของคุณอีกแล้ว คุณกลับเป็นสามัญชน`); }
+  sell(st, h);
   if (T.self) co.manpower = Math.max(co.manpower, Math.max(TOWN.self.bots, Math.round((st.settlements.find(t => t.prov === co.capital && t.seat)?.pop || 0) * TOWN.self.call)) - st.queue.reduce((n, q) => n + (q.by === TOWN.id && q.men || 0), 0));
   // ครัวเรือนที่ชักชวนมาได้หลังตั้งเมือง ย้ายเข้าเมืองตอนต้นเดือน (เมืองโตจากชื่อเสียงและผู้ติดตาม)
   if (h.folk > 0) { const seat = st.settlements.find(t => t.prov === co.capital && t.seat), n = h.folk * TOWN.self.house; if (seat) { seat.pop += n; h.folk = 0; note(h, st.day, `ผู้ติดตามย้ายเข้า${T.name} ${n} คน`); } }
