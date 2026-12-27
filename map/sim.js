@@ -2,7 +2,7 @@
 // geo = static geography (provinces + adjacency), state = everything that changes. step() advances one day.
 // The only ways to change state are step() and command(); both are checked by invariants() in the tests.
 
-import { terrainAt, elevAt, wetAt, inBox, DES, STP, onRiver, wallAt, ferries, byRiver } from './terrain.js'; import { HULLS, kindOf, techOf, newer, mixOf, sumMix, mixVal, valOf, clip, hits, doctrine } from './navy.js'; import { RK, roleOf, strike, lacking } from './arms.js';
+import { terrainAt, elevAt, wetAt, inBox, DES, STP, onRiver, wallAt, ferries, byRiver } from './terrain.js'; import { HULLS, kindOf, techOf, newer, mixOf, sumMix, mixVal, valOf, clip, hits, doctrine } from './navy.js'; import { ROLES, RK, roleOf, strike, lacking } from './arms.js';
 // Terrain of a province = terrain at its seat (terrain.js, the formulas that paint the map). Every number is a multiplier, missing = 1:
 // cap = how big a town can get, grow = town growth, def = defender's edge in battle and siege length, march = road length through it, sick = outbreak risk,
 // hide = chance a month that a far capital hears of an unannounced free town (hero.js). ponytail: one terrain per province, taken at the seat; starting values, tune here
@@ -188,6 +188,10 @@ export const supplyOf = (st, a) => Math.min(...Object.keys(a.units).map(u => { c
 // the monsoon (May-October) doubles attrition across monsoon Asia: fever and mud. ponytail: one box, no other climates
 export const monsoon = (st, seat) => { const m = new Date(Date.UTC(st.year0 || 1764, 0, 1) + st.day * 864e5).getUTCMonth(); return m >= 4 && m <= 9 && seat.lon > 60 && seat.lon < 150 && seat.lat > -10 && seat.lat < 30; };
 // a coastal army is fed from the sea while its realm has ships for it and no blockade
+// the realm's supply net (Hearts of Iron 4, kept simple): lands of ours and our friends joined to the capital by land, or by sea from port to port while no enemy blockades us. Land cut off from it feeds no army
+export function netOf(st, geo, id) { const co = st.countries[id], ok = new Set([id, ...allies(st, id)]), mine = i => ok.has(st.provinces[i].controller), seen = new Set(); if (!mine(co.capital)) return i => mine(i); const go = [co.capital]; seen.add(co.capital); let sea = co.blockade > st.day;
+  while (go.length) { const i = go.pop(), next = geo.adj[i].map(e => e[0]); if (!sea && geo.seats[i].coast) { sea = true; st.provinces.forEach((p, j) => { if (geo.seats[j].coast) next.push(j); }); } for (const j of next) if (!seen.has(j) && mine(j)) { seen.add(j); go.push(j); } }
+  return i => seen.has(i); }
 const seaFed = (st, geo, a) => { const co = st.countries[a.owner]; return geo.seats[a.prov].coast && !(co.blockade > st.day) && co.ships * RULES.shipMen >= armyMen(a); };
 // weight on the road: up to marchFree men walk armySpeed km a day, every tenfold more loses marchDrag of it (10,000 = 15 km, 100,000 = 10 km); ships carry any army at full speed. A month spent marching costs roadUpkeep more upkeep (carts, rice, buffaloes)
 export const RULES = { truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays: 5, marchFree: 1000, marchDrag: .25, roadUpkeep: .5, taxPerPop: .0003, court: .03, manpowerPerPop: .0005, manpowerCapPerPop: .05, popGrowth: .001, upkeepPer1000: .3, recruitDays: 30,
@@ -200,9 +204,9 @@ export const RULES = { truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays:
   shipMen: 100, shipCost: 2, shipDays: 60, shipSpeed: 80, seaKm: 600, ferryKm: 40, wetHit: .4, wetSiege: 1.5, wetDays: 5,
   // navy: a crossing past a bigger enemy fleet loses up to seaLoss of the army; warring fleets in reach fight monthly, the loser is blockaded (tax × blockadeTax)
   seaLoss: .3, escort: .5, shore: .25, shoreGun: .015, refitDays: 60, fleetClash: .05, blockadeTax: .7,
-  // battles of squadrons (seaFights): a day's fire sinks seaKill of an equal foe and never more than seaDay of any side; a side breaks at seaBreak of its first strength; sailing squadrons meet within seaMeet km; a ship hits and stands shipTech times better for every step of tech, guns with rounds shipVolley times harder; a gun ship burns shipAmmo rounds a day; crew men a ship; shipWood timber a hull in the traveller's town;
+  // battles of squadrons (seaFights): a day's fire sinks seaKill of an equal foe and never more than seaDay of any side; a side breaks at seaBreak of its first strength; sailing squadrons meet within seaMeet km; a ship hits and stands shipTech times better for every step of tech, guns with rounds shipVolley times harder; a gun ship counts as shipKit men with guns; crew men a ship; shipWood timber a hull in the traveller's town;
   // a realm at war sends foeShips times our ships (at least foeShipsMin, at most half its own) and rests seaRest days after a defeat
-  seaKill: .1, seaDay: .3, seaBreak: .4, seaMeet: 100, shipVolley: 8, shipAmmo: .5, airFuel: .5, shipNew: .25, drill: .05, landDay: .1, crewShip: 10, shipWood: 10, foeShips: 1.5, foeShipsMin: 3, seaRest: 180,
+  seaKill: .1, seaDay: .3, seaBreak: .4, seaMeet: 100, shipVolley: 8, airFuel: .5, shipNew: .25, drill: .05, landDay: .1, crewShip: 10, shipWood: 10, foeShips: 1.5, foeShipsMin: 3, seaRest: 180,
   goodTrade: 4, goodFood: .25, ironDiscount: .3,
   // trade routes: a ship on a route pays tradeShip a month, more the farther it sails (× 1 + km/tradeFar, at most tradeFarMax) and × tradeMix when the two ports sell different goods; tradeCap ships a route; the other port's realm earns tradeShare of it
   tradeShip: .25, tradeCap: 10, tradeFar: 1500, tradeFarMax: 3, tradeMix: 1.5, tradeShare: .5,
@@ -229,7 +233,7 @@ export const RULES = { truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays:
   factoryGold: 4, factoryChance: .05, gunsDiscount: .2, chinaDays: 360, chinaShips: 3, chinaWreck: .15, chinaProfit: 120,
   // caravans: a land route costs caravanCost a caravan (caravanCap at most), pays caravanRate of what a ship would, and loses a caravan to bandits banditRisk per 1000 km a month (half with our army at home)
   caravanCost: 10, caravanCap: 5, caravanRate: .8, banditRisk: .03,
-  colonyYear: 1820, colonyGap: 2, colonyEnd: 1945, westTech: [[1820, 5], [1870, 6], [1910, 7], [1950, 8]], colonyChance: .45, colonyForce: 2.5, colonyMin: 8000, aiDeals: .08, aiDealKm: 1500, envoyKm: 400, workPer: 2, toolCut: .15, stockCap: 2000, ammoPer: .01, ammoKit: 20, volley: 3, dry: .3, fuelKit: 20, stall: .3, worksPop: 5000, genXp: 15, genMax: 5, aiBuild: 1500, stewardMin: 150, warChance: .03, warMinDays: 180, offerDays: 60, vassalTax: .1, generalCost: 20, aiRecruit: 3000, harvest: .02, plague: .003,
+  colonyYear: 1820, colonyGap: 2, colonyEnd: 1945, westTech: [[1820, 5], [1870, 6], [1910, 7], [1950, 8]], colonyChance: .45, colonyForce: 2.5, colonyMin: 8000, aiDeals: .08, aiDealKm: 1500, envoyKm: 400, workPer: 2, toolCut: .15, stockCap: 2000, wear: .05, shipKit: 20, lineOut: 200, lineCost: 25, effStart: .4, effUp: .1, effSwap: .7, lineTurn: .34, lineFocus: .7, short: .5, kitShare: .6, lowHit: [1, .8, .5], lowRest: [1, .5, .2], volley: 3, dry: .3, fuelKit: 20, stall: .3, worksPop: 5000, genXp: 15, genMax: 5, aiBuild: 1500, stewardMin: 150, warChance: .03, warMinDays: 180, offerDays: 60, vassalTax: .1, generalCost: 20, aiRecruit: 3000, harvest: .02, plague: .003,
   // disease (monthly): an outbreak lasts sickMonths in a province, kills sickToll of its people a month and may jump to each neighbour (land: spreadLand, port to port by sea: spreadSea; ×2 from or to a city);
   // a recovered province is immune for immuneDays. Armies in a sick province, or besieging longer than siegeSickDays, lose sickArmy a month
   prospectCost: 40, prospectDays: 60, prospectOdds: .2, plotCost: 50, plotWorks: .7, plotCaught: .4, loreCost: 150, loreDays: 180, strainCost: 30, strainLeak: .2, strainDays: 730,
@@ -289,7 +293,7 @@ const MAKER = { wood: 'sawmill', stone: 'quarry' };
 export function getMat(st, by, g) { const k = MAKER[g], B = BUILDINGS[k], own = st.settlements.filter(s => st.provinces[s.prov].controller === by), lv = own.reduce((n, s) => n + (s.b[k] || 0), 0), q = st.queue.find(q => q.kind === 'build' && q.by === by && q.building === k && q.due > st.day);
   if (lv) return `รอ${B.name}ส่ง${STOCK[g]} เดือนละ ${B.out[1] * lv * (st.countries[by].know?.[{ wood: 'forestry', stone: 'masonry' }[g]] ? 1.5 : 1)}`;
   return q ? `รอ${B.name}สร้างเสร็จในอีก ${Math.ceil(q.due - st.day)} วัน` : `ต้องสร้าง${B.name}ก่อน`; }
-export const STOCK = { wood: 'ไม้', stone: 'หิน', ammo: 'กระสุน', fuel: 'เชื้อเพลิง' };
+export const STOCK = { wood: 'ไม้', stone: 'หิน', fuel: 'เชื้อเพลิง' };
 export const BUILDINGS = {
   farm: { name: 'ไร่นา', cost: 15, days: 60, cap: 5000, growth: 1 },
   market: { name: 'ตลาด', cost: 30, days: 90, cap: 3000, tax: .25 },
@@ -303,7 +307,7 @@ export const BUILDINGS = {
   telegraph: { name: 'โทรเลข', cost: 80, days: 120, tech: 6, note: 'ตั้งในเมืองหลวง: คณะทูตไปถึงในวันเดียว' }, power: { name: 'โรงไฟฟ้า', cost: 120, days: 180, tech: 7, cap: 20000, note: 'เมืองเลี้ยงคนได้อีก 20,000 ต่อระดับ' },
   // hand: built only by the player's realm, with its own hands. out = [stock item, amount per level per month] into co.stock; the smithy's tools cut the labour of every build
   sawmill: { name: 'โรงเลื่อย', cost: 10, days: 30, hand: true, out: ['wood', 20], note: 'ได้ไม้ 20 ต่อเดือนต่อระดับ' }, quarry: { name: 'บ่อหิน', cost: 15, days: 45, hand: true, out: ['stone', 10], note: 'ได้หิน 10 ต่อเดือนต่อระดับ' },
-  arsenal: { name: 'โรงกระสุน', cost: 30, days: 60, tech: 3, out: ['ammo', 100], note: 'ทำกระสุน 100 ต่อเดือนต่อระดับ ให้หน่วยปืนของแคว้น' },
+  arsenal: { name: 'โรงงานอาวุธ', cost: 30, days: 60, tech: 3, note: 'ผลิตอาวุธเข้าคลัง แบ่งสายตามที่ทัพขาด ผลิตเดือนละราว 200 ชุดต่อระดับเมื่อเดินเต็มกำลัง' },
   refinery: { name: 'โรงกลั่นน้ำมัน', cost: 60, days: 120, tech: 6, good: 'oil', out: ['fuel', 100], note: 'กลั่นเชื้อเพลิง 100 ต่อเดือนต่อระดับ ให้ยานเกราะและเครื่องบิน (ต้องมีน้ำมัน)' },
   smithy: { name: 'โรงตีเหล็ก', cost: 20, days: 60, hand: true, note: 'ทำเครื่องมือ: งานก่อสร้างใช้คนน้อยลง 15% ต่อระดับ' },
   university: { name: 'มหาวิทยาลัย', cost: 150, days: 240, tech: 8, note: 'ค่าค้นคว้าถูกลง 15% ต่อระดับ' },
@@ -375,7 +379,7 @@ function intercept(st, geo, a, ev, from) { // an army landing after a crossing: 
 export const navyOf = (st, id) => { const co = st.countries[id]; return id === st.player ? { n: co.ships, k: clip({ ...co.kinds }, co.ships) } : doctrine(id, hullTech(co), co.ships); };
 const lying = (st, id, i) => (st.countries[id].squads || []).filter(q => !q.due && !q.flee && !q.n0 && q.at === i), escort = (st, id, ...at) => at.some(i => lying(st, id, i).length);
 // the guns of our squadrons off a coast help our army ashore there: big ships of tech 3+ with rounds, up to RULES.shore
-export const shoreGuns = (st, side, prov) => 1 + Math.min(RULES.shore, RULES.shoreGun * [...new Set(side.map(a => a.owner))].filter(id => ammoOf(st, id) > 0).flatMap(id => lying(st, id, prov)).reduce((n, q) => n + Object.entries(mixOf(q)).reduce((k, [c, x]) => k + (HULLS[kindOf(c)].v > 1 && techOf(c) > 2 ? x * HULLS[kindOf(c)].v : 0), 0), 0));
+export const shoreGuns = (st, side, prov) => 1 + Math.min(RULES.shore, RULES.shoreGun * [...new Set(side.map(a => a.owner))].flatMap(id => lying(st, id, prov).map(q => [q, armed(st, id).guns])).reduce((n, [q, g]) => n + g * Object.entries(mixOf(q)).reduce((k, [c, x]) => k + (HULLS[kindOf(c)].v > 1 && techOf(c) > 2 ? x * HULLS[kindOf(c)].v : 0), 0), 0));
 // ---------- squadrons at war: they meet on the sea or a big river and fight a round a day; numbers, tech, rounds and the admiral decide, the player only chooses to fight or withdraw ----------
 export const harbour = (geo, i) => { const s = geo.seats[i]; return !!s && (s.coast || (s.river ??= byRiver(s.lon, s.lat))); };
 export const homePort = (st, geo, id) => { const cap = st.countries[id]?.capital, own = i => st.provinces[i]?.controller === id && harbour(geo, i); if (own(cap)) return cap;
@@ -383,7 +387,7 @@ export const homePort = (st, geo, id) => { const cap = st.countries[id]?.capital
 // the same rules as the army on land (fire, strength): each ship hits by the tech it was built with, ships of tech 3+ need rounds, aircraft carriers need fuel, and goods, admiral and temper count for the whole fleet
 export const hullTech = co => { let t = co.tech.land; while (t > 2 && lacks(co, t).length) t--; return t; }; // like UNIT_TYPES: no oil in our land, no ships that need oil
 export const hullCost = (co, hull) => HULLS[hull].v * (1 + RULES.shipNew * (hullTech(co) - 2)); // in ships of tech 2: newer ships cost more, as newer soldiers do
-const seaFire = (st, id) => c => (techOf(c) < 3 ? 1 : ammoOf(st, id) > 0 ? RULES.shipVolley : RULES.dry) * (kindOf(c) === 'carrier' && fuelOf(st, id) <= 0 ? RULES.stall : 1);
+const seaFire = (st, id, g = armed(st, id).guns) => c => (techOf(c) < 3 ? 1 : volleyOf(g, RULES.shipVolley)) * (kindOf(c) === 'carrier' && fuelOf(st, id) <= 0 ? RULES.stall : 1);
 const seaLead = (st, id, l) => goodBonus(st, id) * l.reduce((n, q) => n + valOf(q) * (1 + .1 * (q.general?.skill || 0)) * natureOf(q).hit, 0) / (l.reduce((n, q) => n + valOf(q), 0) || 1);
 // what squadrons l of realm id would sink of the foe's in a day, by class
 const seaHits = (st, id, l, foe) => { const lead = seaLead(st, id, l), h = hits(sumMix(l), sumMix(foe), seaFire(st, id)); for (const c in h) h[c] *= lead; return h; }, sumOf = o => Object.values(o).reduce((a, b) => a + b, 0);
@@ -423,10 +427,10 @@ function seaDay(st, geo, ev) {
     const mix = sides.map(s => sumMix(s.l)), was = sides.map(s => s.l.reduce((k, q) => k + valOf(q), 0)), luck = sides.map(() => .7 + .6 * rnd(st));
     // a day never takes more than seaDay of a side; both sides are slowed by the same factor, so the better fleet keeps its edge
     const raw = sides.map((s, i) => { const h = seaHits(st, sides[1 - i].by, sides[1 - i].l, s.l), k = luck[1 - i] * RULES.seaKill * takeOf(s.l); for (const c in h) h[c] *= k; return h; }), slow = Math.min(1, RULES.seaDay / Math.max(...raw.map((h, i) => sumOf(h) / (was[i] || 1))));
-    sides.forEach((s, i) => { const co = st.countries[s.by], S = co.stock, guns = Object.entries(mix[i]).reduce((n, [c, x]) => n + (techOf(c) >= 3 ? x : 0), 0), air = Object.entries(mix[i]).reduce((n, [c, x]) => n + (kindOf(c) === 'carrier' ? x : 0), 0);
+    sides.forEach((s, i) => { const co = st.countries[s.by], S = co.stock, guns = gunShips(mix[i]), air = Object.entries(mix[i]).reduce((n, [c, x]) => n + (kindOf(c) === 'carrier' ? x : 0), 0);
       for (const q of s.l) { if (typeof q.hurt !== 'object') q.hurt = {}; const m = q.k = mixOf(q), v = valOf(q); for (const c in m) { const all = m[c]; q.hurt[c] = (q.hurt[c] || 0) + raw[i][c] * slow / HULLS[kindOf(c)].v * all / mix[i][c]; const n = Math.min(all, Math.floor(q.hurt[c])); if (!n) continue; q.hurt[c] -= n; q.n -= n; m[c] -= n; co.ships = Math.max(0, co.ships - n); if (co.kinds?.[c]) co.kinds[c] = Math.max(0, co.kinds[c] - n); }
         q.crew = (q.crew || 0) * valOf(q) / (v || 1); const g = q.general; if (g && (g.xp = (g.xp || 0) + 1) % RULES.genXp === 0 && g.skill < RULES.genMax) g.skill++; }
-      if (guns && S?.ammo > 0) { S.ammo = Math.max(0, S.ammo - guns * RULES.shipAmmo); if (!S.ammo) ev.push({ t: 'dry', by: s.by, prov: s.l[0].at }); }
+      if (guns) wearOut(st, s.by, { foot: 0, shock: 0, anti: 0, guns: guns * RULES.shipKit }, ev, s.l[0].at);
       if (air && S?.fuel > 0) { S.fuel = Math.max(0, S.fuel - air * RULES.airFuel); if (!S.fuel) ev.push({ t: 'dry', what: 'fuel', by: s.by, prov: s.l[0].at }); } });
     const n = sides.map(s => s.l.reduce((k, q) => k + q.n, 0)), n0 = sides.map(s => s.l.reduce((k, q) => k + q.n0, 0)), left = sides.map(s => s.l.reduce((k, q) => k + valOf(q), 0) / s.l.reduce((k, q) => k + q.v0, 0)); if (Math.min(...left) > RULES.seaBreak) continue;
     const tired = i => left[i] - sides[i].l.reduce((k, q) => k + Object.keys(q.hurt).reduce((x, c) => x + q.hurt[c] * HULLS[kindOf(c)].v, 0), 0) / sides[i].l.reduce((k, q) => k + q.v0, 0), L = tired(0) < tired(1) ? 0 : 1, win = sides[1 - L], lose = sides[L], co = st.countries[lose.by], home = homePort(st, geo, lose.by), guard = lose.l.some(q => !q.due && q.at === home), kept = [win, lose].map(s => sumMix(s.l));
@@ -471,19 +475,54 @@ function fleets(st, geo, ev) {
 const engaged = (st, a) => !a.retreat && st.armies.some(o => o.prov === a.prov && !o.retreat && atWar(st, a.owner, o.owner));
 // fighting power: each unit type counts with its own weapon tech (×1.3 per level, same scale as the old power sheet)
 const goodBonus = (st, id) => { const g = st.countries[id]?.goods || []; return 1 + (g.includes('elephants') ? .1 : 0) + (g.includes('horses') ? .05 : 0); };
-// ammunition (the user's rule: new weapons crush old ones, limited by rounds from the player's own works; out of rounds = lose).
-// A gun unit (tech 3+) fires RULES.volley times as hard while its realm's co.stock.ammo lasts and only RULES.dry as hard without; each battle day uses RULES.ammoPer a man.
-// The user's decision (26 Dec): every realm plays by this rule, not only the player. A realm's rounds come from its own arsenals (buildNext), the guns it starts with carry RULES.ammoKit days.
-// ponytail: armies of no realm (no country entry) have no works, so their guns are always dry
+// weapons like Hearts of Iron 4 (the user's decision, 27 Dec: there is no ammunition, running dry only means the works cannot keep up; replaces the store of rounds).
+// co.arms = kits of weapons the realm holds for each kind of soldier (carried and in store together), one kit a man of tech 3+, RULES.shipKit a gun ship. Battles wear out RULES.wear of a kit a man a day.
+// While kits >= men the guns fire in full (RULES.volley); below that they weaken step by step down to RULES.dry. Works (arsenal) fill the store by production lines. Same rule for every realm.
+// ponytail: kits are not told apart by tech and are counted for the whole realm, not army by army; an army that is cut off suffers through a.low instead
 export const gunMen = (st, a) => Object.entries(a.units).reduce((m, [u, v]) => m + (unitOf(st, u).tech >= 3 ? v : 0), 0);
-export const ammoOf = (st, id = st.player) => st.countries[id]?.stock?.ammo || 0;
+const gunsBy = (st, l) => { const o = { foot: 0, shock: 0, anti: 0, guns: 0 }; for (const a of l) for (const u in a.units) { const U = unitOf(st, u); if (U.tech >= 3) o[roleOf(U)] += a.units[u]; } return o; };
+const gunShips = m => Object.entries(m).reduce((n, [c, x]) => n + (techOf(c) >= 3 ? x : 0), 0);
+export const needOf = (st, id) => { const o = gunsBy(st, st.armies.filter(a => a.owner === id)), co = st.countries[id]; if (co?.ships > 0 && co.tech?.land >= 3) o.guns += gunShips(mixOf(navyOf(st, id), hullTech(co))) * RULES.shipKit; return o; };
+// the share of its guns each kind has weapons for, 0 to 1 (a save from before the works: rounds in store = armed)
+export const armed = (st, id) => { const co = st.countries[id], n = co?.arms && needOf(st, id); return Object.fromEntries(RK.map(k => [k, n ? n[k] > 0 ? Math.min(1, co.arms[k] / n[k]) : 1 : co?.stock?.ammo > 0 ? 1 : 0])); };
+export const armedAll = (st, id = st.player) => { const n = needOf(st, id), k = armed(st, id), all = sumOf(n); return all ? RK.reduce((x, r) => x + n[r] * k[r], 0) / all : 1; };
+const spareBy = (st, id) => { const n = needOf(st, id), A = st.countries[id]?.arms; return Object.fromEntries(RK.map(k => [k, A ? Math.max(0, A[k] - n[k]) : 0])); };
+export const spareArms = (st, id = st.player) => { const A = st.countries[id]?.arms; return A ? Math.round(sumOf(A) - sumOf(needOf(st, id))) : 0; }; // below 0 = the works are behind
+// battle days until the first kind runs short if every gun fought and no works helped
+export const gearDays = (st, id = st.player) => { const n = needOf(st, id), A = st.countries[id]?.arms; return Math.min(...RK.map(k => n[k] > 0 ? A ? Math.max(0, Math.floor((A[k] - n[k]) / (n[k] * RULES.wear))) : 0 : Infinity)); };
+export const factories = (st, id) => st.settlements.reduce((n, t) => n + (t.b.arsenal && st.provinces[t.prov].controller === id ? t.b.arsenal * Math.max(1, t.pop / RULES.worksPop) : 0), 0);
+const canArm = (st, id) => { const co = st.countries[id]; return co?.stock?.ammo > 0 || sumOf(co?.arms || {}) > 0 || factories(st, id) > 0; };
+export { canArm };
+// every morning: new gun soldiers and ships come with the kits they were bought with, the dead take theirs along. An old save's rounds become kits
+function muster(st) {
+  for (const [id, co] of Object.entries(st.countries)) { const n = needOf(st, id), was = co.kits;
+    if (!co.arms) { const all = sumOf(n), left = co.stock?.ammo; co.arms = Object.fromEntries(RK.map(k => [k, left === 0 ? 0 : left == null ? n[k] * 2 : n[k] + left * 5 * (all ? n[k] / all : +(k === 'foot'))])); if (co.stock) delete co.stock.ammo; }
+    else for (const k of RK) { const d = n[k] - (was?.[k] ?? n[k]); if (d) co.arms[k] = Math.max(0, co.arms[k] + (d > 0 ? d : d * Math.min(1, co.arms[k] / (was[k] || 1)))); }
+    co.kits = n; } }
+// a day's fighting: worn-out kits by kind; the realm hears once when a kind falls behind
+function wearOut(st, id, by, ev, prov) { const co = st.countries[id], A = co?.arms; if (!A) return 0; const n = needOf(st, id); let used = 0;
+  for (const k of RK) { const x = Math.min(A[k], by[k] * RULES.wear); if (!x) continue; if (A[k] >= n[k] && A[k] - x < n[k]) ev.push({ t: 'dry', what: 'arms', by: id, prov, role: k }); A[k] -= x; used += x; } return used; }
+// what a line makes: the newest weapon of its kind our tech and goods allow
+export const lineUnit = (co, k) => Object.keys(UNIT_TYPES).filter(u => { const U = UNIT_TYPES[u]; return roleOf(U) === k && U.tech >= 3 && U.tech <= co.tech.land && !lacks(co, U.tech).length; }).sort((a, b) => UNIT_TYPES[b].tech - UNIT_TYPES[a].tech)[0];
+// the lines share the works out by what the army lacks (or most to co.focus, the player's choice). co.lines[kind] = { s: share, e: efficiency, u: weapon }
+// a line gets better every month it keeps on (effUp), newly joined works start at effStart and a newer weapon costs part of the skill (effSwap)
+export function lineShares(st, id) { const co = st.countries[id], n = needOf(st, id), can = RK.filter(k => lineUnit(co, k)), w = Object.fromEntries(RK.map(k => [k, can.includes(k) ? n[k] * Math.max(.4, 2 - (co.arms?.[k] || 0) / (n[k] || 1)) ** 3 : 0])); let all = sumOf(w); if (!all && can.length) { w[can[0]] = 1; all = 1; }
+  const f = can.includes(co.focus) ? co.focus : null; return Object.fromEntries(RK.map(k => { const x = all ? w[k] / all : 0; if (!f) return [k, x]; const rest = all - w[f]; return [k, k === f ? rest ? RULES.lineFocus : 1 : rest ? (1 - RULES.lineFocus) * w[k] / rest : 0]; })); }
+export const lineMakes = (st, id, k, f = factories(st, id)) => { const co = st.countries[id], L = co.lines?.[k], u = lineUnit(co, k); return L && u ? f * RULES.lineOut * L.s * L.e * (co.goods?.includes('iron') ? 1 : RULES.short) / (UNIT_TYPES[u].cost / RULES.lineCost) : 0; };
+function produce(st, id, co) {
+  const f = factories(st, id); if (!f || !co.arms) return; const want = lineShares(st, id), n = needOf(st, id), first = !co.lines; co.lines ??= {};
+  for (const k of RK) { const L = co.lines[k] ??= { s: 0, e: RULES.effStart }, u = lineUnit(co, k), to = first ? want[k] : L.s + (want[k] - L.s) * RULES.lineTurn; if (to > L.s) L.e = (L.e * L.s + RULES.effStart * (to - L.s)) / to; L.s = to < .005 ? 0 : to; if (L.u && u && u !== L.u) L.e *= RULES.effSwap; L.u = u;
+    const make = lineMakes(st, id, k, f); if (make > 0) { co.arms[k] = Math.max(co.arms[k], Math.min(Math.max(RULES.stockCap, 2 * n[k]), co.arms[k] + make)); L.e = Math.min(1, L.e + RULES.effUp); } } }
+// training a man takes his kit from the store first; what the store lacks is bought with him (kitShare of the price)
+export const recruitCost = (st, id, U, men, spare = spareBy(st, id)) => { const from = U.tech >= 3 ? Math.min(men, spare[roleOf(U)]) : 0; return { cost: Math.ceil(PRICE.recruit(st.countries[id], U, men) * (1 - RULES.kitShare * from / men)), from }; };
+const volleyOf = (k, full) => RULES.dry + (full - RULES.dry) * k;
 // fuel (the user's choice, 26 Dec: like Hearts of Iron, kept simple): one more store, co.stock.fuel, made in a refinery. Only units with a `fuel` number drink it
 // (per man for each day the army marches or fights; standing still is free). Out of fuel the vehicles stall: they hit RULES.stall as hard and march RULES.stall as fast, the foot soldiers beside them fight on as before.
 // ponytail: the game's only vehicle today is armor (.1 a man, about 1 a tank with its crew and train). The battle-field thread's units drink per vehicle: tank 1, heli 2, jet 4; give them `fuel` when they join UNIT_TYPES
 export const fuelUse = (st, a) => Object.entries(a.units).reduce((m, [u, v]) => m + v * (unitOf(st, u).fuel || 0), 0);
 export const fuelOf = (st, id = st.player) => st.countries[id]?.stock?.fuel || 0;
 const burn = (st, a, ev) => { const use = fuelUse(st, a), S = st.countries[a.owner]?.stock; if (!use || !(S?.fuel > 0)) return; S.fuel = Math.max(0, S.fuel - use); if (!S.fuel) ev.push({ t: 'dry', what: 'fuel', by: a.owner, prov: a.prov }); };
-const fire = (st, a, u) => { const U = unitOf(st, u); return (U.tech < 3 ? 1 : ammoOf(st, a.owner) > 0 ? RULES.volley : RULES.dry) * (U.fuel && fuelOf(st, a.owner) <= 0 ? RULES.stall : 1); };
+const fire = (st, a, u, K) => { const U = unitOf(st, u); return (U.tech < 3 ? 1 : volleyOf(K[roleOf(U)], RULES.volley)) * (U.fuel && fuelOf(st, a.owner) <= 0 ? RULES.stall : 1); };
 // a general's nature (the user's rule: the player gives no orders in battle, the outcome is the tech and the general): hit = how hard his army strikes, take = how much it suffers.
 // He gains a skill level every RULES.genXp battle days up to RULES.genMax. A general from an old save has no trait and fights as before. Numbers are starting values
 export const NATURE = { bold: { name: 'ใจร้อน', hit: 1.2, take: 1.15, say: 'สั่งบุกทันทีไม่รอดูเชิง' }, calm: { name: 'สุขุม', hit: 1, take: .85, say: 'ตั้งแนวมั่นแล้วค่อยขยับ' }, wary: { name: 'ระวังตัว', hit: .9, take: .75, say: 'สั่งรักษาแนว ไม่ยอมเสียคนโดยไม่จำเป็น' } };
@@ -494,7 +533,7 @@ export const wet = (st, a) => a.wet != null && st.day - a.wet <= RULES.wetDays;
 const ferry = (st, geo, a, from, to) => { if (geo.adj[from].find(e => e[0] === to)?.[2]) a.wet = st.day; };
 // a general adds 10% per skill level
 // with the foe's armies also by who beats whom (arms.js): foot against foot is the plain sum
-const powers = (st, side) => { const out = { foot: 0, shock: 0, anti: 0, guns: 0 }; for (const a of side) { const k = (wet(st, a) ? RULES.wetHit : 1) * goodBonus(st, a.owner) * (1 + .1 * (a.general?.skill || 0)) * natureOf(a).hit; for (const [u, v] of Object.entries(a.units)) out[roleOf(unitOf(st, u))] += k * v * fire(st, a, u) * 1.3 ** (unitOf(st, u).tech - 2); } return out; };
+const powers = (st, side) => { const out = { foot: 0, shock: 0, anti: 0, guns: 0 }, KS = {}; for (const a of side) { const K = KS[a.owner] ??= armed(st, a.owner), k = RULES.lowHit[a.low || 0] * (wet(st, a) ? RULES.wetHit : 1) * goodBonus(st, a.owner) * (1 + .1 * (a.general?.skill || 0)) * natureOf(a).hit; for (const [u, v] of Object.entries(a.units)) out[roleOf(unitOf(st, u))] += k * v * fire(st, a, u, K) * 1.3 ** (unitOf(st, u).tech - 2); } return out; };
 export const rolesOf = (st, side) => { const out = { foot: 0, shock: 0, anti: 0, guns: 0 }; for (const a of side) for (const [u, v] of Object.entries(a.units)) out[roleOf(unitOf(st, u))] += v; return out; };
 const blows = (st, side, foe) => strike(powers(st, side), rolesOf(st, foe)); // how hard side hits each kind of the foe
 export const strength = (st, side, foe) => sumOf(foe ? blows(st, side, foe) : powers(st, side));
@@ -775,18 +814,20 @@ export function command(st, geo, c) {
       if (!(men >= 100)) return no('เกณฑ์ขั้นต่ำ 100 นาย');
       if (u.tech > co.tech.land) return no(`เทคอาวุธยังไม่ถึงระดับ ${u.tech}`);
       if (lacks(co, u.tech).length) return no(`หน่วยเทค ${u.tech} ต้องคุมแหล่ง${lacks(co, u.tech).join(' และ ')}ก่อน`);
-      const cost = PRICE.recruit(co, u, men);
+      const { cost, from } = recruitCost(st, c.by, u, men);
       if (co.manpower < men) return no(`กำลังพลสำรองไม่พอ (มี ${co.manpower})`);
       if (co.treasury < cost) return no(`เงินไม่พอ (ต้องใช้ ${cost} มี ${Math.floor(co.treasury)})`);
-      co.manpower -= men; co.treasury -= cost;
+      co.manpower -= men; co.treasury -= cost; if (from) co.arms[roleOf(u)] -= from;
       st.queue.push({ kind: 'recruit', by: c.by, prov: c.prov, unit: c.unit, men, start: st.day, due: st.day + RULES.recruitDays }); return { ok: true, days: RULES.recruitDays, cost };
     }
     case 'refit': { // { by, what: 'army' | 'ships' }
       const co = st.countries[c.by], ships = c.what === 'ships'; if (!co) return no('ไม่พบฝ่าย'); if (st.queue.some(q => q.kind === 'refit' && q.by === c.by && q.what === c.what)) return no('กำลังเปลี่ยนรุ่นอยู่แล้ว รอชุดนี้เสร็จก่อน');
-      const { swaps, wood, cost } = refitPlan(st, c.by, c.what), hero = ships && st.hero && c.by === st.player; if (!swaps.length) return no(ships ? 'เรือเป็นรุ่นล่าสุดที่ต่อได้แล้ว' : 'ทหารใช้อาวุธรุ่นล่าสุดที่มีกระสุนใช้แล้ว');
+      const { swaps, wood, cost, draw } = refitPlan(st, c.by, c.what), hero = ships && st.hero && c.by === st.player; if (!swaps.length) return no(ships ? 'เรือเป็นรุ่นล่าสุดที่ต่อได้แล้ว' : 'ทหารใช้อาวุธรุ่นล่าสุดที่เรามีแล้ว');
       if (ships && homePort(st, geo, c.by) < 0) return no('ไม่มีท่าให้เรือเข้าอู่'); if (hero ? (co.stock?.wood || 0) < wood : co.treasury < cost) return no(hero ? `ไม้ไม่พอ (ต้องใช้ ${wood} มี ${Math.floor(co.stock?.wood || 0)})` : `เงินไม่พอ (ต้องใช้ ${cost} มี ${Math.floor(co.treasury)})`);
-      if (hero) co.stock.wood -= wood; else co.treasury -= cost; st.queue.push({ kind: 'refit', by: c.by, what: c.what, swaps, start: st.day, due: st.day + RULES.refitDays }); return { ok: true, days: RULES.refitDays, cost: hero ? 0 : cost };
+      if (hero) co.stock.wood -= wood; else co.treasury -= cost; for (const k in draw || {}) if (draw[k]) co.arms[k] -= draw[k]; st.queue.push({ kind: 'refit', by: c.by, what: c.what, swaps, start: st.day, due: st.day + RULES.refitDays }); return { ok: true, days: RULES.refitDays, cost: hero ? 0 : cost };
     }
+    case 'lines': { // { by, focus: a kind of arms.js ROLES, or none = share by what the army lacks }
+      const co = st.countries[c.by]; if (!co) return no('ไม่พบฝ่าย'); if (c.focus && !lineUnit(co, c.focus)) return no('ยังผลิตอาวุธแบบนี้ไม่ได้ เทคหรือแร่ไม่พอ'); if (c.focus) co.focus = c.focus; else delete co.focus; return { ok: true, note: c.focus ? `โรงงานเน้นอาวุธของ${ROLES[c.focus].name}` : 'โรงงานแบ่งสายผลิตตามที่ทัพขาด' }; }
     case 'found': { // { by, lon, lat, name? } a new village anywhere on land we own or on unowned land next to ours
       const co = st.countries[c.by], pv = geo.provAt(c.lon, c.lat), p = st.provinces[pv];
       if (!co) return no('ไม่พบฝ่าย'); if (c.by === st.player && !inRegion(+c.lon, +c.lat)) return no(FAR); if (!p) return no('ตั้งหมู่บ้านในทะเลไม่ได้');
@@ -897,8 +938,8 @@ export function command(st, geo, c) {
 // ---------- one day ----------
 export function step(st, geo) {
   const ev = []; st.day++;
-  // rounds are counted from the first day (also in an old save, and for a realm born later): the guns a realm's armies already carry come with RULES.ammoKit battle days of fire, every later round is made in an arsenal
-  for (const id in st.countries) { const co = st.countries[id], mine = f => st.armies.reduce((n, a) => n + (a.owner === id ? f(st, a) : 0), 0); if (co.stock?.ammo == null) (co.stock ??= {}).ammo = Math.ceil(mine(gunMen) * RULES.ammoPer * RULES.ammoKit); if (co.stock.fuel == null) co.stock.fuel = Math.ceil(mine(fuelUse) * RULES.fuelKit); }
+  for (const id in st.countries) { const co = st.countries[id], mine = f => st.armies.reduce((n, a) => n + (a.owner === id ? f(st, a) : 0), 0); if ((co.stock ??= {}).fuel == null) co.stock.fuel = Math.ceil(mine(fuelUse) * RULES.fuelKit); }
+  muster(st);
   for (const a of st.armies) { // enemies marching at each other on the same road meet on it instead of swapping provinces (a retreat slips past)
     if (!a.path || a.retreat) continue;
     const b = st.armies.find(o => o !== a && o.path && !o.retreat && o.prov === a.path[0] && o.path[0] === a.prov && atWar(st, a.owner, o.owner)), leg = b && edge(geo, a.prov, b.prov);
@@ -947,12 +988,12 @@ export function step(st, geo) {
     if (q.kind === 'build') { const s = st.settlements.find(x => x.id === q.settlement); if (q.men && st.countries[q.by]) st.countries[q.by].manpower += q.men; if (s && st.provinces[s.prov].controller === q.by) { s.b[q.building] = (s.b[q.building] || 0) + 1; if (q.building === 'fort') st.provinces[s.prov].fort++; ev.push({ t: 'built', by: q.by, settlement: s.id, building: q.building }); } }
   }
   const fought = battles(st, geo, ev); sieges(st, geo, ev, fought);
-  for (const a of st.armies) if (!fought.has(a.id)) a.morale = Math.min(1, a.morale + RULES.moraleRegen);
+  for (const a of st.armies) if (!fought.has(a.id)) a.morale = Math.min(1, a.morale + RULES.moraleRegen * RULES.lowRest[a.low || 0]);
   if (st.day % RULES.monthDays === 0) { // monthly economy
-    const men = {}, home = (id, i) => { const c = st.provinces[i].controller; return c === id || allies(st, id).includes(c); };
+    const men = {}, home = (id, i) => { const c = st.provinces[i].controller; return c === id || allies(st, id).includes(c); }, net = {}, fed = a => (net[a.owner] ??= netOf(st, geo, a.owner))(a.prov);
     for (const a of st.armies) { const away = a.goal == null && !home(a.owner, a.prov); // ponytail: scripted campaigns carry their own supply
-      a.abroad = away ? (a.abroad || 0) + 1 : 0; const co = st.countries[a.owner];
-      if (away && a.abroad > supplyOf(st, a) && !seaFed(st, geo, a)) { const cut = !geo.adj[a.prov].some(([j]) => home(a.owner, j)), dry = fuelUse(st, a) > 0 && !co.goods?.includes('oil');
+      const off = a.goal == null && !fed(a); a.abroad = off ? (a.abroad || 0) + 1 : 0; const co = st.countries[a.owner]; delete a.low;
+      if (off && a.abroad > supplyOf(st, a) && !seaFed(st, geo, a)) { const cut = !geo.adj[a.prov].some(([j]) => net[a.owner](j)), dry = fuelUse(st, a) > 0 && !co.goods?.includes('oil'); a.low = cut ? 2 : 1;
         const f = 1 - RULES.attrition * (cut ? 2 : 1) * (monsoon(st, geo.seats[a.prov]) ? 2 : 1) * (dry ? 2 : 1) * (co.goods?.some(g => GOODS[g][2] === 'food') ? .5 : 1); for (const u in a.units) a.units[u] = Math.max(1, Math.round(a.units[u] * f)); }
       men[a.owner] = (men[a.owner] || 0) + armyCost(a, away); delete a.road; }
     for (const p of st.provinces) p.pop = Math.round(p.pop * (1 + RULES.popGrowth));
@@ -978,9 +1019,9 @@ export function step(st, geo) {
     const pop = popBy(st), trade = {}; // resources: food adds to the town's tax, trade goods pay gold, and the realm's set of goods is kept for the army bonuses
     for (const c of Object.values(st.countries)) { c.goods = []; delete c.bought; delete c.fx; }
     for (const [id, c] of Object.entries(st.countries)) if (c.factory?.k === 'allow') trade[id] = (trade[id] || 0) + RULES.factoryGold;
-    for (const t of st.settlements) { const c = st.countries[st.provinces[t.prov].controller]; if (!c) continue; for (const k in t.b) if (BUILDINGS[k]?.out) { const [g, n] = BUILDINGS[k].out, S = c.stock ??= {}; const war = g === 'ammo' || g === 'fuel', id = st.provinces[t.prov].controller;
-      // rounds and fuel are made by the town's hands: a works in a town of RULES.worksPop people makes the listed amount, a bigger town more (a small town still makes the listed amount); the store holds two kits for the realm's own guns or vehicles, never less than stockCap
-      const cap = war ? Math.max(RULES.stockCap, 2 * st.armies.reduce((m, a) => m + (a.owner !== id ? 0 : g === 'ammo' ? gunMen(st, a) * RULES.ammoPer * RULES.ammoKit : fuelUse(st, a) * RULES.fuelKit), 0)) : RULES.stockCap;
+    for (const t of st.settlements) { const c = st.countries[st.provinces[t.prov].controller]; if (!c) continue; for (const k in t.b) if (BUILDINGS[k]?.out) { const [g, n] = BUILDINGS[k].out, S = c.stock ??= {}; const war = g === 'fuel', id = st.provinces[t.prov].controller;
+      // fuel is made by the town's hands: a works in a town of RULES.worksPop people makes the listed amount, a bigger town more (a small town still makes the listed amount); the store holds two kits for the realm's own vehicles, never less than stockCap
+      const cap = war ? Math.max(RULES.stockCap, 2 * st.armies.reduce((m, a) => m + (a.owner !== id ? 0 : fuelUse(st, a) * RULES.fuelKit), 0)) : RULES.stockCap;
       S[g] = Math.max(S[g] || 0, Math.min(cap, (S[g] || 0) + n * t.b[k] * (war ? Math.max(1, t.pop / RULES.worksPop) : 1) * (c.know?.[{ wood: 'forestry', stone: 'masonry' }[g]] ? 1.5 : 1))); }
       for (const k of ['foundry', 'shipyard', 'press', 'university', 'smithy']) if (t.b[k]) (c.fx ??= {})[k] = Math.max(c.fx[k] || 0, t.b[k]); if (t.b.works && !st.provinces[t.prov].closed) trade[st.provinces[t.prov].controller] = (trade[st.provinces[t.prov].controller] || 0) + RULES.goodTrade * t.b.works; }
     st.provinces.forEach((p, i) => { const g = geo.seats[i].res, dg = geo.seats[i].deep, c = st.countries[p.controller]; if (!c) return; if (!c.goods.includes(g)) c.goods.push(g); if (seesDeep(c, dg) && !c.goods.includes(dg)) c.goods.push(dg); if (p.mine && !c.goods.includes(p.mine)) c.goods.push(p.mine);
@@ -1000,6 +1041,7 @@ export function step(st, geo) {
         for (const x of [s.res, host && seesDeep(st.countries[host], s.deep) && s.deep]) if (x && !co.goods.includes(x)) { co.goods.push(x); (co.bought ??= []).push(x); } }
       co.routes = co.routes.filter(r => r.n > 0);
     }
+    for (const [id, co] of Object.entries(st.countries)) produce(st, id, co); // after the routes: ore brought home counts
     for (const [id, co] of Object.entries(st.countries)) {
       const P = pop[id] || { pop: 0, tax: 0, mp: 0 }; co.treasury += (P.tax * RULES.taxPerPop * (co.taxRate ?? 1) * (1 + (RULES.aiTax - 1) * perkK(co)) * perksOf(co).tax + (trade[id] || 0) * perksOf(co).trade + RULES.aiGold * perkK(co)) * (co.blockade > st.day ? RULES.blockadeTax : 1) - (men[id] || 0);
       co.manpower = Math.min(Math.max(Math.round(P.mp * RULES.manpowerCapPerPop), co.manpower), co.manpower + Math.round(P.mp * RULES.manpowerPerPop * (co.levy ?? 6) / 6)); // ponytail: above the cap it just stops growing, so a fresh realm keeps its starting draft
@@ -1020,16 +1062,16 @@ export function step(st, geo) {
 // One battle round per province per day between hostile armies. Stateless: whoever is there today fights,
 // so armies marching in join and armies that retreat drop out. ponytail: one pair of sides per province (no alliances yet)
 // the best unit of a kind a realm run by the game can raise today, or undefined
-const bestUnit = (st, id, role) => { const co = st.countries[id]; return Object.keys(UNIT_TYPES).filter(u => { const U = UNIT_TYPES[u]; return roleOf(U) === role && U.tech <= co.tech.land && !lacks(co, U.tech).length && (U.tech < 3 || ammoOf(st, id) > 0) && (!U.fuel || fuelOf(st, id) > 0); }).sort((a, b) => UNIT_TYPES[b].tech - UNIT_TYPES[a].tech)[0]; };
+const bestUnit = (st, id, role) => { const co = st.countries[id]; return Object.keys(UNIT_TYPES).filter(u => { const U = UNIT_TYPES[u]; return roleOf(U) === role && U.tech <= co.tech.land && !lacks(co, U.tech).length && (U.tech < 3 || canArm(st, id)) && (!U.fuel || fuelOf(st, id) > 0); }).sort((a, b) => UNIT_TYPES[b].tech - UNIT_TYPES[a].tech)[0]; };
 // an idle army of such a realm retrains RULES.drill of its foot soldiers a month towards the realm's own style: the same men, never a better weapon, the dearer kit is paid for
 // ponytail: this is also how armies of old saves and of scripted history get their cavalry and guns
 // newer weapons for soldiers we already have, newer ships for old hulls: the same men and the same kinds, the difference in price is paid. swaps = [[old, new, how many]]
 export function refitPlan(st, id, what) {
-  const co = st.countries[id], at = {}, swaps = []; let cost = 0;
+  const co = st.countries[id], at = {}, swaps = [], spare = spareBy(st, id), draw = {}; let cost = 0;
   if (what === 'ships') { const t = hullTech(co); for (const [c, n] of Object.entries(mixOf({ n: co.ships, k: co.kinds }, t))) if (techOf(c) < t) { swaps.push([c, kindOf(c) + t, n]); cost += n * HULLS[kindOf(c)].v * RULES.shipNew * (t - techOf(c)); } return { swaps, wood: Math.ceil(cost * RULES.shipWood), cost: PRICE.ships(co, cost) }; }
   for (const a of st.armies) if (a.owner === id) for (const u in a.units) if (UNIT_TYPES[u]) at[u] = (at[u] || 0) + a.units[u];
-  for (const u in at) { const U = UNIT_TYPES[u], to = bestUnit(st, id, roleOf(U)), T = UNIT_TYPES[to]; if (!to || T.tech <= U.tech) continue; swaps.push([u, to, at[u]]); cost += Math.max(1, PRICE.recruit(co, T, at[u]) - PRICE.recruit(co, U, at[u])); }
-  return { swaps, wood: 0, cost };
+  for (const u in at) { const U = UNIT_TYPES[u], to = bestUnit(st, id, roleOf(U)), T = UNIT_TYPES[to]; if (!to || T.tech <= U.tech) continue; swaps.push([u, to, at[u]]); const k = roleOf(T), from = Math.min(at[u], spare[k]); spare[k] -= from; draw[k] = (draw[k] || 0) + from; cost += Math.max(1, Math.ceil((PRICE.recruit(co, T, at[u]) - PRICE.recruit(co, U, at[u])) * (1 - RULES.kitShare * from / at[u]))); }
+  return { swaps, wood: 0, cost, draw };
 }
 // ponytail: the whole realm changes at once and its men and ships stay in service meanwhile; per army or per ship if the player asks to choose
 function refit(st, q) { const co = st.countries[q.by]; let done = 0;
@@ -1056,7 +1098,7 @@ function battles(st, geo, ev) {
     const lost = raw.map(x => wound(st, x.l, Math.round(x.hit * slow), x.at)); let ammo = 0;
     // ทัพปราบเป็นทัพเดียวที่ยกมาครั้งเดียว: คนที่ตายในศึกหักจากโควตา ไม่มีชุดใหม่มาแทนไม่รู้จบ (hero.js ตั้ง quota และเลิกศึกเมื่อเหลือน้อย)
     for (const [side, foe, n] of [[att, def, lost[0]], [def, att, lost[1]]]) { const q = st.countries[side[0].owner]?.quota, f = foe[0].owner; if (q?.[f]) q[f] = Math.max(1, q[f] - n); }
-    for (const a of [...att, ...def]) { const S = st.countries[a.owner]?.stock, n = S?.ammo > 0 ? Math.min(S.ammo, gunMen(st, a) * RULES.ammoPer) : 0; burn(st, a, ev); if (!n) continue; S.ammo -= n; if (a.owner === st.player) ammo += n; if (S.ammo <= 0) ev.push({ t: 'dry', by: a.owner, prov }); }
+    for (const a of [...att, ...def]) { burn(st, a, ev); const n = wearOut(st, a.owner, gunsBy(st, [a]), ev, prov); if (a.owner === st.player) ammo += n; }
     for (const a of [...att, ...def]) { a.path = null; a.km = 0; fought.add(a.id); if (wet(st, a)) a.wet = st.day; const g = a.general; if (g && (g.xp = (g.xp || 0) + 1) % RULES.genXp === 0 && g.skill < RULES.genMax) { g.skill++; ev.push({ t: 'seasoned', by: a.owner, army: a.id, general: g.name, skill: g.skill }); } }
     ev.push({ t: 'battle', prov, att: att.map(a => a.id), def: def.map(a => a.id), lost, rolls: [ra, rd], ...(ammo ? { ammo } : {}) });
   }
@@ -1169,9 +1211,9 @@ function colonial(st, geo, ev) {
 // the richest treasury use: one building in the biggest town. The AI's own habit, and what the player's steward does (co.steward)
 function buildNext(st, geo, id, co) {
   const towns = st.settlements.filter(t => st.provinces[t.prov].controller === id).sort((a, b) => b.pop - a.pop).slice(0, id === st.player ? 5 : 1);
-  // a realm whose guns have less than a kit of rounds builds an arsenal before anything else (the player's steward leaves that to the audience)
+  // a realm whose guns have less than half a kit each in store builds more works before anything else (the player's steward leaves that to the audience)
   if (id !== st.player && towns[0]) { const mine = f => st.armies.reduce((n, a) => n + (a.owner === id ? f(st, a) : 0), 0), guns = mine(gunMen), cars = mine(fuelUse), make = k => command(st, geo, { type: 'build', by: id, settlement: towns[0].id, building: k }).ok;
-    if (co.tech.land >= 3 && ammoOf(st, id) <= guns * RULES.ammoPer * RULES.ammoKit && make('arsenal') || cars && fuelOf(st, id) < cars * RULES.fuelKit && make('refinery')) return true; }
+    if (co.tech.land >= 3 && (guns ? spareArms(st, id) < guns / 2 : !factories(st, id)) && make('arsenal') || cars && fuelOf(st, id) < cars * RULES.fuelKit && make('refinery')) return true; }
   for (const town of towns) for (const k of Object.keys(BUILDINGS)) if (k !== 'fort' && k !== 'arsenal' && k !== 'refinery' && !BUILDINGS[k].hand && (town.b[k] || 0) < maxLv(co, k) && command(st, geo, { type: 'build', by: id, settlement: town.id, building: k }).ok) return true;
   return false;
 }
@@ -1375,15 +1417,15 @@ export function orderGuide(st, geo) {
   return [`คำสั่งที่ใช้ได้ (ตอบเป็นบล็อก \`\`\`orders [ ... ] \`\`\` ฝ่าย ${me} เท่านั้น จังหวัดใส่เป็น id ได้):`,
     '{"type":"move","army":ID,"to":"จังหวัด"} · {"type":"retreat","army":ID} · {"type":"recruit","prov":"จังหวัด","unit":"' + [...Object.keys(UNIT_TYPES), ...Object.keys(st.units || {}).filter(u => !st.units[u].by || st.units[u].by === me)].filter(u => unitOf(st, u).tech <= co.tech.land).join('|') + '","men":N} (ยูนิตอื่นต้องรอเทคสูงขึ้นหรือวิจัยด้วย project; ม้าและรถถังชนะทหารราบ หน่วยสกัดชนะม้าและรถถัง ทหารราบชนะหน่วยสกัด ปืนใหญ่ชนะทหารราบกับหน่วยสกัดแต่แพ้ม้าและรถถัง)',
     ...(campOf(st, geo, me) ? [`{"type":"camp","lon":X,"lat":Y} ย้ายค่ายหลวงทั้งค่ายไปตั้งที่ใหม่ (คนไม่เกิน ${RULES.campPop} · วันละ ${RULES.campSpeed} กม. · ทัพในค่ายไปด้วย · ตั้งในแดนคนอื่นได้แต่เขาจะไม่พอใจ)${co.move ? ` · กำลังย้าย ถึงวัน ${co.move.due}` : ''} · "ย้ายค่าย/รื้อค่าย/อพยพไป…" = camp`] : []),
-    '{"type":"found","lon":X,"lat":Y,"name":"ชื่อ"} · {"type":"build","settlement":ID,"building":"farm|market|barracks|fort|hospital"} (เมืองละ 1 อย่างต่อครั้ง) · {"type":"ships","prov":"จังหวัด","n":N,"hull":"fast|heavy|raider|carrier"} (เรือเร็ว ชนะเรือซุ่ม · เรือใหญ่ ชนะเรือเร็ว · เรือซุ่ม ชนะเรือใหญ่ · เรือบรรทุกเครื่องบิน เทค 7) · {"type":"refit","what":"army|ships"} (เปลี่ยนอาวุธทหารเก่าหรือเรือเก่าทั้งหมดเป็นรุ่นใหม่) · {"type":"trade","prov":"เมืองท่าของเรา","to":"เมืองท่าปลายทาง","n":จำนวนเรือ (0 = เลิก)}',
+    '{"type":"found","lon":X,"lat":Y,"name":"ชื่อ"} · {"type":"build","settlement":ID,"building":"farm|market|barracks|fort|hospital"} (เมืองละ 1 อย่างต่อครั้ง) · {"type":"ships","prov":"จังหวัด","n":N,"hull":"fast|heavy|raider|carrier"} (เรือเร็ว ชนะเรือซุ่ม · เรือใหญ่ ชนะเรือเร็ว · เรือซุ่ม ชนะเรือใหญ่ · เรือบรรทุกเครื่องบิน เทค 7) · {"type":"lines","focus":"foot|shock|anti|guns"} (โรงงานเน้นผลิตอาวุธแบบไหน ไม่ใส่ focus = แบ่งตามที่ทัพขาด) · {"type":"refit","what":"army|ships"} (เปลี่ยนอาวุธทหารเก่าหรือเรือเก่าทั้งหมดเป็นรุ่นใหม่) · {"type":"trade","prov":"เมืองท่าของเรา","to":"เมืองท่าปลายทาง","n":จำนวนเรือ (0 = เลิก)}',
     '{"type":"declare","target":"ฝ่าย"} (ถ้าเสียเปรียบระบบจะขอ "confirm":true) · {"type":"peace","target":"ฝ่าย","annex":true|false} หรือเรียกเป็นรายเมือง {"type":"peace","target":"ฝ่าย","provs":["จังหวัด",...]} (ได้ไม่เกินจำนวนเมืองที่ยึดได้สุทธิ · สันติภาพทุกแบบ = สงบศึก 5 ปี) · {"type":"project","id":"a-z","name":"ชื่อ","tech":N,"needs":["musket","barracks"]} (needs = ยูนิต/อาคารที่ต้องมีอยู่แล้วก่อนเริ่ม ไม่ใช่สิ่งที่จะได้ ปกติไม่ต้องใส่)',
     'การทูต (อีกฝ่ายอาจปฏิเสธ ระบบจะบอกเหตุผล): {"type":"alliance","target":"ฝ่าย"} · {"type":"vassal","target":"ฝ่าย"} (ให้เขาเป็นประเทศราชเรา) · {"type":"submit","target":"ฝ่าย"} (เรายอมเป็นประเทศราช) · {"type":"break","target":"ฝ่าย"} (ยกเลิกพันธมิตร/สิทธิ์ผ่านแดน) · {"type":"access","target":"ฝ่าย"} (ขอทางผ่านแดนเขา) · {"type":"access","target":"ฝ่าย","give":true} (ให้เขาผ่านแดนเรา) · {"type":"gift","target":"ฝ่าย","gold":N} · ' + `ก่อโรคโดยตั้งใจ 3 ขั้น: 1) ศึกษาตำราโรค {"type":"lore"} (${RULES.loreCost} เงิน ${RULES.loreDays} วัน) 2) เพาะเชื้อจากเมืองเราที่กำลังมีโรคหรือเพิ่งหาย {"type":"strain","prov":"จังหวัด"} (${RULES.strainCost} เงิน · รั่วระบาดในเมืองเรา ${RULES.strainLeak * 100}%) 3) ปล่อยเชื้อ {"type":"plague","prov":"จังหวัด"} (ใช้เชื้อ 1 ชุด · ได้เฉพาะเมืองศัตรูติดแดนเราหรือที่เราล้อมอยู่ · ${RULES.plotCost} เงิน · สำเร็จ ${RULES.plotWorks * 100}% · ถูกจับได้ ${RULES.plotCaught * 100}% แล้วทุกประเทศเกลียดเราและเหยื่อประกาศสงคราม · โรคอาจลามกลับมาแดนเรา · ระบบแจ้งผลให้ผู้เล่นเองหลังคำสั่งทำงาน ห้ามเล่าว่าสำเร็จหรือล้มเหลวล่วงหน้า)` + ' · {"type":"general","army":ID,"name":"ชื่อแม่ทัพ"}',
     'ผู้เล่นพูดภาษาธรรมดา ไม่ใช้ชื่อคำสั่ง ให้ตีความเจตนาแล้วแปลงเอง ตัวอย่าง: "ยกทัพ/เคลื่อนพล/ไปตั้งรับที่…" = move · "ถอย/หนี/ถอนทัพ" = retreat · "เกณฑ์ไพร่/ระดมพล/หาทหารเพิ่ม/ฝึกทหารปืน" = recruit · "สร้าง/ขยาย/ทำนา/เปิดตลาด/ตั้งค่าย/ก่อกำแพง" = build · "ตั้งหมู่บ้าน/บุกเบิก/ส่งคนไปอยู่" = found · "ต่อเรือ/สร้างกองเรือ" = ships · "ส่งเรือไปค้า/เปิดเส้นทางค้า/แต่งสำเภาไป…" = trade · "ตีเมือง/บุก/ทำศึกกับ/ไม่ไว้หน้า…" = declare (+ move ทัพไปเมืองเขา) · "สงบศึก/เจรจา/ขอหย่าศึก/ยอมความ" = peace · "ขอเมือง…/เอาเมือง…มาเป็นของเรา" = peace provs · "ยึดทั้งหมด/ผนวก/กลืนแผ่นดิน" = peace annex · "ผูกมิตร/ทำไมตรี/ขอเป็นพันธมิตร" = alliance · "ให้ยอมสวามิภักดิ์/ให้ส่งบรรณาการมา" = vassal · "ยอมอ่อนน้อม/ขอเป็นเมืองขึ้น" = submit · "ตัดไมตรี/เลิกเป็นพันธมิตร/ปิดด่าน" = break · "ขอทางผ่าน/ขอยืมทาง" = access · "เปิดด่านให้…ผ่าน" = access give · "ส่งของขวัญ/ส่งบรรณาการ/ติดสินบน/ซื้อใจ" = gift · "แต่งตั้งแม่ทัพ/ให้…คุมทัพ" = general · "ค้นคว้า/ให้ช่างฝรั่งคิด/พัฒนาอาวุธ" = project · "แอบปล่อยโรค/วางยา/ส่งคนป่วยเข้าไป" = plague · "ให้หมอหลวงศึกษาโรค/หาวิธีทำให้เกิดโรค" = lore · "เก็บเชื้อ/เพาะเชื้อจากเมือง…" = strain · "ปิดเมือง/ปิดประตูเมือง/กักโรค" = quarantine · "เปิดเมือง" = quarantine open · "สร้างโรงหมอ/โอสถศาลา" = build hospital',
     'ตีความตัวเลขไทย (หมื่น = 10000 · สองพัน = 2000 · ครึ่งหนึ่ง/ทั้งหมด = คำนวณจากที่มี) · "ทัพหลวง/ทัพใหญ่" = กองทัพเราที่ใหญ่สุด · ประโยคเดียวสั่งได้หลายคำสั่ง ให้ใส่ครบทุกข้อ · ถ้ากำกวมจริงหรือไม่มีคำสั่งรองรับ ให้ถามกลับหรือบอกตรงๆ ว่าทำไม่ได้ อย่าแต่งว่าทำให้แล้ว',
     `วัน ${st.day} · กำลังทัพเรา ${Math.round(might(st, me))} · เงิน ${Math.floor(co.treasury)} · กำลังพล ${co.manpower} · เรือ ${co.ships} · เทค ${co.tech.land} · สงคราม: ${st.wars.filter(w => w.includes(me)).map(w => w[0] === me ? w[1] : w[0]).map(f => `${f} (เรือ ${st.countries[f].ships} · เรายึดเขา ${st.provinces.filter(p => p.owner === f && p.controller === me).length} เขายึดเรา ${st.provinces.filter(p => p.owner === me && p.controller === f).length} จังหวัด)`).join(', ') || '-'}${co.blockade > st.day ? ' · ⚓ ถูกปิดอ่าว ภาษีลด' : ''}`,
-    'ทัพเรือ: ข้ามทะเลขณะกองเรือศัตรูแรงกว่า (จำนวน ประเภท เทค) และมีท่าในระยะ จะถูกสกัดจมทหารได้ถึง 30% มีกองเรือเราจอดต้นทางหรือปลายทางเสียแค่ครึ่ง · เรือใหญ่เทค 3+ ที่จอดหน้าเมืองยิงช่วยศึกบนฝั่งได้ถึง 25% · แคว้นที่รบกับเราและมีเรือส่งกองเรือมาถึงท่าเราได้ทั้งทางทะเลและแม่น้ำใหญ่ รบกันวันต่อวัน จำนวนเรือ เทค กระสุน และแม่ทัพเรือตัดสิน ฝ่ายที่แพ้หน้าท่าตัวเองถูกปิดอ่าว (ต่อเรือเพิ่มด้วย ships) · เส้นทางค้า (trade): เรือแล่นระหว่างเมืองท่า ได้เงินทุกเดือน ยิ่งไกลและสินค้าต่างกันยิ่งได้มาก หยุดจ่ายเมื่อถูกปิดอ่าวหรือรบกับปลายทาง · โจรสลัดปล้นเรือค้าได้ทุกเดือน (เส้นทางไกลเสี่ยงกว่า) เรือที่ไม่ได้ออกค้าคือเรือคุ้มกัน มีเท่าจำนวนเรือค้าก็ปลอดภัย',
+    'ทัพเรือ: ข้ามทะเลขณะกองเรือศัตรูแรงกว่า (จำนวน ประเภท เทค) และมีท่าในระยะ จะถูกสกัดจมทหารได้ถึง 30% มีกองเรือเราจอดต้นทางหรือปลายทางเสียแค่ครึ่ง · เรือใหญ่เทค 3+ ที่จอดหน้าเมืองยิงช่วยศึกบนฝั่งได้ถึง 25% · แคว้นที่รบกับเราและมีเรือส่งกองเรือมาถึงท่าเราได้ทั้งทางทะเลและแม่น้ำใหญ่ รบกันวันต่อวัน จำนวนเรือ เทค อาวุธจากโรงงาน และแม่ทัพเรือตัดสิน ฝ่ายที่แพ้หน้าท่าตัวเองถูกปิดอ่าว (ต่อเรือเพิ่มด้วย ships) · เส้นทางค้า (trade): เรือแล่นระหว่างเมืองท่า ได้เงินทุกเดือน ยิ่งไกลและสินค้าต่างกันยิ่งได้มาก หยุดจ่ายเมื่อถูกปิดอ่าวหรือรบกับปลายทาง · โจรสลัดปล้นเรือค้าได้ทุกเดือน (เส้นทางไกลเสี่ยงกว่า) เรือที่ไม่ได้ออกค้าคือเรือคุ้มกัน มีเท่าจำนวนเรือค้าก็ปลอดภัย',
     `น้ำหนักทัพ: ทัพไม่เกิน ${RULES.marchFree} นายเดินวันละ ${RULES.armySpeed} กม. ทุก 10 เท่าช้าลง ${RULES.marchDrag * 100}% (หมื่นนาย 15 กม. แสนนาย 10 กม.) ช่วงเดินทัพค่าบำรุงแพงขึ้นสูงสุด ${RULES.roadUpkeep * 100}%`,
-    `เสบียง: ทัพนอกแดนเรา/พันธมิตร ค่าบำรุง 2 เท่า · อยู่ได้โดยไม่เสียคน ไพร่ 1 เดือน ปืนคาบศิลา 2 ไรเฟิล 3 ทหารราบ/ยานเกราะ 4 (ทัพผสมนับหน่วยที่แย่สุด) เลยจากนั้นล้มตายเดือนละ ${RULES.attrition * 100}% (×2 ไม่มีแดนเราติดกัน · ×2 หน้าฝน พ.ค.–ต.ค. ในเอเชีย · ×2 ยานเกราะไม่มีน้ำมัน · ×½ มีแหล่งอาหาร) · ทัพริมทะเลไม่เสียคนถ้าเรือเราพอขนทั้งทัพและไม่ถูกปิดอ่าว · ${monsoon(st, geo.seats[co.capital]) ? '🌧 ตอนนี้หน้าฝน ไม่ควรยกทัพลึก' : 'ตอนนี้หน้าแล้ง'} · ทัพเรานอกแดน: ${st.armies.filter(a => a.owner === me && a.abroad).map(a => `${a.id} ${a.abroad}/${supplyOf(st, a)} เดือน`).join(', ') || '-'} · ระบบอัตโนมัติจะไม่ยกทัพไปไกลเกิน ${RULES.autoDays} วันเดิน ศึกไกลต้องสั่ง move เอง`,
+    `อาวุธ: โรงงานอาวุธผลิตเข้าคลังทุกเดือน รบแล้วอาวุธสึก ผลิตไม่ทัน = หน่วยปืนอ่อนลงทีละน้อย ไม่มีกระสุนแยกต่างหาก · เสบียง: ทัพนอกแดนเรา/พันธมิตร ค่าบำรุง 2 เท่า · อยู่ได้โดยไม่เสียคน ไพร่ 1 เดือน ปืนคาบศิลา 2 ไรเฟิล 3 ทหารราบ/ยานเกราะ 4 (ทัพผสมนับหน่วยที่แย่สุด) เลยจากนั้นล้มตายเดือนละ ${RULES.attrition * 100}% (×2 ไม่มีแดนเราติดกัน · ×2 หน้าฝน พ.ค.–ต.ค. ในเอเชีย · ×2 ยานเกราะไม่มีน้ำมัน · ×½ มีแหล่งอาหาร) · ทัพริมทะเลไม่เสียคนถ้าเรือเราพอขนทั้งทัพและไม่ถูกปิดอ่าว · ${monsoon(st, geo.seats[co.capital]) ? '🌧 ตอนนี้หน้าฝน ไม่ควรยกทัพลึก' : 'ตอนนี้หน้าแล้ง'} · ทัพเรานอกแดน: ${st.armies.filter(a => a.owner === me && a.abroad).map(a => `${a.id} ${a.abroad}/${supplyOf(st, a)} เดือน`).join(', ') || '-'} · ระบบอัตโนมัติจะไม่ยกทัพไปไกลเกิน ${RULES.autoDays} วันเดิน ศึกไกลต้องสั่ง move เอง`,
     'วัสดุก่อสร้าง (ไม่มีในแดน = ต้องนำเข้า ราคา ×' + RULES.importCost + '): ' + Object.entries(BUILD_NEEDS).map(([k, g]) => `${BUILDINGS[k]?.name || 'เรือ'} ใช้${GOODS[g]?.[0] || (g === 'food' ? 'แหล่งอาหาร' : 'สินค้าการค้า')}${dear(co, k) > 1 ? ' ✗' : ' ✓'}`).join(' · '),
     ...(aiPerk(co) ? ['ทีม AI และหุ่นยนต์ของเรา (มีผลในระบบจริง): วิจัย project และก่อสร้างเร็วขึ้นเท่าตัว ค่าวิจัยครึ่งราคา ภาษี ×1.5 และแรงงานหุ่นได้เงินเพิ่มเดือนละ ' + RULES.aiGold] : []),
     `ตำราโรค: ${co.lore ? 'มีแล้ว' : 'ยังไม่มี'} · เชื้อพร้อมใช้: ${co.strain || 0} ชุด · เมืองที่ปิดประตู: ${st.provinces.map((p, i) => p.closed && p.controller === me ? i : -1).filter(i => i >= 0).map(name).join(', ') || '-'} · ปิดเมือง {"type":"quarantine","prov":"จังหวัด"} (เปิดคืน "open":true) โรคไม่เข้าไม่ออก แต่ไม่มีการค้าและภาษีหาย ${Math.round((1 - RULES.closedTax) * 100)}%`,
