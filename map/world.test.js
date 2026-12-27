@@ -100,3 +100,11 @@ assert.ok(mr.tasks.find(x => x.id === 'hid').hidden, 'hidden tasks stay hidden')
 const arrived = applyPatch(mr, { ep: 100, ops: [{ op: 'army', army: { id: 'col', lon: 100.98, lat: 13.36, stop: true } }] }).state.armies.find(a => a.id === 'col');
 assert.ok(!arrived.path && arrived.lon === 100.98, 'arrival clears the march');
 console.log('ok');
+{ // แม่น้ำสายหลัก: เจ้าพระยาจากนครสวรรค์ผ่านอยุธยาและบางกอกถึงทะเล สาขาต่อกันสนิท
+  const { RIVERS, isLand } = await import('./world.js');
+  const gap = (p, r) => { let m = 9; for (let i = 0; i + 1 < r.length; i++) { const [a, b] = [r[i], r[i + 1]], x = b[0] - a[0], y = b[1] - a[1], u = Math.max(0, Math.min(1, ((p[0] - a[0]) * x + (p[1] - a[1]) * y) / (x * x + y * y || 1))); m = Math.min(m, Math.hypot(p[0] - a[0] - x * u, p[1] - a[1] - y * u)); } return m; };
+  const from = (x, y) => RIVERS.find(r => Math.hypot(r[0][0] - x, r[0][1] - y) < .06), chao = from(100.14, 15.7);
+  for (const p of [[100.56, 14.35], [100.49, 13.74]]) if (gap(p, chao) > .05) throw new Error('เจ้าพระยาไม่ผ่าน ' + p);
+  for (const r of [chao, from(101.71, 13.99), from(98.89, 16.18), from(100.14, 15.23) || RIVERS.find(r => gap([100.28, 13.51], r) < .02)]) if (isLand(...r.at(-1))) throw new Error('แม่น้ำไม่ถึงทะเล ' + r.at(-1));
+  for (const [x, y] of [[98.89, 19.71], [101.17, 19.32], [101.27, 17.23]]) if (gap(from(x, y).at(-1), chao) > .02) throw new Error('สาขาไม่ต่อเจ้าพระยา ' + x);
+}
