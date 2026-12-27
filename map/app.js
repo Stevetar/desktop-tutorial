@@ -1,4 +1,5 @@
 import * as TN from './toon.js';
+import { warScene } from './warscene.js';
 import { WB, RES_W, WCOLS, WROWS, LAND, SEED, PLAYER as P0, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, marchPos, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
 import { eraWorld, ERAS, LAYOUT } from './era.js';
 import { chronicle } from './history.js';
@@ -8,7 +9,7 @@ import { STOCK as STK, BUILDINGS as BLD, gunMen, ammoOf, fuelUse, fuelOf, NATURE
 const CARE_BTN = { census: '📜 สักเลก', patrol: '🗡 ปราบโจร', temple: `🛕 บูรณะวัด 👷${CARE.temple.work}`, grain: `🌾 ซื้อข้าว ${CARE.grain.cost}฿`, canal: `🚣 ขุดคลอง 👷${CARE.canal.work}`, office: `🏛 ตั้งกรมการ 👷${CARE.office.work}` };
 import { command, strength, PRICE, TREE, studyBlock, studyMats, maxLv, seaWay, landWay, tradeGain, pirateOdds, campOf, UNIT_TYPES, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, armyCost, marchSpeed, pathDays, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, goodsBook, envoyScore, ENVOY, REGION, inRegion, missionScore, ASKS, PLEDGE, TRAITS, MAIL, factionBook, pactWith, matsFor, honor as simHonor, migrate, TERRAIN, oreOdds, freeShips, lairOdds } from './sim.js';
 import { TREK, BANDS, bandSpeed, seek, target, fightOdds, place, goTo, halt, trekDay, goHome, heroSpeed, wages, claimOre, dens, raid, might as trekMight } from './trek.js';
-import { sprite, kitOf, landmarks, ERA, REALM, UNIT } from './sprites.js';
+import { sprite, kitOf, cultureOf, landmarks, ERA, REALM, UNIT } from './sprites.js';
 import { h2, fbm, terrainAt } from './terrain.js';
 import { IR, WR, inInset, landAt, dryAt, makeTile, PT, LODS } from './ground.js';
 const landTxt = k => TERRAIN[k] ? `${TERRAIN[k].icon} ${TERRAIN[k].name}: ${TERRAIN[k].note}` : '';
@@ -671,7 +672,7 @@ if (SIM) {
   state = simView();
 }
 // ---------- real-time clock: the page owns game time; patches carry it in a `clock` op so replays and other devices agree ----------
-const daySec = () => SIM && sim?.hero && !sim.hero.dead ? WALK_SEC : DAY_SEC;
+const daySec = () => war && war.end == null && !war.skip ? WAR.day : SIM && sim?.hero && !sim.hero.dead ? WALK_SEC : DAY_SEC;
 const SPEEDS = [1, 2, 5], DAY_SEC = 1.5, WALK_SEC = 2.5; // 1× = one game day per 1.5 s, or 2.5 s when playing a character, so people on the map walk instead of dart
 let simDay = state.clock?.day ?? 0, speed = 1, running = false, anT = 0, shownDay = -1, clockSaved = 0, reports = [];
 if (!SIM) try { simDay = Math.max(simDay, +localStorage.getItem(KEY + '.day') || 0); reports = JSON.parse(localStorage.getItem(KEY + '.reports') || '[]'); } catch {}
@@ -1660,19 +1661,9 @@ function drawMarch(a, lon, lat) { // dashed route from where the army is now to 
   const [bx, by] = route.at(-1), [px, py] = route.at(-2) || [bx - 1, by], an = Math.atan2(by - py, bx - px);
   ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx - 12 * Math.cos(an - .45), by - 12 * Math.sin(an - .45)); ctx.lineTo(bx - 12 * Math.cos(an + .45), by - 12 * Math.sin(an + .45)); ctx.fill();
 }
-// pixel figures for the battle screen, one per unit kind, faction colour and step
-const troopKind = tech => tech >= 9 ? 'armor' : tech >= 3 ? 'gun' : 'spear', TROOPS = {};
-function troopImg(kind, col, f) {
-  const key = kind + col + f; if (TROOPS[key]) return TROOPS[key];
-  const w = kind === 'armor' ? 10 : 6, c = document.createElement('canvas'); c.width = w; c.height = 8; const g = c.getContext('2d'), px = (k, x, y, a = 1, b = 1) => { g.fillStyle = k; g.fillRect(x, y, a, b); };
-  if (kind === 'armor') { px('#4a5a3a', 1, 3, 8, 3); px(col, 3, 1, 4, 2); px('#2a3320', 7, 2, 3, 1); px('#23272c', 1, 6, 8, 2); px('#6b7078', 2 + f, 6, 1, 1); px('#6b7078', 5 + f, 6, 1, 1); }
-  else { px('#e6c66a', 2, 0, 2, 1); px('#c9a444', 1, 1, 4, 1); px('#e8c39a', 2, 2, 2, 1); px(col, 1, 3, 4, 3); px('#00000044', 1, 5, 4, 1); px('#3a2a1a', f ? 2 : 1, 6, 1, 2); px('#3a2a1a', f ? 3 : 4, 6, 1, 2);
-    if (kind === 'spear') { px('#eef2f4', 5, 0, 1, 2); px('#6b4a2a', 5, 2, 1, 6); } else { px('#23272c', 4, 3, 1, 1); px('#23272c', 5, 1, 1, 2); } }
-  return TROOPS[key] = c;
-}
 // ---------- the battle screen: the player does not steer a battle, they watch it. Before it: who leads, how many, the odds, fight or fall back. During it: battalions of both sides on a field
 // (one figure = WAR.per men, more per figure for huge hosts so never over WAR.max figures a side), falling as the sim's daily rounds kill them. After it: the bill. ponytail: a picture of the sim's own numbers, no rules of its own
-const WAR = { per: 100, max: 900, far: 1 }, warMen = l => l.reduce((n, a) => n + armyMen(a), 0);
+const WAR = { far: 1, day: 4 }, warMen = l => l.reduce((n, a) => n + armyMen(a), 0);
 let war = null, warKnown = null;
 const warAt = prov => { const here = sim.armies.filter(a => a.prov === prov && !a.retreat), us = here.filter(a => a.owner === sim.player), foe = here.filter(a => atWar(sim, sim.player, a.owner)); return us.length && foe.length ? { us, foe } : null; };
 const warOdds = (us, foe) => { const k = strength(sim, us) / Math.max(1, strength(sim, foe)); return [k, k > 2.5 ? 'น่าจะชนะขาด' : k > 1.3 ? 'ได้เปรียบ' : k > .77 ? 'สูสี' : k > .4 ? 'เสียเปรียบ' : 'น่าจะแพ้ยับ']; };
@@ -1691,39 +1682,36 @@ function warBrief(prov) { const s = warAt(prov), box = $('war'); if (!s) return;
   const go = el('button', '⚔ รบ และดูศึก', 'gold'), back = el('button', '🏳 ถอยทัพ'), shut = el('button', 'ให้รบไปเอง ไม่ต้องดู'); go.onclick = () => warOpen(prov); back.onclick = () => { for (const a of s.us) order({ type: 'retreat', army: a.id }); box.hidden = true; }; shut.onclick = () => { box.hidden = true; };
   const two = el('div', null, 'wtwo'); two.append(warSide(s.us, 'ฝ่ายเรา'), warSide(s.foe, foeN));
   box.replaceChildren(el('h3', `เตรียมทัพ: ศึกที่${simName(prov)}`), two, el('p', `คาดการณ์: ${word} (กำลังรบเรา ${k.toFixed(1)} เท่าของข้าศึก ยังไม่นับป้อม ภูมิประเทศ และดวง)`, k > 1 ? 'adv' : 'dis'), warAmmo(s.us), warFuel(s.us), foeAmmo(s.foe), el('small', 'ระหว่างรบสั่งทัพไม่ได้ ผลขึ้นกับจำนวน เทค กระสุน และแม่ทัพ', 'dim'), go, back, shut); box.classList.remove('full'); box.hidden = false; }
-function warOpen(prov) { const s = warAt(prov), box = $('war'); if (!s) return; const men0 = Math.max(warMen(s.us), warMen(s.foe)), per = Math.max(WAR.per, Math.ceil(men0 / WAR.max / 50) * 50);
-  const side = l => { const ids = l.map(a => a.id), kinds = l.flatMap(a => Object.entries(a.units).flatMap(([u, n]) => Array(Math.max(1, Math.round(n / per))).fill(troopKind(unitOf(sim, u)?.tech || 2)))).sort((p, q) => (p === 'gun') - (q === 'gun')); // guns stand behind the front
-    return { ids, owner: l[0].owner, men0: warMen(l), was: warMen(l), kinds, order: kinds.map((_, i) => [i, (i * 7919 + 13) % 9973]).sort((p, q) => p[1] - q[1]).map(p => p[0]), run: 0 }; };
-  war = { prov, per, day0: sim.day, day: sim.day, us: side(s.us), foe: side(s.foe), end: null, ammo0: ammoOf(sim), ammoWas: ammoOf(sim) };
-  const cv = el('canvas'), head = el('div', null, 'whead'), log = el('div', null, 'wlog'), fast = el('button', `เร็ว ${speed}×`), skip = el('button', '⏭ ข้ามไปผลศึก'), row = el('div', null, 'acts'); row.append(fast, skip);
-  fast.onclick = () => { $('bSpeed').click(); fast.textContent = `เร็ว ${speed}×`; }; skip.onclick = () => { war.skip = true; setRunning(true); };
-  box.replaceChildren(head, cv, log, row); box.classList.add('full'); box.hidden = false; Object.assign(war, { cv, head, log, row }); warSay(`เริ่มศึกที่${simName(prov)} · 1 ตัว = ${fmt(per)} นาย`); { const g = s.us.find(a => a.general)?.general; if (g && NATURE[g.trait]) warSay(`แม่ทัพ ${g.name} (${NATURE[g.trait].name}) ${NATURE[g.trait].say}`, 'adv'); } setRunning(true); requestAnimationFrame(warFrame); }
+function warOpen(prov) { const s = warAt(prov), box = $('war'); if (!s) return; const p = sim.provinces[prov], town = geo.seats[prov];
+  const side = l => ({ ids: l.map(a => a.id), owner: l[0].owner, men0: warMen(l), was: warMen(l) }), cast = l => { const g = l.find(a => a.general)?.general, o = l[0].owner; return { units: l.flatMap(a => Object.entries(a.units).map(([u, n]) => [unitOf(sim, u)?.tech || 2, n])), color: state.factions[o]?.color, skill: g?.skill, bold: !g || g.trait === 'bold', dry: l.some(a => gunMen(sim, a)) && ammoOf(sim, o) <= 0, gas: fuelOf(sim, o) > 0 ? 1 : 0 }; };
+  war = { prov, day0: sim.day, day: sim.day, us: side(s.us), foe: side(s.foe), end: null, ammo0: ammoOf(sim), ammoWas: ammoOf(sim), t: now };
+  // the walls stand on the side that holds the town, as in the sim's fortDefense
+  const sc = war.scene = warScene(), hold = p.fort > 0 ? s.us.some(a => a.owner === p.controller) ? 0 : s.foe.some(a => a.owner === p.controller) ? 1 : -1 : -1;
+  const chip = (o, name) => { const d = el('div', null, 'wchip'), n = el('b'); d.style.borderColor = state.factions[o]?.color || '#bbb'; d.append(el('span', name), n); return [d, n]; }, [cu, nu] = chip(war.us.owner, 'เรา'), [cf, nf] = chip(war.foe.owner, cname(war.foe.owner)), mid = el('div', null, 'wday');
+  const head = el('div', null, 'whead'), log = el('div', null, 'wlog'), fast = el('button', `เร็ว ${speed}×`), skip = el('button', '⏭ ข้ามไปผลศึก'), row = el('div', null, 'acts'); head.append(cu, mid, cf); row.append(fast, skip);
+  fast.onclick = () => running ? $('bSpeed').click() : setRunning(true); skip.onclick = () => { war.skip = true; setRunning(true); };
+  box.replaceChildren(sc.host, head, log, row); box.classList.add('full'); box.hidden = false; Object.assign(war, { nu, nf, mid, log, row, fast });
+  sc.start({ us: cast(s.us), foe: cast(s.foe), fort: hold < 0 ? null : { side: hold, lv: p.fort }, homes: /^(sea)$/.test(cultureOf(town.lon, town.lat, p.owner)), seed: prov * 97 + sim.day });
+  warSay(`เริ่มศึกที่${simName(prov)}${hold < 0 ? '' : hold ? ' ข้าศึกอยู่ในกำแพง' : ' เราอยู่ในกำแพง'} · 1 ตัว = ${fmt(sc.per)} นาย`); { const g = s.us.find(a => a.general)?.general; if (g && NATURE[g.trait]) warSay(`แม่ทัพ ${g.name} (${NATURE[g.trait].name}) ${NATURE[g.trait].say}`, 'adv'); } setRunning(true); requestAnimationFrame(warFrame); }
 function warSay(text, cls) { war.log.prepend(el('p', text, cls)); while (war.log.children.length > 30) war.log.lastChild.remove(); }
 // once a game day: read what the sim did to both sides, tell it, and notice the end
 function warDay() { const S = k => { const s = war[k], l = sim.armies.filter(a => s.ids.includes(a.id) || a.prov === war.prov && !a.retreat && (k === 'us' ? a.owner === sim.player : atWar(sim, sim.player, a.owner))); for (const a of l) if (!s.ids.includes(a.id)) { s.ids.push(a.id); s.men0 += armyMen(a); s.was += armyMen(a); warSay(`${cname(a.owner)}มีทัพหนุนมาถึง ${fmt(armyMen(a))} นาย`); }
     const all = warMen(l), on = l.filter(a => a.prov === war.prov && !a.retreat); return { all, on: warMen(on), morale: on.length ? Math.min(...on.map(a => a.morale)) : 0 }; };
-  const u = S('us'), f = S('foe'), d = sim.day - war.day0, lu = war.us.was - u.all, lf = war.foe.was - f.all; war.us.was = u.all; war.foe.was = f.all; war.now = { u, f }; war.day = sim.day;
+  const u = S('us'), f = S('foe'), d = sim.day - war.day0, lu = war.us.was - u.all, lf = war.foe.was - f.all; war.us.was = u.all; war.foe.was = f.all; war.now = { u, f }; war.day = sim.day; war.scene.day([1 - u.all / war.us.men0, 1 - f.all / war.foe.men0], [u.morale, f.morale]);
   const am = ammoOf(sim), shot = war.ammoWas - am; war.ammoWas = am;
   if (lu || lf) warSay(`วันที่ ${d} ${d <= WAR.far ? 'ยิงใส่กันจากระยะไกล' : 'เข้าประชิด'}: เราเสีย ${fmt(lu)} · ข้าศึกเสีย ${fmt(lf)}${shot > 0 ? ` · ใช้กระสุน ${fmt(shot)}` : ''}`);
-  if (shot > 0 && am <= 0 && !war.dry) { war.dry = true; warSay('🎯 กระสุนหมด ปืนของเราเงียบแล้ว', 'dis'); }
+  if (shot > 0 && am <= 0 && !war.dry) { war.dry = true; war.scene.dry(0); warSay('🎯 กระสุนหมด ปืนของเราเงียบแล้ว', 'dis'); }
   if (u.on && u.morale < .3 && !war.lowU) { war.lowU = true; warSay('ขวัญทหารเราใกล้แตก', 'dis'); } if (f.on && f.morale < .3 && !war.lowF) { war.lowF = true; warSay('แนวข้าศึกเริ่มรวน', 'adv'); }
   if (!u.on || !f.on) warEnd(u, f); }
-function warEnd(u, f) { const win = u.on && !f.on ? 1 : f.on && !u.on ? -1 : 0, g = sim.armies.find(a => war.us.ids.includes(a.id) && a.general)?.general; war.end = win; war.skip = false; setRunning(false); war[win > 0 ? 'foe' : 'us'].run = now;
+function warEnd(u, f) { const win = u.on && !f.on ? 1 : f.on && !u.on ? -1 : 0, g = sim.armies.find(a => war.us.ids.includes(a.id) && a.general)?.general; war.end = win; war.skip = false; setRunning(false); war.scene.end(win);
   const done = el('button', 'ปิด', 'gold'); done.onclick = () => { $('war').hidden = true; war = null; }; war.row.replaceChildren(done);
   warSay(`เราเสีย ${fmt(war.us.men0 - u.all)} จาก ${fmt(war.us.men0)} นาย · ข้าศึกเสีย ${fmt(war.foe.men0 - f.all)} จาก ${fmt(war.foe.men0)} นาย${g ? ` · แม่ทัพ ${g.name} คุมทัพ ผ่านศึกแล้ว ${g.xp || 0} วัน ฝีมือ ${g.skill}` : ''}${war.ammo0 - ammoOf(sim) > 0 ? ` · ใช้กระสุนไป ${fmt(war.ammo0 - ammoOf(sim))} เหลือ ${fmt(ammoOf(sim))}` : ''}`);
   warSay(win > 0 ? `ชนะศึกใน ${sim.day - war.day0} วัน ข้าศึก${f.all ? 'ถอยหนี' : 'แตกทั้งทัพ'}` : win < 0 ? `แพ้ศึกใน ${sim.day - war.day0} วัน ทัพเรา${u.all ? 'ถอยร่น' : 'แตกทั้งทัพ'}` : 'ทั้งสองฝ่ายผละจากกัน', win > 0 ? 'adv' : 'dis'); }
 function warFrame() { if (!war || $('war').hidden) { war = null; return; } requestAnimationFrame(warFrame);
   if (!war.end && war.skip) simDay = sim.day + 20; if (war.end == null && sim.day !== war.day) warDay(); if (!war.now) warDay(); if (!war) return;
-  const cv = war.cv, b = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1); if (cv.width !== Math.round(b.width * dpr)) { cv.width = Math.round(b.width * dpr); cv.height = Math.round(b.height * dpr); }
-  const g = cv.getContext('2d'), Wc = cv.width, Hc = cv.height, f = Math.floor(now / 220) % 2, far = sim.day - war.day0 <= WAR.far && war.end == null, most = Math.max(war.us.kinds.length, war.foe.kinds.length), P = [10, 9, 8, 7, 6, 5, 4, 3, 2].find(q => Math.ceil(most / Math.max(4, Math.floor((Wc - 16) / (8 * q)))) * 10 * q <= Hc * .43) || 1, cw = 7 * P + P, ch = 9 * P + P, cols = Math.max(4, Math.floor((Wc - 16) / cw)), gap = (far ? .16 : .035) * Hc;
-  g.imageSmoothingEnabled = false; g.fillStyle = '#58803f'; g.fillRect(0, 0, Wc, Hc); g.fillStyle = 'rgba(0,0,0,.05)'; for (let y = 0; y < Hc; y += 24 * P) for (let x = (y / (24 * P) % 2) * 24 * P; x < Wc; x += 48 * P) g.fillRect(x, y, 24 * P, 24 * P);
-  const { u, f: fo } = war.now; war.head.textContent = `${cname(war.foe.owner)} ${fmt(fo.on)} นาย   ⚔   เรา ${fmt(u.on)} นาย · วันที่ ${sim.day - war.day0}${war.end == null ? far ? ' · ยิงไกล' : ' · ประชิด' : ''}`;
-  for (const [s, dir, men] of [[war.foe, -1, fo.on], [war.us, 1, u.on]]) { const col = state.factions[s.owner]?.color || '#bbb', alive = Math.min(s.kinds.length, Math.ceil(men / war.per)), flee = s.run ? Math.min(1, (now - s.run) / 2500) : 0;
-    s.kinds.forEach((kind, i) => { const c = i % cols, rw = Math.floor(i / cols), live = s.order[i] < alive, w = kind === 'armor' ? 10 : 6, n = Math.min(cols, s.kinds.length - rw * cols), x = Math.round((Wc - n * cw) / 2 + c * cw), y = Math.round(Hc / 2 + dir * (gap + rw * ch + flee * Hc * .5) - (dir < 0 ? 8 * P : 0));
-      if (!live) { g.fillStyle = 'rgba(40,20,10,.35)'; g.fillRect(x + P, y + 6 * P, 4 * P, P); return; } if (y < -8 * P || y > Hc) return; const push = !far && rw === 0 && war.end == null && kind !== 'gun' && f ? -dir * P : 0;
-      g.globalAlpha = flee ? 1 - flee * .6 : 1; g.drawImage(troopImg(kind, col, war.end == null || flee ? (i + f) % 2 : 0), x, y + push, w * P, 8 * P); g.globalAlpha = 1;
-      if (war.end == null && kind !== 'spear' && rw < 3 && !RM.matches) { const ph = (now / 1000 + i * .37) % 1; if (ph < .3) { g.fillStyle = `rgba(240,240,230,${.6 * (1 - ph / .3)})`; g.beginPath(); g.arc(x + 3 * P, y + (dir > 0 ? -P : 9 * P) - dir * ph * 6 * P, P * (1.5 + ph * 4), 0, 7); g.fill(); } } }); }
-}
+  const { u, f } = war.now, live = war.end == null, dt = Math.min(.1, (now - war.t) / 1000); war.t = now;
+  war.nu.textContent = fmt(live ? u.on : u.all); war.nf.textContent = fmt(live ? f.on : f.all); war.mid.textContent = `วันที่ ${sim.day - war.day0}\n${live ? sim.day - war.day0 <= WAR.far ? 'ยิงไกล' : 'ประชิด' : 'จบศึก'}`; if (live) war.fast.textContent = running ? `เร็ว ${speed}×` : '▶ รบต่อ';
+  war.scene.frame(dt, running || !live, live ? speed : 1); }
 function drawCounters() {
   counterHits = [];
   if (cam.s < 6) return;
@@ -1772,6 +1760,7 @@ function frame(t) {
   if (cam.s < 45 && TILES.size) TILES.clear(); // zoomed out: the ground tiles are not shown, give the memory back
   if (cam.fly) { const f = cam.fly, k = ease(clamp((now - f.t0) / f.dur)); cam.lon = lerp(f.a.lon, f.b.lon, k); cam.lat = lerp(f.a.lat, f.b.lat, k); cam.s = Math.exp(lerp(Math.log(f.a.s), Math.log(f.b.s), k)); if (k >= 1) cam.fly = null; }
   if (running && !replaying) tickSim(dt);
+  if (war && !$('war').hidden) return requestAnimationFrame(frame); // the battle covers the map: leave the machine to it
   clampCam();
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.fillStyle = '#1d2a33'; ctx.fillRect(0, 0, W, H);

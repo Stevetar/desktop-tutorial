@@ -31,7 +31,7 @@ const hand = (g, x, y, sk) => part(g, oval(x, y, 5.2, 5), sk, { sx: 2, sy: 2, w:
 
 // ---------- คนหนึ่งคน: เท้าอยู่ที่ (0,0) สูงราว 100 ----------
 // s = {side:'us'|'foe', back, kind:'gun'|'spear'|'sword', pose, v}
-const SIDE = { us: { c: '#f2b31b', d: '#c47a10', trim: '#a3231f', hat: '#3b2a55', skin: ['#d99a63', '#c98850', '#e2a872'] }, foe: { c: '#7b3fb5', d: '#53267f', trim: '#f3d9a0', hat: '#f1e6e6', skin: ['#cd8c5a', '#bb7a4a', '#dc9e6a'] } };
+export const SIDE = { us: { c: '#f2b31b', d: '#c47a10', trim: '#a3231f', hat: '#3b2a55', skin: ['#d99a63', '#c98850', '#e2a872'] }, foe: { c: '#7b3fb5', d: '#53267f', trim: '#f3d9a0', hat: '#f1e6e6', skin: ['#cd8c5a', '#bb7a4a', '#dc9e6a'] } };
 const HAIR = '#24161d';
 function man(g, s) {
   const C = SIDE[s.side], sk = C.skin[s.v % 3], B = s.back, P = s.pose, run = P === 'runA' ? 1 : P === 'runB' ? -1 : 0, gun = s.kind === 'gun', hitP = P === 'hit', dead = P === 'dead', bob = run ? -3 : 0;
