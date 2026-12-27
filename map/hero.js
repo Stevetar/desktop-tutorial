@@ -198,7 +198,7 @@ function choose0(h, k, day, st, geo) {
 // ---------- เมืองของตัวเองและเมืองอิสระ (เอกสารออกแบบหัวข้อเดียวกัน) ตัวเลขเป็นค่าตั้งต้น ยังไม่ได้จูน ----------
 // ทาง 2ก เมืองขึ้น · 2ข อิสระตั้งแต่แรก · ทาง 3 ฉวยจังหวะตอนกรุงศรีอ่อนแอ (ตั้งแบบ 2ข โดยไม่ถูกเรียกส่วย)
 // ponytail: ทาง 1 (เจ้าเมืองแยกตัว) รอระบบยศ · เมืองขึ้นประกาศอิสระทีหลังได้ด้วยสงครามกู้เอกราชของ sim (declare ใส่เจ้าเหนือหัว)
-export const TOWN = { self: { days: 90, bots: 90, house: 5, fame: 2, arm: .1, call: .2, gold: 5 }, money: 1000, folk: 200, rice: 6, days: 180, bribe: 300, favor: 20, nearDays: 15, spot: .05, protect: 40, tribute: .2, fall: 3, parley: 12, force: 1.5, forceMin: 300, broken: .3, season: 90, fine: 50, recogGift: 100, heads: 30, crownGift: 500, rajGift: 200, crownFame: 50, foundFame: 20, equal: 80, post: 50, postGold: 2, envoy: 50, envoyGain: 5, chest: 100, chestGold: 10, lord: 'ayutthaya', id: 'hero' };
+export const TOWN = { self: { days: 90, bots: 90, house: 5, fame: 2, arm: .1, call: .2, gold: 5 }, money: 1000, folk: 200, rice: 6, days: 180, bribe: 300, favor: 20, nearDays: 15, spot: .05, protect: 40, tribute: .2, fall: 3, parley: 12, force: 1.5, forceMin: 300, forcePop: .05, broken: .3, season: 90, fine: 50, recogGift: 100, heads: 30, crownGift: 500, rajGift: 200, crownFame: 50, foundFame: 20, equal: 80, post: 50, postGold: 2, envoy: 50, envoyGain: 5, chest: 100, chestGold: 10, lord: 'ayutthaya', id: 'hero' };
 export const FOREIGN = ['dutch', 'france', 'britain', 'portugal'];
 export const TAX = { low: [.7, 'เบา', .005], mid: [1, 'ปกติ', 0], high: [1.3, 'หนัก', -.01] }, LEVY = { 4: [4, .0025], 6: [6, 0], 8: [8, -.005] };
 // กรุงศรีอ่อนแอ = ไม่มีฝ่ายนี้แล้ว หรือเมืองหลวงตกอยู่ในมือคนอื่น
@@ -406,9 +406,13 @@ export function townMonth(st, geo, h) {
   // ทัพปราบ = TOWN.force เท่าของกำลังเรา (เอกสารออกแบบ) ไม่ใช่ทั้งกองทัพกรุงศรี: ตั้งโควตาให้ march ของ sim ทุกเดือนตามกำลังเราตอนนั้น (ตั้งไว้ตั้งแต่ยามสงบ ทัพแรกจึงถูกจำกัดด้วย)
   // ระหว่างศึก คนที่ตายหักจากโควตา (sim.js battles) เติมได้เฉพาะเมื่อเรามีทหารมากกว่าตอนเริ่ม. เหลือไม่ถึง TOWN.broken ของทัพที่ยกมาและเมืองยังเป็นของเรา: เขาถอนทัพ
   const L = st.countries[TOWN.lord], fight = atWar(st, TOWN.id, TOWN.lord);
-  if (L && T.war && !fight) T.beat = T.war >= TOWN.parley || (L.quota?.[TOWN.id] ?? 0) < (T.host || 0) / 2; // สงบศึกแล้ว: นับว่าต้านได้เมื่อทัพเขาเสียเกินครึ่ง หรือเรายืนมาครบปี
-  if (L) { const Q = L.quota ??= {}, host = Math.max(TOWN.forceMin, Math.round(TOWN.force * soldiers(st))), was = fight ? T.host ?? Q[TOWN.id] ?? host : 0; T.host = Math.max(was, host); Q[TOWN.id] = fight ? (Q[TOWN.id] ?? was) + T.host - was : host;
-    if (fight && Q[TOWN.id] < T.host * TOWN.broken && st.provinces[co.capital].controller === TOWN.id) { T.beat = true; const home = st.armies.filter(a => a.owner === TOWN.lord && a.host === TOWN.id); command(st, geo, { type: 'peace', by: TOWN.lord, target: TOWN.id }); for (const a of home) if (a.prov !== L.capital) command(st, geo, { type: 'move', army: a.id, to: L.capital, by: TOWN.lord }); } }
+  if (L && T.war && !fight) T.beat = T.war >= TOWN.parley || (L.quota?.[TOWN.id] ?? 0) < (T.hosts?.[TOWN.lord] || 0) / 2; // สงบศึกแล้ว: นับว่าต้านได้เมื่อทัพเขาเสียเกินครึ่ง หรือเรายืนมาครบปี
+  // ทุกแคว้นที่มาตีเมืองผู้เล่นใช้กติกาเดียวกัน (พม่าด้วย): เฉพาะทัพที่มาหาเรา ศึกของเขากับแคว้นอื่นไม่ถูกจำกัด. ขั้นต่ำโตตามผู้คน อาณาจักรใหญ่ที่ไม่มีทหารจึงไม่ได้เปรียบ
+  const host = Math.max(TOWN.forceMin, Math.round(people(st) * TOWN.forcePop), Math.round(TOWN.force * soldiers(st))), hosts = T.hosts ??= typeof T.host === 'number' ? { [TOWN.lord]: T.host } : {}; if (typeof T.host === 'number') delete T.host; if (typeof co.host === 'number') co.host = TOWN.lord; // รุ่นวันที่ 27 ธ.ค. เคยเก็บตัวเลขทับชื่อเจ้าของแดนไว้ใน T.host
+  for (const [id, c] of Object.entries(st.countries)) { if (id === TOWN.id) continue; const Q = c.quota ??= {}, on = atWar(st, TOWN.id, id), was = on ? hosts[id] ?? Q[TOWN.id] ?? host : 0, now = Math.max(was, host); Q[TOWN.id] = on ? (Q[TOWN.id] ?? was) + now - was : host; if (on) hosts[id] = now; else delete hosts[id];
+    if (!on || Q[TOWN.id] >= now * TOWN.broken || st.provinces[co.capital].controller !== TOWN.id) continue; if (id === TOWN.lord) T.beat = true;
+    const home = st.armies.filter(a => a.owner === id && a.host === TOWN.id); command(st, geo, { type: 'peace', by: id, target: TOWN.id }); for (const a of home) if (a.prov !== c.capital) command(st, geo, { type: 'move', army: a.id, to: c.capital, by: id });
+    if (id !== TOWN.lord) note(h, st.day, `${c.name}เสียคนไปมากที่${T.name} จึงถอนทัพกลับและพักรบกับเรา`); }
   const war = atWar(st, TOWN.id, TOWN.lord);
   if (T.punish && st.day >= T.punish) { delete T.punish; if (!war && st.countries[TOWN.lord] && !weak(st) && co.overlord !== TOWN.lord) { command(st, geo, { type: 'declare', by: TOWN.lord, target: TOWN.id }); return note(h, st.day, `กรุงศรีประกาศว่า${h.name}เป็นกบฏ และยกทัพมาปราบ${T.name}`); } }
   if (war) { T.war = (T.war || 0) + 1; if (T.war === TOWN.parley) ask(h, 'parley'); }
