@@ -4,13 +4,13 @@
 // h.seek = กองที่เรากำลังตามไปหา · h.ride = กองที่เราเดินไปด้วย {id, pay} · id เป็นเลข = กองใน h.bands, 'a12' = กองทัพ 12 ของ sim
 // กติกาทั้งหมดเป็นสูตร ไม่มี AI ตัดสิน · ponytail: มีเฉพาะกองรอบตัวผู้เล่น (TREK.max กอง) ไม่ได้จำลองทั้งโลก
 import { DEN, EVENTS, ACTIONS, KIT, TOWN, kitNeed, kitChoice, gearUp, lostKit, note, rnd, int, REST, ACTS } from './hero.js';
-import { mul } from './persona.js';
-import { dist, landWay, seaWay, inRegion, RULES, armyMen, walkAt, load, TERRAIN, ORE, GOODS } from './sim.js';
+import { mul, airborne, SORTIE, fighters, flyerName } from './persona.js';
+import { dist, landWay, seaWay, inRegion, RULES, armyMen, atWar, blast, walkAt, load, TERRAIN, ORE, GOODS } from './sim.js';
 import { terrainAt, wallAt } from './terrain.js';
 export const TREK = { speed: 30, free: 10, hear: 1200, food: .3, steps: 6, sail: 110, fare: 5, farePer: 100, // กม. ต่อวัน · เกิน free คนเริ่มช้า (สูตร load ใน sim.js ใช้ร่วมกับกองทัพ) · hear = ได้ยินข่าวศึกในรัศมีนี้ · food = ค่าเสบียงคนคุ้มกันต่อคนต่อเดือนที่อยู่บนทาง · ค่าเรือ 5 + 1 ต่อ 100 กม.
   town: 14, sight: 80, drone: 160, chase: 45, touch: 6, max: 16, local: 32, foes: 4, spawn: .22, near: 40, far: 110, wild: 22, life: 60, lost: 300,
   range: 200, prey: 35, fight: 4, news: 90, calm: 40, peace: 5, // town = ระยะที่นับว่าอยู่ในเมือง · calm = วันที่กองเดิมไม่กลับมายุ่ง · peace = วันพักหลังปะทะที่ยังไม่มีกองใหม่ไล่ · local = คนท้องถิ่น (นอกโควตา max) อยู่ในรัศมีนี้รอบตัวเรา ให้เห็นคนเดินตอนซูมใกล้ · wild = โจรไม่ตั้งซุ่มใกล้เมืองกว่านี้
-  npc: true, regrow: 720, den: [8, 20], load: 20, loadFar: 300, loadMax: 2.5, hire: 5, hirePay: 10, wage: .2, guard0: 10, guardFame: 5, guardMax: 200, find: .3 };
+  npc: true, fly: 400, regrow: 720, den: [8, 20], load: 20, loadFar: 300, loadMax: 2.5, hire: 5, hirePay: 10, wage: .2, guard0: 10, guardFame: 5, guardMax: 200, find: .3 };
 export const BANDS = { // w = ความถี่ที่เจอ · speed = กม. ต่อวันตอนรีบ (เดินทางปกติ 80%)
   forest: { name: 'โจรป่า', icon: 'bandit', n: [3, 7], speed: 24, foe: true, w: 5 }, desert: { name: 'ทหารหนีทัพ', icon: 'bandit', n: [7, 14], speed: 22, foe: true, w: 2 }, rider: { name: 'โจรม้า', icon: 'rider', n: [3, 5], speed: 35, foe: true, w: 1 },
   trader: { name: 'กองคาราวาน', icon: 'trader', n: [6, 14], speed: 20, w: 5, meet: 'meetTrader' }, patrol: { name: 'กองลาดตระเวน', icon: 'patrol', n: [15, 40], speed: 32, w: 4, meet: 'meetPatrol' }, folk: { name: 'ชาวบ้านอพยพ', icon: 'folk', n: [4, 12], speed: 15, w: 2, meet: 'meetFolk' },
@@ -172,7 +172,7 @@ function meet(h, t, sought) { const B = BANDS[t.k]; h.foe = t.id; h.sought = sou
 // ---------- การปะทะ ----------
 const foe = h => h.bands?.find(b => b.id === h.foe), gone = h => { h.bands = (h.bands || []).filter(b => b.id !== h.foe); }, calm = (h, st) => { const b = foe(h); if (b) b.calm = (st?.day || 0) + TREK.calm; };
 const ally = h => { const b = h.ride && h.bands?.find(b => b.id === h.ride.id); return b ? b.n * (b.k === 'trader' ? .3 : 1) : 0; };
-export const might = h => 1 + ally(h) + (h.guards || 0) + (h.hp ?? 100) / 100 + (kitNeed(gearUp(h), 'drone') ? 0 : 1.5) + h.kit.length / 4;
+export const might = h => 1 + ally(h) + (h.guards || 0) + (h.hp ?? 100) / 100 + (kitNeed(gearUp(h), 'drone') ? 0 : 1.5) + h.kit.length / 4 + (airborne(h)?.[0] || 0);
 const cl = (v, a, b) => Math.max(a, Math.min(b, v));
 export const fightOdds = h => { const n = foe(h)?.n || 1, m = might(h); return cl(m ** 1.5 / (m ** 1.5 + n ** 1.5) + (h.edge || 0), .05, .95); };
 export const fleeOdds = h => { const b = foe(h); return b ? cl(.5 + (heroSpeed(h) - bandSpeed(b)) / 30 - (h.guards || 0) / 200 + (h.edge || 0), .1, .9) : 1; };
@@ -189,6 +189,14 @@ export function newsOf(st, geo, h, id) {
 const ownArmy = (h, st) => { const a = st?.armies?.find(a => 'a' + a.id === h.foe); return !a || !st.player || a.owner !== st.player ? 'ไม่ใช่กองทัพของเรา' : armyMen(a) < 100 && 'ทหารเหลือน้อยเกินไป'; };
 // ปราบซ่องได้: ซ่องร้าง TREK.regrow วัน โจรของซ่องนั้นที่ยังอยู่ข้างนอกหายไป
 function raze(st, h, b, n) { (h.razed ??= {})[b.from] = st.day; h.bands = h.bands.filter(x => !(x.den && x.from === b.from && BANDS[x.k].foe)); return { money: n * int(h, 5, 8), fame: Math.ceil(n / 2), folk: int(h, 2, 5), guard: -int(h, 0, Math.min(n, Math.floor((h.guards || 0) * .3))), hp: -int(h, 0, 15) }; }
+// ชุดเกราะหรือฝูงโดรนบินไปถล่ม: ซ่องโจร (den) หรือทัพที่กำลังรบกับเรา (army) ห่างจากตัวเอกไม่เกิน TREK.fly กม. ไปกลับวันเดียว ใช้แบตเท่ารบ SORTIE วัน
+export const sortieNo = (st, h, pos) => !fighters(h).length ? 'ไม่มีของที่บินรบได้' : !h.pos ? 'ยังออกบินไม่ได้' : !airborne(h, SORTIE) ? `แบตไม่พอ (เหลือ ${h.charge}%)` : km(h.pos, pos) > TREK.fly ? `ไกลเกินไป (${Math.round(km(h.pos, pos))} กม. บินได้ ${TREK.fly} กม.)` : null;
+export function sortie(st, geo, h, { den, army }) {
+  const a = st.armies.find(x => x.id === army), pos = den != null ? lairOf(geo, den) : a && [geo.seats[a.prov].lon, geo.seats[a.prov].lat], who = flyerName(h); if (!pos || den != null && razed(h, den, st.day)) return { ok: false, reason: 'ไม่พบเป้าหมายแล้ว' };
+  if (a && !atWar(st, st.player, a.owner)) return { ok: false, reason: 'ไม่ได้รบกับฝ่ายนั้น' }; const no = sortieNo(st, h, pos); if (no) return { ok: false, reason: no };
+  const [n, cost] = airborne(h, SORTIE), near = geo.seats[den ?? a.prov].name; h.charge -= cost;
+  if (a) { const left = armyMen(a), dead = blast(st, a, n); h.kills = (h.kills || 0) + dead; return { ok: true, pos, text: note(h, st.day, `${who}บินไปถล่มทัพ${st.countries[a.owner]?.name || a.owner}ใกล้${near} ข้าศึกล้ม ${dead} จาก ${left} นาย${st.armies.includes(a) ? ` ขวัญเหลือ ${Math.round(a.morale * 100)}%` : ' แตกทั้งทัพ'} (แบต -${cost}%)`) }; }
+  const m = denMen(den), e = raze(st, h, { from: den }, m); h.kills = (h.kills || 0) + m; h.money += e.money; h.fame += e.fame; return { ok: true, pos, text: note(h, st.day, `${who}บินไปปราบซ่องโจรใกล้${near} โจร ${m} คนแตกหมด แถบนี้จะสงบราวสองปี (เงิน +${e.money} ชื่อเสียง +${e.fame} แบต -${cost}%)`) }; }
 const toll = h => Math.min(h.money, 5 + (foe(h)?.n || 0) * 2);
 // แพ้: เสียเงินครึ่งหนึ่ง คนคุ้มกันล้มหาย บาดเจ็บ แล้วมีคนหามไปส่งเมืองที่ใกล้ที่สุด (ไม่ตายคาสนาม)
 function beaten(st, geo, h) {

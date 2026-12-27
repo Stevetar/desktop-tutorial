@@ -2,7 +2,7 @@
 // geo = static geography (provinces + adjacency), state = everything that changes. step() advances one day.
 // The only ways to change state are step() and command(); both are checked by invariants() in the tests.
 
-import { terrainAt, elevAt, wetAt, inBox, DES, STP, onRiver, wallAt, ferries, byRiver } from './terrain.js'; import { HULLS, kindOf, techOf, newer, mixOf, sumMix, mixVal, valOf, clip, hits, doctrine } from './navy.js'; import { ROLES, RK, roleOf, strike, lacking } from './arms.js';
+import { terrainAt, elevAt, wetAt, inBox, DES, STP, onRiver, wallAt, ferries, byRiver } from './terrain.js'; import { HULLS, kindOf, techOf, newer, mixOf, sumMix, mixVal, valOf, clip, hits, doctrine } from './navy.js'; import { airborne } from './persona.js'; import { ROLES, RK, roleOf, strike, lacking } from './arms.js';
 // Terrain of a province = terrain at its seat (terrain.js, the formulas that paint the map). Every number is a multiplier, missing = 1:
 // cap = how big a town can get, grow = town growth, def = defender's edge in battle and siege length, march = road length through it, sick = outbreak risk,
 // hide = chance a month that a far capital hears of an unannounced free town (hero.js). ponytail: one terrain per province, taken at the seat; starting values, tune here
@@ -349,7 +349,7 @@ export function newGame(geo, factions, { seed = 1771, player = 'fort' } = {}) {
 export const armyMen = a => Object.values(a.units).reduce((n, v) => n + v, 0);
 export const load = (n, free) => Math.max(.4, 1 - RULES.marchDrag * Math.log10(Math.max(1, n / free)));
 export const motor = a => Object.keys(a.units).length > 0 && Object.keys(a.units).every(u => (UNIT_TYPES[u] || FUTURE[u])?.fuel); // headlights: only an army all on vehicles keeps going at night, the foot soldiers beside them must sleep
-export const marchSpeed = a => RULES.armySpeed * load(armyMen(a), RULES.marchFree) * (motor(a) ? RULES.nightRoad : 1);
+export const marchSpeed = a => (a.gait || 1) * RULES.armySpeed * load(armyMen(a), RULES.marchFree) * (motor(a) ? RULES.nightRoad : 1);
 const byLand = (geo, i, j) => geo.adj[i].some(e => e[0] === j), paceOf = (geo, a) => byLand(geo, a.prov, a.path[0]) ? marchSpeed(a) : RULES.armySpeed; // an army rests at night (armySpeed is a day with its night's rest)
 // what an army costs a month, in treasury
 export const armyCost = (a, away) => armyMen(a) / 1000 * RULES.upkeepPer1000 * (away ? 2 : 1) * (1 + RULES.roadUpkeep * Math.min(1, (a.road || 0) / RULES.monthDays));
@@ -965,6 +965,7 @@ export function command(st, geo, c) {
 
 // ---------- one day ----------
 export function step(st, geo) {
+  { const k = meOf(st.countries[st.player], 'walk'); for (const a of st.armies) if (a.owner === st.player && k !== 1) a.gait = k; else delete a.gait; } // bicycles, maps and a helicopter that carries supplies speed up our own marches
   const ev = []; st.day++;
   for (const id in st.countries) { const co = st.countries[id], mine = f => st.armies.reduce((n, a) => n + (a.owner === id ? f(st, a) : 0), 0); if ((co.stock ??= {}).fuel == null) co.stock.fuel = Math.ceil(mine(fuelUse) * RULES.fuelKit); }
   muster(st);
@@ -1123,7 +1124,9 @@ function battles(st, geo, ev) {
     const fortMul = d === p.controller ? 1 / (1 + RULES.fortDefense * p.fort) / (landOf(geo, prov).def ?? 1) : 1, ra = Math.floor(rnd(st) * 10), rd = Math.floor(rnd(st) * 10);
     // a day never takes more than landDay of a side; both sides are slowed by the same factor (as at sea), so who beats whom still shows when both have modern guns
     const raw = [[att, def, luck(rd) * shoreGuns(st, def, prov) * nightK(st, def, d !== p.controller)], [def, att, luck(ra) * fortMul * shoreGuns(st, att, prov) * nightK(st, att, true)]].map(([l, foe, k]) => { const at = blows(st, foe, l); return { l, at, hit: sumOf(at) * k * RULES.killRate * takeOf(l) * armour(st, l) * meOf(st.countries[l[0].owner], 'take') }; }), slow = Math.min(1, RULES.landDay / Math.max(...raw.map(x => x.hit / (x.l.reduce((n, a) => n + armyMen(a), 0) || 1))));
-    const lost = raw.map(x => wound(st, x.l, Math.round(x.hit * slow), x.at)); let ammo = 0;
+    // the suit or the drones the hero brought fight beside the player's own army, on battery (persona.js fight)
+    const ours = [att, def].findIndex(l => l.some(a => a.owner === st.player)), air = ours >= 0 && airborne(st.hero), sky = i => air && i === 1 - ours ? air[0] : 0; let ammo = 0;
+    const lost = raw.map((x, i) => wound(st, x.l, Math.round(x.hit * slow) + sky(i), x.at)); if (air) { st.hero.charge -= air[1]; st.hero.kills = (st.hero.kills || 0) + Math.min(air[0], lost[1 - ours]); st.hero.sky = { day: st.day, prov, n: Math.min(air[0], lost[1 - ours]) }; }
     // ทัพปราบเป็นทัพเดียวที่ยกมาครั้งเดียว: คนที่ตายในศึกหักจากโควตา ไม่มีชุดใหม่มาแทนไม่รู้จบ (hero.js ตั้ง quota และเลิกศึกเมื่อเหลือน้อย)
     for (const [side, foe, n] of [[att, def, lost[0]], [def, att, lost[1]]]) { const q = st.countries[side[0].owner]?.quota, f = foe[0].owner; if (q?.[f]) q[f] = Math.max(1, q[f] - n); }
     for (const a of [...att, ...def]) { burn(st, a, ev); const n = wearOut(st, a.owner, gunsBy(st, [a]), ev, prov); if (a.owner === st.player) ammo += n; }
@@ -1147,6 +1150,8 @@ function wound(st, side, hit, at) {
   }
   return lost;
 }
+// a flying strike on one army outside a battle: returns how many fell; an army left too small breaks up
+export function blast(st, a, n) { const m = rolesOf(st, [a]), dead = wound(st, [a], n, m); a.morale = Math.max(.05, a.morale); if (armyMen(a) < RULES.minMen) st.armies.splice(st.armies.indexOf(a), 1); return dead; }
 // An army that holds an enemy-controlled province uncontested takes it after occupyDays + fort × siegeDaysPerFort × roll (0.7…1.3).
 // Control changes, ownership doesn't (until peace). ponytail: any army size can siege; a fight that day pauses it, losing the field ends it
 function sieges(st, geo, ev, fought) {
@@ -1468,7 +1473,7 @@ export function orderGuide(st, geo) {
     `คณะทูต (เดินทางจริง ตัดสินด้วยคะแนนตอนไปถึง): {"type":"mission","target":"ฝ่าย","ask":"greet|pact|access|alliance|vassal|submit|china","gift":เงิน,"pledge":"oath|hostage|marriage","tone":-10..10} · ต้อง greet ก่อนขออย่างอื่น · pact = สัญญาการค้า (ไม่มีแล้วเส้นทางค้าได้ ${RULES.tradeNoPact * 100}% และส่งคาราวานไม่ได้) · submit ซ้ำกับเจ้าที่สอง = สองฝ่ายฟ้า · china = ทูตบรรณาการไปจีน (target = ผู้ครองกวางโจว ใช้เรือ ${RULES.chinaShips} ลำ ${RULES.chinaDays} วัน) · รู้จักแล้ว: ${(co.known || []).join(', ') || '-'} · สัญญาการค้า: ${(co.pacts || []).join(', ') || '-'} · หลักประกันที่ให้ไว้: ${Object.entries(co.pledge || {}).map(([k, v]) => k + ' ' + v).join(', ') || '-'} · ชื่อเสียงเรื่องรักษาคำ ${co.honor || 0}${co.lord2 ? ' · ขึ้นกับ ' + co.lord2 + ' ด้วย (สองฝ่ายฟ้า)' : ''}`,
     `สาส์นรอคำตอบ: ${(st.mail || []).map(m => `id ${m.id} ${MAIL[m.kind][0]} จาก ${m.by || 'ผู้คน'} (ตอบ ${Object.keys(MAIL[m.kind][1]).join('|')})`).join(' · ') || '-'} · ตอบด้วย {"type":"reply","id":N,"pick":"..."} · คาราวานทางบก: {"type":"trade","prov":เมืองเรา,"to":เมืองเขา,"land":true,"n":1-${RULES.caravanCap}} · สงบศึกแบบกวาดต้อนผู้คน: เพิ่ม "folk":true ใน peace · ฝ่ายของเรา: ${factionBook(st, me).map(f => f.name).join(', ')}`,
     `กองเรือของเรา: ${(co.squads || []).map(q => `กอง ${q.id} ${q.n} ลำ ${q.due ? 'กำลังไป ' + name(q.to) : '@' + q.at + ' ' + name(q.at)}`).join(' · ') || '-'} · เรือว่าง ${freeShips(co)} · รังโจรสลัด: ${(st.lairs || []).map(l => `${l.prov} ${name(l.prov)} ${l.n} ลำ`).join(' · ') || '-'} · {"type":"squad","prov":เมืองท่าเรา,"n":ลำ} ตั้งกอง · {"type":"sail","squad":id,"to":จังหวัดชายฝั่ง} (ถึงรังโจรสลัดแล้วรบเอง ถึงท่าศัตรูด้วยเรือมากกว่าแล้วปิดอ่าว) · {"type":"disband","squad":id} · {"type":"steward","on":true} มอบงานก่อสร้างให้เสนาบดี`,
-    ...(st.hero ? [`ผู้เล่นคือ ${st.hero.name} คนจากอนาคต · สุขภาพ ${st.hero.hp ?? 100} · ของที่เหลือ: ${(st.hero.kit || []).join(', ') || 'พังหมด'} แบต ${st.hero.charge ?? 100}% · สหาย AI ชื่อ ${st.hero.ai?.name || 'ไอริส'} (ไว้ใจ ${st.hero.ai?.trust ?? 60}/100 ต่ำแล้วเย็นชาและขัดคำสั่งที่โหดร้าย) · เล่าเรื่องให้เห็นของเหล่านี้ แต่ห้ามให้ผลเกินกติกา`] : []),
+    ...(st.hero ? [`ผู้เล่นคือ ${st.hero.name} คนจากอนาคต · สุขภาพ ${st.hero.hp ?? 100} · ของที่เหลือ: ${(st.hero.kit || []).join(', ') || 'พังหมด'} แบต ${st.hero.charge ?? 100}% · สหาย AI ชื่อ ${st.hero.ai?.name || 'ไอริส'} (ภักดีและอยู่กับผู้เล่นตลอด ไม่เคยทิ้ง) · เล่าเรื่องให้เห็นของเหล่านี้ แต่ห้ามให้ผลเกินกติกา`] : []),
     'เพื่อนบ้าน (id ชื่อ · กำลัง · ความสัมพันธ์ · ผู้ปกครอง): ' + neighbours(st, geo, me).map(k => `${k} ${st.countries[k].name} · ${Math.round(might(st, k))} · ${opinion(st, me, k)}${atWar(st, me, k) ? ' · ⚔' : ''}${st.countries[k].overlord ? ' · ราชของ ' + st.countries[k].overlord : ''}`).join(' | '),
     'ทัพศัตรูใกล้ตัว (อย่าส่งทัพเล็กเดินผ่าน): ' + (st.armies.filter(a => atWar(st, me, a.owner) && near(st, geo, me).includes(a.prov)).map(a => `${a.owner} ${armyMen(a)} นาย@${a.prov} ${name(a.prov)}${a.path ? '→' + name(a.path.at(-1)) : ''}`).join(' · ') || '-'),
     'จังหวัดรอบตัว (ใช้เลขนี้ใน to/prov ได้เลย): ' + near(st, geo, me).map(i => `${i} ${name(i)}${st.provinces[i].owner ? '/' + st.provinces[i].owner : '/ว่าง'}`).join(' · ')].join('\n');

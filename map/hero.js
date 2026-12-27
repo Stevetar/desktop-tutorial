@@ -50,9 +50,9 @@ export const note = (h, day, text) => { h.log.push({ day, text }); if (h.log.len
 // การกระทำรายเดือน: run คืน [ข้อความ, ผล] · can คืนเหตุผลที่ทำไม่ได้ (หรือ undefined)
 // ---------- อุปกรณ์จากอนาคตและสหาย AI (บทนักเดินทางข้ามเวลา) ----------
 // ตัวละครพกของมาสี่ชิ้น ใช้แบตชิ้นละ KIT.use ต่อครั้ง แผงโซลาร์ชาร์จเดือนละ KIT.solar ใช้แล้วมีโอกาสพังถาวร KIT.wear
-// สหาย AI (h.ai) อยู่ในแท็บเล็ต: บอกโอกาสสำเร็จของทางเลือกเมื่อไว้ใจถึง KIT.advise ไม่ยอมคุมโดรนหรือเปิดคลังความรู้เมื่อไว้ใจต่ำกว่า KIT.refuse
-// ความไว้ใจลดเมื่อเราเลือกทางโหดร้าย (choice.harsh หรือการกระทำ HARSH) เพิ่มทีละน้อยเมื่อใช้ของช่วยคน
-export const KIT = { sell: [18, 32], use: 20, solar: 8, wear: .04, trust0: 60, refuse: 30, advise: 50, harsh: -10, kind: 2, techCap: 7, techWarp: 5,
+// สหาย AI (h.ai) อยู่ในแท็บเล็ต: บอกโอกาสสำเร็จของทางเลือกเสมอ อยู่กับเราตลอด ไม่มีค่าความไว้ใจ (ผู้ใช้สั่ง 28 ธ.ค.)
+// ทางโหดร้าย (choice.harsh หรือการกระทำ HARSH) ทำให้ความสงบของเมืองลด KIT.harsh
+export const KIT = { sell: [18, 32], use: 20, solar: 8, wear: .04, harsh: -3, techCap: 7, techWarp: 5,
   items: Object.fromEntries(Object.entries(ITEMS).map(([k, I]) => [k, I.name])) };
 // ของที่เขาพกมาแต่แรก (h.pack ตอนสร้างตัวละคร เซฟเก่า = สี่ชิ้นเดิม) หาอะไหล่หรือซ่อมได้เฉพาะของเหล่านี้ ของที่ใช้แล้วหมดไม่กลับมา
 export const lostKit = h => (h.pack || BASE).filter(k => !gearUp(h).kit.includes(k) && !ITEMS[k]?.once);
@@ -60,9 +60,9 @@ export const batt = h => Math.round(KIT.use * mul(h, 'batt')), living = h => Mat
 // เวลาจริง (h.pos มีค่า = เดินบนแผนที่ trek.js): แรงฟื้นทีละ 1 ทุก REST วัน แทนการแจกใหม่ทั้งเดือน · IN_TOWN = งานที่ต้องอยู่ในเมือง
 export const REST = 15, IN_TOWN = ['work', 'trade', 'teach', 'rally', 'rice', 'guard'];
 const HARSH = ['raid', 'rival'];
-export const gearUp = h => { h.kit ??= BASE.slice(); h.charge ??= 100; h.ai ??= { name: 'ไอริส', trust: KIT.trust0 }; return h; };
-export const kitNeed = (h, item) => !h.kit?.includes(item) ? (h.pack && !h.pack.includes(item) ? `ไม่ได้พก${KIT.items[item]}มา` : `${KIT.items[item]}พังไปแล้ว`) : h.charge < batt(h) ? `แบตไม่พอ (${h.charge}%)` : ['drone', 'tablet'].includes(item) && h.ai && h.ai.trust < KIT.refuse ? `${h.ai.name}ไม่ยอมช่วย (ไว้ใจ ${h.ai.trust})` : null;
-const useKit = (h, item, day) => { h.charge -= batt(h); if (h.ai) h.ai.trust = Math.min(100, h.ai.trust + KIT.kind); if (rnd(h) < KIT.wear) { h.kit = h.kit.filter(x => x !== item); note(h, day, `${KIT.items[item]}พังถาวร ไม่มีอะไหล่ในยุคนี้`); } };
+export const gearUp = h => { h.kit ??= BASE.slice(); h.charge ??= 100; h.ai ??= { name: 'ไอริส' }; return h; };
+export const kitNeed = (h, item) => !h.kit?.includes(item) ? (h.pack && !h.pack.includes(item) ? `ไม่ได้พก${KIT.items[item]}มา` : `${KIT.items[item]}พังไปแล้ว`) : h.charge < batt(h) ? `แบตไม่พอ (${h.charge}%)` : null;
+const useKit = (h, item, day) => { h.charge -= batt(h); if (rnd(h) < KIT.wear) { h.kit = h.kit.filter(x => x !== item); note(h, day, `${KIT.items[item]}พังถาวร ไม่มีอะไหล่ในยุคนี้`); } };
 export const kitChoice = (item, label, odds, win, lose) => ({ label: `🔋 ${label}`, kit: item, need: h => kitNeed(h, item), odds: [odds, win, lose], run: (st, geo, h) => useKit(h, item, st?.day || 0) });
 // เอาตัวรอด: สุขภาพ h.hp 0-100 · อดอยาก (เงินไม่พอกิน) −15 ต่อเดือน · ป่วย SURV.sick (คนจากอนาคตไม่มีภูมิ: รุ่นแรก SURV.sick0) −25 · กินอิ่ม +5
 // ต่ำกว่า SURV.patch และมีชุดแพทย์กับแบต: สหาย AI ปฐมพยาบาลให้ +40 · ถึง 0 ตาย (ทายาทรับช่วง)
@@ -76,7 +76,7 @@ function survive(h, day, hungry) {
   if (hp <= 0 && h.kit?.includes('pills')) { h.kit = h.kit.filter(k => k !== 'pills'); hp = 50; note(h, day, 'ไข้หนักจนเกือบไม่รอด ยาปฏิชีวนะชุดสุดท้ายช่วยชีวิตไว้'); }
   h.hp = Math.max(0, Math.min(100, hp)); return h.hp <= 0;
 }
-const trust = (h, d) => { if (h.ai) h.ai.trust = Math.max(0, Math.min(100, h.ai.trust + Math.round(d < 0 ? d * mul(h, 'trust') : d))); };
+const cruel = h => { if (h.town?.live && h.town.calm != null) h.town.calm = clamp(h.town.calm + KIT.harsh, 0, 100); };
 export const ACTIONS = {
   work: { name: '💪 รับจ้างที่ท่าเรือ', hint: 'ได้เงินแน่นอน 3-6', run: h => ['แบกสินค้าขึ้นลงสำเภาทั้งเดือน', { money: int(h, 3, 6) }] },
   // ลงทุนเท่าที่มี (ไม่เกิน TRADE_CAP ต่อเที่ยว): ขาดทุน 20% หรือกำไร 10-30% ตามเอกสารออกแบบ
@@ -106,7 +106,7 @@ export function act(h, id, arg, day = 0, st = null) {
   if (h.acts < 1) return { ok: false, reason: h.pos ? `หมดแรงแล้ว แรงฟื้นทุก ${REST} วัน` : 'เดือนนี้ทำครบแล้ว รอเดือนหน้า' };
   if (h.pos && IN_TOWN.includes(id) && h.inTown == null) return { ok: false, reason: 'ต้องอยู่ในเมืองก่อน เดินเข้าเมืองที่ใกล้ที่สุด' };
   const no = A.can?.(h, arg, st); if (no) return { ok: false, reason: no };
-  const [text, e] = A.run(h, arg, st, day); h.acts--; if (HARSH.includes(id)) trust(h, KIT.harsh);
+  const [text, e] = A.run(h, arg, st, day); h.acts--; if (HARSH.includes(id)) cruel(h);
   return { ok: true, text: note(h, day, `${text} (${apply(h, e)})`) };
 }
 
@@ -199,7 +199,7 @@ function choose0(h, k, day, st, geo) {
   const E = EVENTS[h.event], c = E?.choices[k]; if (!c) return { ok: false, reason: 'ไม่มีตัวเลือกนี้' };
   const no = c.need?.(h, st); if (no) return { ok: false, reason: no };
   const [text, e] = c.odds ? c.odds[rnd(h) < c.odds[0] + (h.edge || 0) + plus(h, 'luck') ? 1 : 2] : typeof c.e === 'function' ? c.e(st, geo, h) : c.e, id = h.event;
-  h.event = null; c.run?.(st, geo, h); if (c.harsh) trust(h, KIT.harsh); if (e.bend && st) bend(st, h, e.bend); h.done.push(id); if (h.done.length > 60) h.done.shift();
+  h.event = null; c.run?.(st, geo, h); if (c.harsh) cruel(h); if (e.bend && st) bend(st, h, e.bend); h.done.push(id); if (h.done.length > 60) h.done.shift();
   const d = apply(h, e); h.event ||= !h.dead && h.wait?.shift() || null; return { ok: true, title: E.title, said: text, changes: d ? d.split(' · ') : [], text: note(h, day, `${E.title}: ${text}${d ? ` (${d})` : ''}`) };
 }
 
@@ -352,14 +352,15 @@ export const DEN = {}; // trek.js fills this with lairOf, denMen, razed when it 
 export const RAID = { km: 80, first: 120, every: 180, take: .5, hurt: 30, fort: 15, night: 2 };
 // กลางคืนโจรมาบ่อยกว่ากลางวัน RAID.night เท่า ชาวค่ายหลับอยู่ช่วยได้ครึ่งเดียว แต่ป้อมที่มียามจุดไฟนับสองเท่า (dark = กำลังเฝ้าตอนกลางคืน)
 export function campDen(st, geo, h) { const co = st.countries[TOWN.id], T = h.town; if (!co || !camp(h) || !DEN.lairOf) return null; const { lairOf, denMen, razed } = DEN, cl = Math.cos(T.lat * Math.PI / 180);
-  const l = [co.capital, ...geo.adj[co.capital].map(e => e[0])].map(i => { const p = lairOf(geo, i); return p && !razed(h, i, st.day) && { i, n: denMen(i), km: Math.round(Math.hypot((p[0] - T.lon) * cl, p[1] - T.lat) * 111) }; }).filter(d => d && d.km <= RAID.km).sort((a, b) => a.km - b.km)[0];
+  const l = [co.capital, ...geo.adj[co.capital].map(e => e[0])].map(i => { const p = lairOf(geo, i); return p && !razed(h, i, st.day) && { i, n: denMen(i), pos: p, km: Math.round(Math.hypot((p[0] - T.lon) * cl, p[1] - T.lat) * 111) }; }).filter(d => d && d.km <= RAID.km).sort((a, b) => a.km - b.km)[0];
   if (!l) return null; const folk = Math.max(0, (st.settlements.find(t => t.prov === co.capital && t.seat)?.pop || 1) - 1), fort = (st.provinces[co.capital].fort || 0) * RAID.fort, men = (h.guards || 0) + st.armies.reduce((n, a) => n + (a.owner === TOWN.id ? armyMen(a) : 0), 0) + plus(h, 'guard');
   return { ...l, guard: Math.floor(folk + men + fort), dark: Math.floor(folk / 2 + men + fort * 2), at: T.raidAt }; }
 function campRaid(st, geo, h) { const T = h.town, d = campDen(st, geo, h), co = st.countries[TOWN.id]; if (!d) { delete T.raidAt; return null; }
   if (T.raidAt == null) { T.raidAt = st.day + RAID.first; return note(h, st.day, `พบรอยเท้าคนแปลกหน้ารอบค่าย ซ่องโจรใกล้${geo.seats[d.i].name}มีราว ${d.n} คน อยู่ห่าง ${d.km} กม. คงมาเยือนในราว ${RAID.first} วัน`); }
   if (st.day < T.raidAt) return null; T.raidAt = st.day + RAID.every;
   const night = rnd(h) < RAID.night / (1 + RAID.night), G = night ? d.dark : d.guard, when = night ? 'เมื่อคืน ' : '';
-  if (G >= d.n) return note(h, st.day, `${when}โจร ${d.n} คนจากซ่องใกล้${geo.seats[d.i].name}มาถึงค่าย เห็นกำลังเฝ้าค่าย ${G} ก็ถอยกลับเข้าป่า (${apply(h, { fame: 2 })})`);
+  const gear = plus(h, 'guard') && h.kit.filter(k => ITEMS[k]?.fx?.guard).sort((a, b) => ITEMS[b].fx.guard - ITEMS[a].fx.guard)[0]; // ของที่ทำให้เฝ้าอยู่ ต้องบอกให้รู้
+  if (G >= d.n) return note(h, st.day, `${when}โจร ${d.n} คนจากซ่องใกล้${geo.seats[d.i].name}มาถึงค่าย ${gear && G - plus(h, 'guard') < d.n ? `เจอ${ITEMS[gear].name}เข้าก็แตกหนี ถ้าไม่มีของนี้คงถูกปล้น` : `เห็นกำลังเฝ้าค่าย ${G} ก็ถอยกลับเข้าป่า`} (${apply(h, { fame: 2 })})`);
   const S = co.stock ??= {}, lost = ['wood', 'stone'].map(g => { const n = Math.floor((S[g] || 0) * RAID.take); S[g] = (S[g] || 0) - n; return n; }), money = Math.floor(Math.max(0, h.money) * RAID.take);
   const text = note(h, st.day, `${when}โจร ${d.n} คนจากซ่องใกล้${geo.seats[d.i].name}บุกปล้นค่าย กำลังเฝ้ามีแค่ ${G} เสียไม้ ${lost[0]} หิน ${lost[1]} (${apply(h, { money: -money })}) และคุณถูกทำร้าย`);
   const hurt = Math.round(RAID.hurt * mul(h, 'hurt')); if ((h.hp ?? 100) <= hurt) { h.hp = 60; kin(h, st.day, true); } else h.hp = (h.hp ?? 100) - hurt; return text; }
