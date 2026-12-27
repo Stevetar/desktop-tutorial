@@ -12,11 +12,11 @@ const run = (st, until) => { while (st.day < until) { step(st, geo); chronicle(s
 const fell = st => st.log.find(e => e.t === 'history' && e.id === 'fall');
 
 // left alone: Burma takes Laos, invades, Ayutthaya falls in 2310 (1767) and the chumnum rise; Taksin is crowned
-const w = run(newGame(geo, factions, { seed: 1, player: null }), D(1769, 1, 1)); // ponytail: seed-picked; with every realm counting its rounds Ayutthaya falls in 1767 in 5 of 8 seeds (1 4 5 6 7)
-assert.ok(fell(w) && fell(w).day >= D(1767, 1, 1) && fell(w).day < D(1768, 1, 1), 'Ayutthaya falls in 1767');
+const w = run(newGame(geo, factions, { seed: 1, player: null }), D(1768, 1, 1)), fall = fell(w); run(w, D(1769, 1, 1)); // read before the capped log scrolls it away. // ponytail: seed-picked; with every realm counting its rounds Ayutthaya falls in 1767 in 5 of 8 seeds (1 4 5 6 7)
+assert.ok(fall && fall.day >= D(1767, 1, 1) && fall.day < D(1768, 1, 1), 'Ayutthaya falls in 1767');
 assert.ok(!w.countries.ayutthaya && w.countries.thonburi?.ruler === 'สมเด็จพระเจ้าตากสิน', 'the kingdom splits; Taksin is crowned');
 assert.equal(w.countries.luangprabang.overlord, 'ava'); assert.deepEqual(invariants(w, geo), []);
-console.log(`history: Ayutthaya fell on day ${fell(w).day}, ${w.log.filter(e => e.t === 'history').length} history events, realms now ${['thonburi', 'phitsanulok', 'fang', 'phimai', 'nakhonsi'].filter(k => w.countries[k]).join(', ')}`);
+console.log(`history: Ayutthaya fell on day ${fall.day}, ${w.log.filter(e => e.t === 'history').length} history events, realms now ${['thonburi', 'phitsanulok', 'fang', 'phimai', 'nakhonsi'].filter(k => w.countries[k]).join(', ')}`);
 
 // the player bends it: Ayutthaya's ally is called into Burma's war; playing Ayutthaya itself, the kingdom never shatters
 const a = newGame(geo, factions, { seed: 1, player: 'me' }); run(a, 2);

@@ -7,7 +7,7 @@ import { terrainAt, elevAt, wetAt, inBox, DES, STP, onRiver, wallAt, ferries } f
 // cap = how big a town can get, grow = town growth, def = defender's edge in battle and siege length, march = road length through it, sick = outbreak risk,
 // hide = chance a month that a far capital hears of an unannounced free town (hero.js). ponytail: one terrain per province, taken at the seat; starting values, tune here
 export const TERRAIN = {
-  plain: { name: 'ที่ราบลุ่มแม่น้ำ', icon: '🌾', grow: 1.5, def: .8, sick: 1.5, note: 'เมืองโตเร็ว แต่โรคเยอะและป้องกันยาก' },
+  plain: { name: 'ที่ราบลุ่มแม่น้ำ', icon: '🌾', grow: 1.5, sick: 1.5, note: 'เมืองโตเร็ว แต่โรคเยอะ' },
   valley: { name: 'หุบเขา', icon: '⛰', cap: .4, grow: .5, def: 1.5, march: 1.5, hide: .5, note: 'คนอยู่ได้น้อยและโตช้า แต่ป้องกันง่ายและทัพเดินช้า' },
   forest: { name: 'ป่า', icon: '🌳', cap: .8, grow: .8, def: 1.2, march: 1.25, sick: 1.2, hide: .3, note: 'ซ่อนเมืองได้ดี ทัพเดินช้า มีไข้ป่า' },
   desert: { name: 'ทะเลทราย', icon: '🏜', cap: .3, grow: .5, march: 1.3, sick: .7, note: 'คนอยู่ได้น้อยมาก ทัพเดินช้า' },
@@ -1068,6 +1068,13 @@ function aiDeals(st, geo, id, co, held, ev) {
 }
 // war marching, every few days for every realm with auto on: drive invaders out of our land first, then go after enemy armies or enemy land.
 // AI realms drop a march to answer an invasion; the player's armies only move when idle. ponytail: no strength check, a small army still answers the call
+// would this road land an army in front of enemies it can't beat while fresh off the ferry? The realm's own armies standing with it count too. ponytail: judged by who stands there today, and only the river is weighed, a plain hopeless attack still goes ahead
+function badLanding(st, geo, a, p, fs) {
+  let from = p[0], since = wet(st, a) ? st.day - a.wet : Infinity; const ours = st.armies.reduce((n, o) => n + (o.owner === a.owner && o.prov === a.prov && !o.retreat ? strength(st, [o]) / (wet(st, o) ? RULES.wetHit : 1) : 0), 0);
+  for (const to of p.slice(1)) { since = geo.adj[from].find(e => e[0] === to)?.[2] ? 0 : since + pathDays(geo, { ...a, prov: from }, [to]); from = to;
+    if (since <= RULES.wetDays) { const there = strength(st, st.armies.filter(o => o.prov === to && !o.retreat && fs.includes(o.owner))); if (there && ours * RULES.wetHit < there) return true; } }
+  return false;
+}
 function march(st, geo, id) {
   const co = st.countries[id], fs = st.wars.filter(w => w.includes(id)).map(w => w[0] === id ? w[1] : w[0]); if (!fs.length) return;
   const foeAt = new Set(st.armies.filter(a => fs.includes(a.owner) && !a.retreat).map(a => a.prov)), invaded = [...foeAt].filter(i => st.provinces[i].owner === id);
@@ -1092,8 +1099,13 @@ function march(st, geo, id) {
     }
     if (co.defensive) { if (a.prov !== co.capital && a.path?.at(-1) !== co.capital) command(st, geo, { type: 'move', army: a.id, to: co.capital, by: id }); continue; } // holds the capital behind its walls
     if (!a.path && incoming.has(a.prov)) continue; // hold and meet them here; two armies chasing each other just swap provinces. ponytail: armies crossing mid-road don't fight
-    if (a.path && (id === st.player || !invaded.length || invaded.includes(a.path.at(-1)))) continue;
-    const ok = i => canPass(st, id, i), p = (invaded.length && route(geo, a.prov, i => invaded.includes(i), false, ok)) || route(geo, a.prov, i => foeAt.has(i) || fs.includes(st.provinces[i].controller), false, ok);
+    if (a.path && !badLanding(st, geo, a, [a.prov, ...a.path], fs) && (id === st.player || !invaded.length || invaded.includes(a.path.at(-1)))) continue;
+    const ok = i => canPass(st, id, i); let p = (invaded.length && route(geo, a.prov, i => invaded.includes(i), false, ok)) || route(geo, a.prov, i => foeAt.has(i) || fs.includes(st.provinces[i].controller), false, ok);
+    if (p && badLanding(st, geo, a, p, fs)) { // go round by dry land, or wait on this bank until rested or joined by more men
+      const to = p.at(-1), dry = geo.dry ??= { ...geo, adj: geo.adj.map(l => l.filter(e => !e[2])) }; p = route(dry, a.prov, to, false, ok);
+      if (!p || p.length < 2 || badLanding(st, geo, a, p, fs)) { a.path = null; a.km = 0; continue; }
+      if (id !== st.player || pathDays(geo, a, p.slice(1)) <= RULES.autoDays) { a.path = p.slice(1); a.km = 0; } continue; // the move order would take the short way over the river again
+    }
     if (id === st.player && p && pathDays(geo, a, p.slice(1)) > RULES.autoDays) continue; // the player's automation stays near home; a far campaign is the player's own order
     if (p && p.length > 1 && p.at(-1) !== a.path?.at(-1)) command(st, geo, { type: 'move', army: a.id, to: p.at(-1), by: id });
   }
