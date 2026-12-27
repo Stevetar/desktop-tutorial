@@ -385,17 +385,20 @@ let sample = null;
 let actBusy = false, actDraft = '', told = null;
 // the narrator: once per scene the model rewrites the opening so it follows from the story so far; the plain text shows until it arrives and stays if the call fails
 const tellKey = () => `${sim.hero.event}:${sim.hero.beat}:${sim.hero.log.length}`;
+// text that is on screen never changes while it is read (user's bug, 27 Dec): the card waits TELL_MS for the model's telling with a short "telling…" line; if it has not come by then the plain text is shown and stays, and a late answer is dropped
+const TELL_MS = 4000;
 async function heroTell() {
   const h = sim.hero, key = tellKey(); if (!sample || told?.key === key) return; told = { key };
-  try { const t = await sample([{ role: 'user', content: tellPrompt(h, sim) }], { modelTier: 'quick', cache: false }), s = String(t?.text ?? '').trim(); if (s && told.key === key) { told.text = s.slice(0, 1200); if (h.event && tellKey() === key) renderHero(); } } catch (e) { /* the plain scene text stays */ }
+  setTimeout(() => { if (told?.key === key && !told.text) { told.late = true; if (h.event && tellKey() === key) renderHero(); } }, TELL_MS);
+  try { const t = await sample([{ role: 'user', content: tellPrompt(h, sim) }], { modelTier: 'quick', cache: false }), s = String(t?.text ?? '').trim(); if (s && told.key === key && !told.late) { told.text = s.slice(0, 1200); if (h.event && tellKey() === key) renderHero(); } } catch (e) { /* the plain scene text stays */ }
 }
 async function heroActSend(text) {
   const h = sim.hero; text = String(text || '').trim(); if (!text || actBusy || !h.event) return; if (!sample) return toast(['พิมพ์เองได้เฉพาะในหน้า artifact บน claude.ai ตอนนี้ใช้ปุ่มไปก่อน']);
   actBusy = true; actDraft = text; renderHero(); const E = HEV[h.event], scene = `${E.title}: ${typeof E.text === 'function' ? E.text(h, sim.day) : E.text}`; let r = null;
   try { const a = actRead(h, sim, await sample.json(actPrompt(h, sim, text), { modelTier: 'quick', cache: false })); if (!a) throw new Error('bad reply'); r = choose(h, a.k, sim.day, sim, geo, a.edge); if (!r.ok) throw new Error(r.reason); r.typed = text; r.fit = a.fit; }
   catch (e) { actBusy = false; renderHero(); return toast(['✗ ยังอ่านไม่ออกว่าคุณจะทำอะไร ลองพิมพ์ใหม่ หรือกดปุ่มด้านล่าง']); }
-  actBusy = false; actDraft = ''; heroDone = h.res = telling = r; heroSay(r); if (!h.way && !h.ride) unfold(); saveSim();
-  try { const t = await sample([{ role: 'user', content: scenePrompt(h, scene, text, r) }], { modelTier: 'quick', cache: false }), s = String(t?.text ?? t?.content?.[0]?.text ?? t ?? '').trim(); if (s && heroDone === r) r.said = s.slice(0, 1200); } catch (e) { /* the plain outcome text stays */ }
+  actBusy = false; actDraft = ''; heroDone = h.res = telling = r; setTimeout(() => { if (telling === r) { telling = null; if (heroDone === r) renderHero(); } }, TELL_MS); heroSay(r); if (!h.way && !h.ride) unfold(); saveSim();
+  try { const t = await sample([{ role: 'user', content: scenePrompt(h, scene, text, r) }], { modelTier: 'quick', cache: false }), s = String(t?.text ?? t?.content?.[0]?.text ?? t ?? '').trim(); if (s && heroDone === r && telling === r) r.said = s.slice(0, 1200); } catch (e) { /* the plain outcome text stays */ }
   if (telling === r) telling = null; if (heroDone === r) { saveSim(); renderHero(); }
 }
 async function heroTalkSend(text) {
@@ -509,7 +512,7 @@ function renderHero() {
   if (heroJump?.busy) ev.replaceChildren(el('b', '⏩ กำลังข้ามเวลา'), el('p', heroJump.busy));
   else if (heroJump?.done) ev.replaceChildren(...heroJump.done.map((t, i) => el(i ? 'p' : 'b', t)), btn('รับทราบ', () => { heroJump = null; renderHero(); }, 'gold'));
   else if (heroDone) { // what the choice did: the outcome, then every value that changed
-    ev.replaceChildren(...[el('b', heroDone.title), heroDone.typed && el('small', `คุณ: ${heroDone.typed}${heroDone.fit > 0 ? ' · วิธีนี้เข้าท่า โอกาสดีขึ้น' : heroDone.fit < 0 ? ' · วิธีนี้ไม่เข้าท่า โอกาสลดลง' : ''}`), el('p', heroDone.said), telling === heroDone && el('small', '✍ กำลังเล่าฉาก…'), ...(heroDone.changes.length ? [el('small', 'สิ่งที่เปลี่ยน'), ...heroDone.changes.map(t => el('p', '• ' + t, /[−-]\d/.test(t) ? 'dis' : 'adv'))] : [el('small', 'ไม่มีอะไรเปลี่ยน')]), btn('รับทราบ', () => { heroDone = null; delete h.res; saveSim(); if ((h.way || h.ride) && !h.event && !h.dead) { h.auto = true; setRunning(true); } else h.auto = false; renderHero(); }, 'gold')].filter(Boolean));
+    ev.replaceChildren(...[el('b', heroDone.title), heroDone.typed && el('small', `คุณ: ${heroDone.typed}${heroDone.fit > 0 ? ' · วิธีนี้เข้าท่า โอกาสดีขึ้น' : heroDone.fit < 0 ? ' · วิธีนี้ไม่เข้าท่า โอกาสลดลง' : ''}`), telling !== heroDone && el('p', heroDone.said), telling === heroDone && el('small', '✍ กำลังเล่าฉาก…'), ...(heroDone.changes.length ? [el('small', 'สิ่งที่เปลี่ยน'), ...heroDone.changes.map(t => el('p', '• ' + t, /[−-]\d/.test(t) ? 'dis' : 'adv'))] : [el('small', 'ไม่มีอะไรเปลี่ยน')]), btn('รับทราบ', () => { heroDone = null; delete h.res; saveSim(); if ((h.way || h.ride) && !h.event && !h.dead) { h.auto = true; setRunning(true); } else h.auto = false; renderHero(); }, 'gold')].filter(Boolean));
   }
   else if (heroTree && !h.event) { // family tree: every past leader (h.tree) down to the living one, spouse beside, children below, the one who took over in gold
     const yr = d => dTH(d).split(' ').at(-1), who = (p, cls, sub) => { const n = el('div', null, 'kin ' + cls); n.append(el('i', p.name.replace(/^[เแโใไ]/, '')[0]), el('span', p.name), el('small', sub)); return n; };
@@ -525,7 +528,7 @@ function renderHero() {
     const E = HEV[h.event]; $('toasts').replaceChildren();
     const ta = el('textarea'), go = btn(actBusy ? '…' : '✍ ลงมือ', () => heroActSend(ta.value), 'gold', actBusy ? 'กำลังอ่าน' : ''); ta.rows = 2; ta.value = actDraft; ta.maxLength = TYPED.max; ta.placeholder = sample ? 'พิมพ์ว่าคุณทำอะไร ด้วยคำของคุณเอง เช่น เปิดไฟฉายส่องหน้าหัวหน้าโจรแล้วประกาศว่าข้าคือเทวดา' : 'พิมพ์เองได้เมื่อเปิดในหน้า artifact บน claude.ai'; ta.oninput = () => { actDraft = ta.value; };
     heroTell();
-    ev.replaceChildren(...[el('b', E.title), el('p', told?.key === tellKey() && told.text || (typeof E.text === 'function' ? E.text(h, sim.day) : E.text)), HEV[h.event] === E && h.why && h.last === h.event && el('small', `สถานการณ์: ${h.why}`), row(ta, go), el('small', 'หรือเลือกทางลัด'), ...E.choices.map((c, k) => { const no = c.need?.(h, sim), p = c.odds ? c.odds[0] : c.tip?.(h), tip = p != null && h.ai?.trust >= KIT.advise ? ` · ${h.ai.name}: ${Math.round(p * 100)}%` : ''; return btn(c.label + tip + (no ? ` (${no})` : ''), () => { const r = choose(h, k, sim.day, sim, geo); if (r.ok) heroDone = h.res = r; heroSay(r); if (!h.way && !h.ride) unfold(); }, null, no || ''); })].filter(Boolean));
+    ev.replaceChildren(...[el('b', E.title), sample && told?.key === tellKey() && !told.text && !told.late ? el('small', '✍ กำลังเล่าฉาก…') : el('p', told?.key === tellKey() && told.text || (typeof E.text === 'function' ? E.text(h, sim.day) : E.text)), HEV[h.event] === E && h.why && h.last === h.event && el('small', `สถานการณ์: ${h.why}`), row(ta, go), el('small', 'หรือเลือกทางลัด'), ...E.choices.map((c, k) => { const no = c.need?.(h, sim), p = c.odds ? c.odds[0] : c.tip?.(h), tip = p != null && h.ai?.trust >= KIT.advise ? ` · ${h.ai.name}: ${Math.round(p * 100)}%` : ''; return btn(c.label + tip + (no ? ` (${no})` : ''), () => { const r = choose(h, k, sim.day, sim, geo); if (r.ok) heroDone = h.res = r; heroSay(r); if (!h.way && !h.ride) unfold(); }, null, no || ''); })].filter(Boolean));
   } else if (h.aud?.open) { // the audience: everyone with a real matter stands here at once, the player takes AUD.orders of them, the rest go home snubbed
     const A = h.aud; $('toasts').replaceChildren(); if (!A.open.length) { adjourn(sim, h); saveSim(); return renderHero(); }
     if (audWorks) ev.replaceChildren(el('b', '🏭 โรงงานและคลัง (ดูอย่างเดียว)'), ...worksLines(), btn('กลับไปว่าราชการ', () => { audWorks = false; renderHero(); }, 'gold'));
