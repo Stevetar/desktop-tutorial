@@ -42,7 +42,7 @@ const run = (st, g, h, months, pick = 1) => { for (let d = 0; d < months * 30; d
 { // เงื่อนไข
   const st = mk(), h = newHero('x', geo.index.ayutthaya); assert.match(townBlock(st, geo, h, 'free'), /เงิน 1000/); ready(h, { folk: 10 }); assert.match(townBlock(st, geo, h, 'free'), /ครัวเรือน/); ready(h, { rice: 2 }); assert.match(townBlock(st, geo, h, 'free'), /ข้าว/);
   ready(h, { money: 1100 }); assert.match(townBlock(st, geo, h, 'vassal'), /สินบน/); h.rel.narai = 30; assert.equal(townBlock(st, geo, h, 'vassal'), undefined);
-  assert.match(townBlock(st, geo, h, 'free', 100.5, 8), /ทะเล/); assert.match(townBlock(st, geo, h, 'free', 96.2, 21.5), /ฝ่ายอื่น/); assert.match(townBlock(st, geo, h, 'free', 100.6, 14.4), /ใกล้เมืองอื่น/);
+  assert.match(townBlock(st, geo, h, 'free', 100.5, 8), /ทะเล/); assert.equal(townBlock(st, geo, h, 'free', 96.2, 21.5), undefined, 'ตั้งในแดนฝ่ายอื่นได้'); assert.match(townBlock(st, geo, h, 'free', 100.6, 14.4), /มีเมืองอยู่แล้ว/); assert.match(townBlock(st, geo, h, 'vassal', 96.2, 21.5), /กรุงศรี/);
   assert.equal(rule(st, geo, h, 'tax', 'high').ok, false, 'ยังไม่มีเมือง');
 }
 { // ป่าซ่อนเมืองอิสระ: เมืองไกลกรุงในป่าถูกรู้ช้ากว่าที่โล่ง (sim.js TERRAIN.forest.hide)
@@ -544,4 +544,13 @@ import * as T from './trek.js'; import { dist } from './sim.js';
   // คนย้ายเพราะศรัทธา จำนวนรวมไม่เปลี่ยน
   { const s = structuredClone(st), x = structuredClone(h), sum = () => s.settlements.reduce((n, t) => n + t.pop, 0), p = sum(), own = () => s.settlements.find(t => t.prov === s.countries.hero.capital && t.seat).pop, o = own(); for (const [i] of g.adj[s.countries.hero.capital]) A.sway(x, g.seats[i], -100, 60); while (s.day % 30) s.day++; assert.match(A.aweDay(s, g, x), /ผู้ศรัทธา/); assert(own() > o && Math.abs(sum() - p) < 1e-6, 'คนไม่เกิดจากอากาศ'); }
   while (st.day % 30) st.day++; for (let i = 0; i < 40; i++) { h.kit = ['tablet']; st.day += 30; A.aweDay(st, g, h); } assert(!Object.keys(h.awe.feel).length, 'ไม่มีอะไรใหม่ คนก็ลืม'); console.log('awe ok');
+}
+
+{ // ตั้งในแดนฝ่ายอื่น: โลกไม่พัง กรุงศรีไม่ทวง เจ้าของที่มาถามเมื่อเลิกเป็นค่าย
+  const SIM = await import('./sim.js'), { eraWorld } = await import('./era.js'), W = await import('./world.js'), { abroad } = await import('./hero.js'), { sites, factions } = eraWorld(W.SEED, 1657), R = SIM.landRaster(W.LAND), g0 = SIM.buildGeo(sites, R);
+  for (const [lon, lat, own] of [[96.2, 21.4, 'ava'], [96.1, 21.9, 'ava'], [105.8, 20.7, 'trinh'], [139.4, 36, 'japan']]) {
+    const st = SIM.newGame(g0, factions, { seed: 3, player: null }), h = newHero('กล้า', 0, 4), n = st.provinces.filter(p => p.owner === own).length, r = planTown(st, g0, h, 'self', lon, lat, 'แดนไกล'); assert(r.ok, r.reason); assert.equal(h.town.host, own); st.day = h.town.due;
+    const g = SIM.buildGeo([...sites, townSite(h)], R); assert(settle(st, g0, g, factions, h).ok); assert.deepEqual(SIM.invariants(st, g), []); assert(abroad(st, h) === own && st.provinces.filter(p => p.owner === own).length >= n - 1 && st.countries[own] && g.cell.some(c => c === g.index.hero), own);
+    st.hero = h; h.town.stage = st.countries.hero.rank = 'village'; st.settlements.find(t => t.prov === h.prov && t.seat).pop = 200; let asked = false; for (let d = 0; d < 300 && !asked; d++) { SIM.step(st, g); if (st.day % 30 === 0) { h.event = null; townMonth(st, g, h); assert.notEqual(h.event, 'tribute'); } asked = st.envoy?.by; } assert.equal(asked, own); }
+  console.log('abroad ok');
 }

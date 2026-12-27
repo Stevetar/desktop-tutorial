@@ -286,7 +286,7 @@ function startHero(d) {
   toast([`${h.name}: คนจากอนาคต ตื่นขึ้นมาที่${at.name} ${dTH(sim.day)}`, h.town ? `มี${h.town.name}เป็นของตัวเองแล้ว กด ▶ ให้เวลาเดิน แล้วสั่งงานจากแท็บด้านบน` : 'กด ▶ ให้เวลาเดิน เขาใช้ชีวิตเอง คุณคอยตัดสินใจเมื่อมีเรื่องมาถึง แล้วบริหารเมืองและกองทัพเมื่อตั้งตัวได้']);
 }
 // the nearest dry, free, low ground around a town, for a start that already has a camp or a small town of its own
-function homeSpot(s, h) { for (const low of [true, false]) for (let r = .3; r < 1.6; r += .1) for (let k = 0; k < 24; k++) { const lon = s.lon + Math.cos(k * Math.PI / 12) * r, lat = s.lat + Math.sin(k * Math.PI / 12) * r; if (dryAt(lon, lat) && dryAt(lon + .02, lat) && dryAt(lon - .02, lat) && !townBlock(sim, geo, h, 'self', lon, lat) && (!low || ['plain', 'grass'].includes(terrainAt(lon, lat)))) return [lon, lat]; } return null; }
+function homeSpot(s, h) { const mine = sim.provinces[geo.provAt(s.lon, s.lat)]?.owner, ok = (lon, lat) => { const o = sim.provinces[geo.provAt(lon, lat)]?.owner; return !o || o === mine; }; for (const low of [true, false]) for (let r = .3; r < 1.6; r += .1) for (let k = 0; k < 24; k++) { const lon = s.lon + Math.cos(k * Math.PI / 12) * r, lat = s.lat + Math.sin(k * Math.PI / 12) * r; if (dryAt(lon, lat) && dryAt(lon + .02, lat) && dryAt(lon - .02, lat) && ok(lon, lat) && !townBlock(sim, geo, h, 'self', lon, lat) && (!low || ['plain', 'grass'].includes(terrainAt(lon, lat)))) return [lon, lat]; } return null; }
 // nomad camps that arrive today: the map is rebuilt around the camp's new site (sim.js moveCamp)
 function campDay() {
   for (const id of campsDue(sim)) { geo = moveCamp(sim, geo, x => makeGeo(x, sim.era), worldOf(sim.era).factions, id); polProv = seenR = null; polSig = '';
@@ -459,9 +459,9 @@ async function heroTalkSend(text) {
 function heroTap(x, y) { // the player is choosing where the town goes
   // no fog rule any more: the hero walks by himself now, so the player could never go and look first. A tap on the drawn shore counts as the nearest land
   const [lon, lat] = shore(cam.lon + (x - W / 2) / cam.s, cam.lat - (y - H / 2) / cam.s), h = sim.hero;
-  const no = townBlock(sim, geo, h, heroPick, lon, lat); if (no) return toast(['✗ ' + no, 'แตะที่อื่น หรือกดยกเลิกในแผงตัวละคร']);
+  const no = townBlock(sim, geo, h, heroPick, lon, lat); if (no) $('toasts').replaceChildren(); if (no) return toast(['✗ ' + no, 'แตะที่อื่น หรือกดยกเลิกในแผงตัวละคร']);
   // first tap shows what the land there does to a town; a second tap close by settles it
-  if (!heroSpot || Math.hypot(x - heroSpot[0], y - heroSpot[1]) > 40) { heroSpot = [x, y]; $('toasts').replaceChildren(); toast([landTxt(terrainAt(lon, lat)), 'แตะซ้ำที่เดิมเพื่อตั้งเมืองตรงนี้ หรือแตะที่อื่นเพื่อดูที่ใหม่']).style.pointerEvents = 'none'; return; }
+  if (!heroSpot || Math.hypot(x - heroSpot[0], y - heroSpot[1]) > 40) { heroSpot = [x, y]; $('toasts').replaceChildren(); const o = sim.countries[sim.provinces[geo.provAt(lon, lat)]?.owner]; toast([landTxt(terrainAt(lon, lat)), o && heroPick !== 'vassal' && `แผ่นดินของ${o.name}: ตั้งได้ แต่เขาจะไม่พอใจ และจะส่งคนมาถามเมื่อค่ายโตเป็นหมู่บ้าน`, 'แตะซ้ำที่เดิมเพื่อตั้งเมืองตรงนี้ หรือแตะที่อื่นเพื่อดูที่ใหม่'].filter(Boolean)).style.pointerEvents = 'none'; return; }
   const r = planTown(sim, geo, h, heroPick, lon, lat); if (!r.ok) return toast(['✗ ' + r.reason]);
   heroSpot = null; heroPick = null; $('toasts').replaceChildren(); toast([r.text]); heroSay(r);
 }
