@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { SEED, LAND } from './world.js';
 import { eraWorld } from './era.js';
 import { tradeReach, walkAt, landWay } from './sim.js';
-import { pathDays, marchSpeed, armyCost, landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor, addRealm, orderGuide, applyOrders, unitOf, resolveProv, canPass, truce, opinion, supplyOf, outbreak, aiPerk, freeShips, lairOdds, seaWay, migrate, tradeGain, pirateOdds, maxLv, BUILDINGS, goodsBook, landlord, envoyScore, GOODS, might, missionScore, missionDays, MAIL, perksOf, perkK, factionBook, matsFor, honor, pactWith, capOf, REGION, provIn } from './sim.js';
+import { pathDays, marchSpeed, armyCost, landRaster, buildGeo, route, newGame, step, command, invariants, armyMen, dist, RULES, kind, atWar, mapColor, addRealm, orderGuide, applyOrders, unitOf, resolveProv, canPass, truce, opinion, supplyOf, outbreak, aiPerk, freeShips, lairOdds, homePort, harbour, waterWay, seaFights, seaWay, migrate, tradeGain, pirateOdds, maxLv, BUILDINGS, goodsBook, landlord, envoyScore, GOODS, might, missionScore, missionDays, MAIL, perksOf, perkK, factionBook, matsFor, honor, pactWith, capOf, REGION, provIn } from './sim.js';
 
 const t0 = Date.now(), geo = buildGeo(SEED.sites, landRaster(LAND));
 const N = geo.seats.length, P = id => geo.index[id];
@@ -141,7 +141,7 @@ assert.equal(st.armies.filter(a => a.owner === 'fort').reduce((n, a) => n + army
   const g = newGame(geo, SEED.factions); Object.values(g.countries).forEach(c => c.auto = false); const fo = g.countries.fort; fo.treasury = 1e4; fo.manpower = 1e4; fo.stock = { wood: 1e4, stone: 1e4 };
   const a = g.armies.find(x => x.owner === 'fort'); a.units = { levy: 1000 }; fo.ships = 9;
   assert.match(command(g, geo, { type: 'move', army: a.id, to: P('edo'), by: 'fort' }).reason, /เรือ 10 ลำ/);
-  const inland = g.provinces.findIndex((p, i) => p.controller === 'fort' && !geo.seats[i].coast), port = g.provinces.findIndex((p, i) => p.controller === 'fort' && geo.seats[i].coast);
+  const inland = g.provinces.findIndex((p, i) => p.controller === 'fort' && !harbour(geo, i)), port = g.provinces.findIndex((p, i) => p.controller === 'fort' && geo.seats[i].coast);
   if (inland >= 0) assert.equal(command(g, geo, { type: 'ships', by: 'fort', prov: inland, n: 1 }).ok, false, 'no shipyard inland');
   assert.ok(command(g, geo, { type: 'ships', by: 'fort', prov: port, n: 1 }).ok); for (let d = 0; d <= RULES.shipDays; d++) step(g, geo); assert.equal(fo.ships, 10);
   const jp = g.provinces[P('edo')].controller; assert.match(command(g, geo, { type: 'move', army: a.id, to: P('edo'), by: 'fort' }).reason, /ผ่านแดน/, 'a closed border needs access');
@@ -431,6 +431,13 @@ for (const odds of [RULES.prospectOdds, 9]) { const o0 = RULES.prospectOdds; RUL
   g.mail = [{ id: 9e6, kind: 'offer', by: 'sin', day: g.day }]; if (g.countries.sin && !g.wars.some(w => w.includes('sin') && w.includes('fort'))) { assert.ok(go({ type: 'reply', id: 9e6, pick: 'accept' }).ok); assert.ok(fo.pacts.includes('sin')); }
   const extra = [{ id: 'zz-new', name: 'ใหม่', lon: 101.9, lat: 15.9, owner: 'neutral', pop: 1000, walls: 0, reach: 1 }], g2 = buildGeo([extra[0], ...SEED.sites], landRaster(LAND)); fo.squads = [{ id: 1, n: 1, at: port }]; fo.routes = [{ from: port, to: lairAt, n: 1, way: [], km: 1 }]; migrate(g, geo, g2, SEED.factions);
   assert.equal(g2.seats[fo.squads[0].at].id, geo.seats[port].id); assert.equal(g2.seats[fo.routes[0].from].id, geo.seats[port].id); console.log('squadrons and lairs ok'); }
+// squadrons fight on the sea and on a big river: tech with rounds beats numbers, without rounds it loses; the beaten home fleet is blockaded; a realm at war sends its own
+{ const fight = (n, m, tech, ammo) => { const g = newGame(geo, SEED.factions, { player: 'fort' }); for (const c of Object.values(g.countries)) c.auto = false; const fo = g.countries.fort, av = g.countries.ava, at = homePort(g, geo, 'fort'), from = homePort(g, geo, 'ava');
+    g.wars = [['fort', 'ava', 0]]; fo.ships = n; av.ships = m; fo.manpower = av.manpower = 1e5; fo.tech.land = tech; av.tech.land = 2; (fo.stock ??= {}).ammo = ammo; const r = command(g, geo, { type: 'squad', by: 'ava', prov: from, n: m }); assert.ok(r.ok, r.reason); assert.ok(waterWay(geo, from, at), 'the river and the sea join'); const q = av.squads[0]; q.at = at;
+    let saw = false; for (let d = 0; d < 40 && !g.log.some(e => e.t === 'naval'); d++) { step(g, geo); saw ||= seaFights(g, geo).length > 0; } const e = g.log.find(e => e.t === 'naval'); assert.ok(e && saw, 'a battle of days'); assert.deepEqual(invariants(g, geo), []); assert.ok(e.by === 'fort' || fo.blockade > g.day - 40); return e.by; };
+  assert.equal(fight(10, 25, 3, 1e4), 'fort', 'guns with rounds beat 2.5 times the ships'); assert.equal(fight(10, 10, 3, 0), 'ava', 'guns without rounds lose'); assert.equal(fight(10, 25, 2, 0), 'ava');
+  const g = newGame(geo, SEED.factions, { player: 'fort' }), fo = g.countries.fort; g.wars = [['fort', 'ava', 0]]; fo.ships = 6; g.countries.ava.ships = 40; g.countries.ava.manpower = 1e5; const men = g.countries.ava.manpower; for (let d = 0; d < 31; d++) step(g, geo); const q = g.countries.ava.squads?.[0]; assert.ok(q && g.log.some(e => e.t === 'fleet'), 'the enemy sails'); assert.ok(q.n === 9 && q.crew === 90 || q.n0);
+  const inland = g.provinces.findIndex((p, i) => !geo.seats[i].coast && harbour(geo, i)); assert.ok(inland >= 0, 'river ports exist'); console.log('sea battles ok'); }
 console.log('ok');
 // weight on the road: a big army is slower and dearer on the march, by land only
 { const st = newGame(geo, SEED.factions), a = st.armies.find(x => x.owner === 'ava'), u = Object.keys(a.units)[0], to = geo.adj[a.prov].map(e => e[0]).find(j => command(structuredClone(st), geo, { type: 'move', army: a.id, to: j, by: 'ava' }).ok);
