@@ -221,7 +221,7 @@ export const RULES = { truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays:
   factoryGold: 4, factoryChance: .05, gunsDiscount: .2, chinaDays: 360, chinaShips: 3, chinaWreck: .15, chinaProfit: 120,
   // caravans: a land route costs caravanCost a caravan (caravanCap at most), pays caravanRate of what a ship would, and loses a caravan to bandits banditRisk per 1000 km a month (half with our army at home)
   caravanCost: 10, caravanCap: 5, caravanRate: .8, banditRisk: .03,
-  colonyYear: 1820, colonyGap: 2, colonyEnd: 1945, westTech: [[1820, 5], [1870, 6], [1910, 7], [1950, 8]], colonyChance: .45, colonyForce: 2.5, colonyMin: 8000, aiDeals: .08, aiDealKm: 1500, envoyKm: 400, workPer: 2, toolCut: .15, stockCap: 2000, ammoPer: .01, ammoKit: 20, volley: 3, dry: .3, fuelKit: 20, stall: .3, genXp: 15, genMax: 5, aiBuild: 1500, stewardMin: 150, warChance: .03, warMinDays: 180, offerDays: 60, vassalTax: .1, generalCost: 20, aiRecruit: 3000, harvest: .02, plague: .003,
+  colonyYear: 1820, colonyGap: 2, colonyEnd: 1945, westTech: [[1820, 5], [1870, 6], [1910, 7], [1950, 8]], colonyChance: .45, colonyForce: 2.5, colonyMin: 8000, aiDeals: .08, aiDealKm: 1500, envoyKm: 400, workPer: 2, toolCut: .15, stockCap: 2000, ammoPer: .01, ammoKit: 20, volley: 3, dry: .3, fuelKit: 20, stall: .3, worksPop: 5000, genXp: 15, genMax: 5, aiBuild: 1500, stewardMin: 150, warChance: .03, warMinDays: 180, offerDays: 60, vassalTax: .1, generalCost: 20, aiRecruit: 3000, harvest: .02, plague: .003,
   // disease (monthly): an outbreak lasts sickMonths in a province, kills sickToll of its people a month and may jump to each neighbour (land: spreadLand, port to port by sea: spreadSea; ×2 from or to a city);
   // a recovered province is immune for immuneDays. Armies in a sick province, or besieging longer than siegeSickDays, lose sickArmy a month
   prospectCost: 40, prospectDays: 60, prospectOdds: .2, plotCost: 50, plotWorks: .7, plotCaught: .4, loreCost: 150, loreDays: 180, strainCost: 30, strainLeak: .2, strainDays: 730,
@@ -879,7 +879,10 @@ export function step(st, geo) {
     const pop = popBy(st), trade = {}; // resources: food adds to the town's tax, trade goods pay gold, and the realm's set of goods is kept for the army bonuses
     for (const c of Object.values(st.countries)) { c.goods = []; delete c.bought; delete c.fx; }
     for (const [id, c] of Object.entries(st.countries)) if (c.factory?.k === 'allow') trade[id] = (trade[id] || 0) + RULES.factoryGold;
-    for (const t of st.settlements) { const c = st.countries[st.provinces[t.prov].controller]; if (!c) continue; for (const k in t.b) if (BUILDINGS[k]?.out) { const [g, n] = BUILDINGS[k].out, S = c.stock ??= {}; S[g] = Math.min(RULES.stockCap, (S[g] || 0) + n * t.b[k] * (c.know?.[{ wood: 'forestry', stone: 'masonry' }[g]] ? 1.5 : 1)); }
+    for (const t of st.settlements) { const c = st.countries[st.provinces[t.prov].controller]; if (!c) continue; for (const k in t.b) if (BUILDINGS[k]?.out) { const [g, n] = BUILDINGS[k].out, S = c.stock ??= {}; const war = g === 'ammo' || g === 'fuel', id = st.provinces[t.prov].controller;
+      // rounds and fuel are made by the town's hands: a works in a town of RULES.worksPop people makes the listed amount, a bigger town more (a small town still makes the listed amount); the store holds two kits for the realm's own guns or vehicles, never less than stockCap
+      const cap = war ? Math.max(RULES.stockCap, 2 * st.armies.reduce((m, a) => m + (a.owner !== id ? 0 : g === 'ammo' ? gunMen(st, a) * RULES.ammoPer * RULES.ammoKit : fuelUse(st, a) * RULES.fuelKit), 0)) : RULES.stockCap;
+      S[g] = Math.max(S[g] || 0, Math.min(cap, (S[g] || 0) + n * t.b[k] * (war ? Math.max(1, t.pop / RULES.worksPop) : 1) * (c.know?.[{ wood: 'forestry', stone: 'masonry' }[g]] ? 1.5 : 1))); }
       for (const k of ['foundry', 'shipyard', 'press', 'university', 'smithy']) if (t.b[k]) (c.fx ??= {})[k] = Math.max(c.fx[k] || 0, t.b[k]); if (t.b.works && !st.provinces[t.prov].closed) trade[st.provinces[t.prov].controller] = (trade[st.provinces[t.prov].controller] || 0) + RULES.goodTrade * t.b.works; }
     st.provinces.forEach((p, i) => { const g = geo.seats[i].res, dg = geo.seats[i].deep, c = st.countries[p.controller]; if (!c) return; if (!c.goods.includes(g)) c.goods.push(g); if (seesDeep(c, dg) && !c.goods.includes(dg)) c.goods.push(dg); if (p.mine && !c.goods.includes(p.mine)) c.goods.push(p.mine);
       if (p.closed) { pop[p.controller].tax -= p.pop * (1 - RULES.closedTax); return; } // closed gates: no trade, no market days
@@ -1005,7 +1008,7 @@ function ai(st, geo, ev) {
       for (const [u, v] of Object.entries(a.units)) b.units[u] = (b.units[u] || 0) + v; b.general ??= a.general; a.units = {}; } st.armies = st.armies.filter(a => Object.keys(a.units).length); }
     const men = st.armies.reduce((n, a) => n + (a.owner === id ? armyMen(a) : 0), 0), pop = st.provinces.reduce((n, p) => n + (p.owner === id ? p.pop : 0), 0) + st.settlements.reduce((n, t) => n + (st.provinces[t.prov].owner === id ? t.pop : 0), 0);
     if (co.treasury > 50 && co.manpower > 1000 && men < pop * .04 && (id !== st.player || st.wars.some(w => w.includes(id)))) { // ponytail: standing armies stay under 4% of the people // the player's own draft is left for the player in peacetime
-      const unit = ['armor', 'infantry', 'rifles', 'musket', 'levy'].find(u => UNIT_TYPES[u].tech <= co.tech.land && !lacks(co, UNIT_TYPES[u].tech).length), men = Math.min(RULES.aiRecruit, Math.floor(co.manpower / 2), Math.floor(co.treasury / 2 / UNIT_TYPES[unit].cost * 1000));
+      const unit = ['armor', 'infantry', 'rifles', 'musket', 'levy'].find(u => UNIT_TYPES[u].tech <= co.tech.land && !lacks(co, UNIT_TYPES[u].tech).length && (UNIT_TYPES[u].tech < 3 || ammoOf(st, id) > 0)), men = Math.min(RULES.aiRecruit, Math.floor(co.manpower / 2), Math.floor(co.treasury / 2 / UNIT_TYPES[unit].cost * 1000));
       const open = held.filter(i => !st.provinces[i].siege); if (open.length) command(st, geo, { type: 'recruit', by: id, prov: open.includes(co.capital) ? co.capital : open[0], unit, men });
     }
     co.fleet = Math.max(co.fleet || 0, co.ships); // the biggest fleet it ever had is what it rebuilds to, 20 hulls at a time
@@ -1043,7 +1046,7 @@ function buildNext(st, geo, id, co) {
   const towns = st.settlements.filter(t => st.provinces[t.prov].controller === id).sort((a, b) => b.pop - a.pop).slice(0, id === st.player ? 5 : 1);
   // a realm whose guns have less than a kit of rounds builds an arsenal before anything else (the player's steward leaves that to the audience)
   if (id !== st.player && towns[0]) { const mine = f => st.armies.reduce((n, a) => n + (a.owner === id ? f(st, a) : 0), 0), guns = mine(gunMen), cars = mine(fuelUse), make = k => command(st, geo, { type: 'build', by: id, settlement: towns[0].id, building: k }).ok;
-    if (guns && ammoOf(st, id) < guns * RULES.ammoPer * RULES.ammoKit && make('arsenal') || cars && fuelOf(st, id) < cars * RULES.fuelKit && make('refinery')) return true; }
+    if (co.tech.land >= 3 && ammoOf(st, id) <= guns * RULES.ammoPer * RULES.ammoKit && make('arsenal') || cars && fuelOf(st, id) < cars * RULES.fuelKit && make('refinery')) return true; }
   for (const town of towns) for (const k of Object.keys(BUILDINGS)) if (k !== 'fort' && k !== 'arsenal' && k !== 'refinery' && !BUILDINGS[k].hand && (town.b[k] || 0) < maxLv(co, k) && command(st, geo, { type: 'build', by: id, settlement: town.id, building: k }).ok) return true;
   return false;
 }
