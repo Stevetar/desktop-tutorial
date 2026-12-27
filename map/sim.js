@@ -192,7 +192,7 @@ export const RULES = { truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays:
   // combat (EU-style): daily casualties = strength × killRate × luck (die 0-9 → ×0.7…1.3) ÷ fort; morale falls with losses, 0 = army breaks and retreats
   killRate: .03, minMen: 50, moraleHit: 3, moraleDaily: .02, moraleRegen: .05, fortDefense: .25, occupyDays: 5, siegeDaysPerFort: 30,
   // sea: a ship carries shipMen; sailing is shipSpeed km/day between ports up to seaKm apart
-  shipMen: 100, shipCost: 2, shipDays: 60, shipSpeed: 80, seaKm: 600, ferryKm: 40,
+  shipMen: 100, shipCost: 2, shipDays: 60, shipSpeed: 80, seaKm: 600, ferryKm: 40, wetHit: .4, wetSiege: 1.5, wetDays: 5,
   // navy: a crossing past a bigger enemy fleet loses up to seaLoss of the army; warring fleets in reach fight monthly, the loser is blockaded (tax × blockadeTax)
   seaLoss: .3, fleetClash: .05, blockadeTax: .7,
   goodTrade: 4, goodFood: .25, ironDiscount: .3,
@@ -405,8 +405,12 @@ const fire = (st, a, u) => { const U = unitOf(st, u); return (U.tech < 3 ? 1 : a
 // He gains a skill level every RULES.genXp battle days up to RULES.genMax. A general from an old save has no trait and fights as before. Numbers are starting values
 export const NATURE = { bold: { name: 'ใจร้อน', hit: 1.2, take: 1.15, say: 'สั่งบุกทันทีไม่รอดูเชิง' }, calm: { name: 'สุขุม', hit: 1, take: .85, say: 'ตั้งแนวมั่นแล้วค่อยขยับ' }, wary: { name: 'ระวังตัว', hit: .9, take: .75, say: 'สั่งรักษาแนว ไม่ยอมเสียคนโดยไม่จำเป็น' } };
 const natureOf = a => NATURE[a.general?.trait] || { hit: 1, take: 1 }, takeOf = side => { const g = side.find(a => a.general); return g ? natureOf(g).take : 1; };
+// fresh off the ferry (the user's rule: a big river must guard a town): an army that crossed a big river hits only RULES.wetHit as hard and besieges RULES.wetSiege as long, whoever it is,
+// until it has gone RULES.wetDays days without a fight. a.wet = the day it landed or last fought in that state
+export const wet = (st, a) => a.wet != null && st.day - a.wet <= RULES.wetDays;
+const ferry = (st, geo, a, from, to) => { if (geo.adj[from].find(e => e[0] === to)?.[2]) a.wet = st.day; };
 // a general adds 10% per skill level
-export const strength = (st, side) => side.reduce((n, a) => n + goodBonus(st, a.owner) * (1 + .1 * (a.general?.skill || 0)) * natureOf(a).hit * Object.entries(a.units).reduce((m, [u, v]) => m + v * fire(st, a, u) * 1.3 ** (unitOf(st, u).tech - 2), 0), 0);
+export const strength = (st, side) => side.reduce((n, a) => n + (wet(st, a) ? RULES.wetHit : 1) * goodBonus(st, a.owner) * (1 + .1 * (a.general?.skill || 0)) * natureOf(a).hit * Object.entries(a.units).reduce((m, [u, v]) => m + v * fire(st, a, u) * 1.3 ** (unitOf(st, u).tech - 2), 0), 0);
 // ---------- diplomacy: opinion −100…100 per pair, alliances (both ways), vassals (co.overlord), peace offers waiting for the player ----------
 const pairKey = (a, b) => a < b ? a + '|' + b : b + '|' + a;
 export const opinion = (st, a, b) => st.rel?.[pairKey(a, b)] || 0;
@@ -801,13 +805,13 @@ export function step(st, geo) {
     if (!a.path || a.retreat) continue;
     const b = st.armies.find(o => o !== a && o.path && !o.retreat && o.prov === a.path[0] && o.path[0] === a.prov && atWar(st, a.owner, o.owner)), leg = b && edge(geo, a.prov, b.prov);
     if (!leg || a.km + b.km + paceOf(geo, a) + paceOf(geo, b) < leg[1]) continue;
-    const at = a.km >= b.km ? b.prov : a.prov; for (const x of [a, b]) { x.prov = at; x.path = null; x.km = 0; } ev.push({ t: 'engage', army: a.id, prov: at });
+    const at = a.km >= b.km ? b.prov : a.prov; for (const x of [a, b]) { if (x.prov !== at) ferry(st, geo, x, x.prov, at); x.prov = at; x.path = null; x.km = 0; } ev.push({ t: 'engage', army: a.id, prov: at });
   }
   for (const a of st.armies) { // movement along the planned route
     if (!a.path) continue;
     burn(st, a, ev); a.km += paceOf(geo, a) * (fuelUse(st, a) && fuelOf(st, a.owner) <= 0 ? RULES.stall : 1); if (a.goal == null && byLand(geo, a.prov, a.path[0])) a.road = (a.road || 0) + 1;
     for (;;) {
-      const leg = edge(geo, a.prov, a.path[0]); if (!leg || a.km < leg[1]) break; a.km -= leg[1]; const from = a.prov; a.prov = a.path.shift();
+      const leg = edge(geo, a.prov, a.path[0]); if (!leg || a.km < leg[1]) break; a.km -= leg[1]; const from = a.prov; a.prov = a.path.shift(); ferry(st, geo, a, from, a.prov);
       if (!geo.adj[from].some(e => e[0] === a.prov)) intercept(st, geo, a, ev);
       if (!a.path.length) { a.path = null; a.km = 0; delete a.retreat; ev.push({ t: 'arrive', army: a.id, prov: a.prov }); break; }
       // marching into enemies stops the march (a retreating army slips through)
@@ -926,7 +930,7 @@ function battles(st, geo, ev) {
     const hitD = Math.round(strength(st, att) * luck(ra) * fortMul * RULES.killRate), hitA = Math.round(strength(st, def) * luck(rd) * RULES.killRate);
     const lost = [wound(att, Math.round(hitA * takeOf(att))), wound(def, Math.round(hitD * takeOf(def)))]; let ammo = 0;
     for (const a of [...att, ...def]) { const S = st.countries[a.owner]?.stock, n = S?.ammo > 0 ? Math.min(S.ammo, gunMen(st, a) * RULES.ammoPer) : 0; burn(st, a, ev); if (!n) continue; S.ammo -= n; if (a.owner === st.player) ammo += n; if (S.ammo <= 0) ev.push({ t: 'dry', by: a.owner, prov }); }
-    for (const a of [...att, ...def]) { a.path = null; a.km = 0; fought.add(a.id); const g = a.general; if (g && (g.xp = (g.xp || 0) + 1) % RULES.genXp === 0 && g.skill < RULES.genMax) { g.skill++; ev.push({ t: 'seasoned', by: a.owner, army: a.id, general: g.name, skill: g.skill }); } }
+    for (const a of [...att, ...def]) { a.path = null; a.km = 0; fought.add(a.id); if (wet(st, a)) a.wet = st.day; const g = a.general; if (g && (g.xp = (g.xp || 0) + 1) % RULES.genXp === 0 && g.skill < RULES.genMax) { g.skill++; ev.push({ t: 'seasoned', by: a.owner, army: a.id, general: g.name, skill: g.skill }); } }
     ev.push({ t: 'battle', prov, att: att.map(a => a.id), def: def.map(a => a.id), lost, rolls: [ra, rd], ...(ammo ? { ammo } : {}) });
   }
   for (let i = st.armies.length - 1; i >= 0; i--) {
@@ -952,7 +956,7 @@ function sieges(st, geo, ev, fought) {
   for (const a of st.armies) if (!a.retreat && !a.path && !fought.has(a.id) && !by.has(a.prov) && atWar(st, a.owner, st.provinces[a.prov].controller)) by.set(a.prov, a.owner);
   st.provinces.forEach((p, i) => {
     const b = by.get(i); if (!b) { if (!(p.siege && atWar(st, p.siege.by, p.controller) && st.armies.some(a => a.prov === i && a.owner === p.siege.by && !a.retreat))) delete p.siege; return; } // a sally that fails only pauses the siege
-    if (p.siege?.by !== b) p.siege = { by: b, days: 0, since: st.day, need: Math.ceil((RULES.occupyDays + p.fort * RULES.siegeDaysPerFort * (1.3 - Math.floor(rnd(st) * 10) / 15)) * (landOf(geo, i).def ?? 1)) };
+    if (p.siege?.by !== b) p.siege = { by: b, days: 0, since: st.day, need: Math.ceil((RULES.occupyDays + p.fort * RULES.siegeDaysPerFort * (1.3 - Math.floor(rnd(st) * 10) / 15)) * (landOf(geo, i).def ?? 1) * (st.armies.some(a => a.prov === i && a.owner === b && wet(st, a)) ? RULES.wetSiege : 1)) };
     if (++p.siege.days >= p.siege.need) { ev.push({ t: 'occupied', prov: i, by: b, from: p.controller, owner: p.owner }); p.controller = b; delete p.siege; }
   });
 }
