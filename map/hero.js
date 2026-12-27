@@ -679,7 +679,7 @@ function mergeTown(st, h) {
   if (!h.town?.live || !st.countries[TOWN.id]) return; const a = st.countries[TOWN.id], b = st.countries[TOWN.lord];
   for (const p of st.provinces) for (const k of ['owner', 'controller']) if (p[k] === TOWN.id) p[k] = TOWN.lord;
   for (const x of st.armies) if (x.owner === TOWN.id) x.owner = TOWN.lord;
-  b.treasury += Math.max(0, a.treasury); b.manpower += a.manpower; b.ships += a.ships; removeRealm(st, TOWN.id); h.town.live = false; h.town.lost = true;
+  b.treasury += Math.max(0, a.treasury); b.manpower += a.manpower; b.ships += a.ships; if (a.kinds) for (const k in a.kinds) { b.kinds ??= {}; b.kinds[k] = (b.kinds[k] || 0) + a.kinds[k]; } removeRealm(st, TOWN.id); h.town.live = false; h.town.lost = true;
 }
 EVENTS.throne = { auto: true, title: 'โอกาสชิงราชบัลลังก์', text: 'ขุนนางกลุ่มหนึ่งลอบมาหาในยามวิกาล ว่าถ้าท่านลุกขึ้นตอนนี้ กรมกองในพระนครจะเปิดประตูให้',
   choices: [{ label: 'ชิงราชย์', e: (st, geo, h) => { const co = st.countries[TOWN.lord], ok = co && rnd(h) < throneOdds(h);
