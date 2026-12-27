@@ -229,7 +229,7 @@ export const LAND_TECH = ['', 'ดาบ หอก ธนู', 'ปืนไฟ/
   'ไรเฟิลลูกเลื่อนซ้ำได้', 'ปืนกลหนัก/ปืนใหญ่ยิงเร็ว', 'ไรเฟิลจู่โจม/อาวุธอัตโนมัติ', 'อาวุธสมัยใหม่ + สื่อสารวิทยุ', 'อาวุธนำวิถี'];
 // ships: [base strength at tech 2, tech level]; strength = base × TECH_MULT^(tech − 2)
 export const SHIPS = { fishing: [0, 1], boat: [1, 1], fireraft: [3, 1], junk: [4, 2], warfleet: [6, 2], tanker: [0, 9], eastindiaman: [10, 3], galleon: [16, 3], frigate: [14, 3], dutch: [14, 3],
-  paddle: [6, 4], steamer: [6, 5], gunboat: [8, 6], ironclad: [20, 6], submarine: [30, 9], plane: [15, 9], helicopter: [10, 9], destroyer: [60, 10] }; // ponytail: bases tuned so one destroyer ≈ 4× Ava's whole navy, as in the story
+  paddle: [6, 4], steamer: [6, 5], gunboat: [8, 6], ironclad: [20, 6], submarine: [30, 9], plane: [15, 9], helicopter: [10, 9], destroyer: [60, 10], stealth: [80, 10] }; // ponytail: bases tuned so one destroyer ≈ 4× Ava's whole navy, as in the story
 export const shipStrength = k => { const [b, t] = SHIPS[k] || [4, 2]; return Math.round(b * TECH_MULT ** (t - 2)); };
 const techK = t => TECH_MULT ** ((Number.isFinite(+t) ? +t : 2) - 2);
 const UNIT_TH = { riflemen: 'ทหารปืน', sharpshooters: 'พลแม่นปืน', sailors: 'ทหารเรือ (รบบนบก)' };

@@ -1,6 +1,6 @@
 import * as TN from './toon.js';
-import { warScene } from './warscene.js'; import { seaScene, SHIP_AGE } from './seascene.js';
-import { WB, RES_W, WCOLS, WROWS, LAND, SEED, PLAYER as P0, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, marchPos, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
+import { warScene } from './warscene.js'; import { seaScene, shipName } from './seascene.js';
+import { RIVERS, WB, RES_W, WCOLS, WROWS, LAND, SEED, PLAYER as P0, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, marchPos, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
 import { eraWorld, ERAS, LAYOUT } from './era.js';
 import { chronicle } from './history.js';
 import { newHero, act as heroAct, monthEnd, choose, actPrompt, actRead, scenePrompt, tellPrompt, selfPop, purse, cues, raise, cuePrompt, STORY, TYPED, ACTIONS, EVENTS as HEV, KIT, gearUp, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, REST, IN_TOWN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise, camp, foundTown, STAGES, hamlet, stepNeeds, restage, campDen, RAID, POSTS, JOBS, postCap, appoint, crown, postName, vassals, moodOf, loyalOf, audience, hear, adjourn, AUD, officer } from './hero.js';
@@ -129,27 +129,33 @@ function simView() {
     sites, fleets: simFleets(), factions, events, explored: sim.player || sim.hero ? explore() : [[100, 15, 400]], clock: { day: sim.day }, tasks, mods: [], arrows: [], armies: [] };
 }
 // fleets drawn from the sim: each realm's ships patrol off its home port; an army on a sea leg sails as a transport fleet
+// the picture of a war fleet on the map follows its realm's tech; sails differ between Europe and Asia
+const fleetKind = id => { const t = sim.countries[id].tech.land; return t >= 9 ? 'stealth' : t >= 8 ? 'destroyer' : t >= 7 ? 'gunboat' : t >= 6 ? 'ironclad' : t >= 5 ? 'paddle' : t >= 4 ? 'frigate' : EURO.has(id) ? 'dutch' : 'warfleet'; };
 const EURO = new Set(['dutch', 'britain', 'france', 'spain', 'portugal', 'denmark', 'sweden']), seaLoop = {};
+// the rules sail rivers in 0.1° cells; the picture keeps the boats on the drawn water: every bit of the way over land moves to the nearest bend of a drawn river
+let bends = null; const afloat = {};
+const bendNear = (lon, lat) => { bends ??= RIVERS.flatMap(rv => rv.flatMap((p, i) => { if (!i) return [p]; const a = rv[i - 1], n = Math.ceil(Math.hypot(p[0] - a[0], p[1] - a[1]) / .03) || 1; return Array.from({ length: n }, (_, k) => [a[0] + (p[0] - a[0]) * (k + 1) / n, a[1] + (p[1] - a[1]) * (k + 1) / n]); })).filter(p => p[0] > 90 && p[0] < 150); let b = null, bd = .4; for (const p of bends) { const d = Math.hypot(p[0] - lon, p[1] - lat); if (d < bd) { bd = d; b = p; } } return b; };
+const onWater = way => afloat[way.join(';')] ??= (() => { const out = []; way.forEach((p, i) => { const a = way[i - 1] || p, n = Math.ceil(Math.hypot(p[0] - a[0], p[1] - a[1]) / .06) || 1; for (let k = 1; k <= n; k++) { const x = a[0] + (p[0] - a[0]) * k / n, y = a[1] + (p[1] - a[1]) * k / n, q = geo.provAt(x, y) < 0 ? [x, y] : bendNear(x, y) || [x, y], o = out.at(-1); if (!o || o[0] !== q[0] || o[1] !== q[1]) out.push(q); } }); return out.length > 1 ? out : [out[0], [out[0][0] + .003, out[0][1]]]; })();
 function simFleets() {
   const out = [];
   for (const [id, c] of Object.entries(sim.countries)) {
     const home = c.ships - (c.squads || []).reduce((n, q) => n + q.n, 0); if (home < 10) continue; const cap = geo.seats[c.capital], port = cap?.coast ? c.capital : sim.provinces.map((p, i) => i).filter(i => sim.provinces[i].owner === id && geo.seats[i].coast).sort((i, j) => Math.hypot(geo.seats[i].lon - cap.lon, geo.seats[i].lat - cap.lat) - Math.hypot(geo.seats[j].lon - cap.lon, geo.seats[j].lat - cap.lat))[0]; if (port == null) continue;
     const s = geo.seats[port], loop = seaLoop[s.lon + "," + s.lat] ??= [.3, .5, .7].flatMap(r => [...Array(12)].map((_, k) => [s.lon + r * Math.cos(k * Math.PI / 6), s.lat + r * Math.sin(k * Math.PI / 6)])).filter(([lo, la]) => geo.provAt(lo, la) < 0).slice(0, 3); // ponytail: first sea points around the port
     if (loop.length < 2) continue;
-    out.push({ id: `nav-${id}-${port}`, owner: id, kind: EURO.has(id) ? 'dutch' : 'warfleet', count: home, mode: c.blockade > sim.day ? 'idle' : 'patrol', path: loop,
+    out.push({ id: `nav-${id}-${port}`, owner: id, kind: fleetKind(id), count: home, mode: c.blockade > sim.day ? 'idle' : 'patrol', path: loop,
       note: `กองเรือ${c.name.replace(/\s*\(.*\)/, '')}`, desc: `เรือ ${home.toLocaleString('en-US')} ลำ · ประจำ${s.name}${c.blockade > sim.day ? ' · ⚓ ถูกปิดอ่าว' : ''}` });
   }
   // trade routes: merchant ships sail there and back along the sea lanes
   for (const [id, c] of Object.entries(sim.countries)) for (const r of c.routes || []) if (!r.land) out.push({ id: `trade-${id}-${r.from}-${r.to}`, owner: id, kind: EURO.has(id) ? 'eastindiaman' : 'junk', count: r.n, mode: 'transit', path: r.way,
     note: `เรือค้า${c.name.replace(/\s*\(.*\)/, '')}`, desc: `เรือค้า ${r.n} ลำ · ${geo.seats[r.from].name} ⇄ ${geo.seats[r.to].name} · ราว ${tradeGain(geo, r).toFixed(1)}฿ ต่อเดือน · เสี่ยงโจรสลัด ${Math.round(pirateOdds(c, r, sim, geo) * 100)}% ต่อเดือน` });
   // squadrons: at anchor off their port, or on the way
-  for (const [own, c] of Object.entries(sim.countries)) for (const q of c.squads || []) { const s = geo.seats[q.at], sea = q.way || seaLoop['q' + q.at] || (seaLoop['q' + q.at] = [.2, .35, .5].flatMap(r => [...Array(12)].map((_, k) => [s.lon + r * Math.cos(k * Math.PI / 6), s.lat + r * Math.sin(k * Math.PI / 6)])).filter(([lo, la]) => geo.provAt(lo, la) < 0).slice(0, 2)), us = own === sim.player, path = sea.length > 1 ? sea : [[s.lon, s.lat], [s.lon + .01, s.lat]];
-    out.push({ id: 'sq-' + q.id + (q.due ? '-' + q.to : ''), ...(us ? { squad: q.id } : {}), owner: own, kind: EURO.has(own) ? 'dutch' : 'warfleet', count: q.n, mode: q.due ? 'goto' : 'idle', path, dep: q.dep, days: q.due && q.due - q.dep,
+  for (const [own, c] of Object.entries(sim.countries)) for (const q of c.squads || []) { const s = geo.seats[q.at], sea = q.way || seaLoop['q' + q.at] || (seaLoop['q' + q.at] = [.2, .35, .5].flatMap(r => [...Array(12)].map((_, k) => [s.lon + r * Math.cos(k * Math.PI / 6), s.lat + r * Math.sin(k * Math.PI / 6)])).filter(([lo, la]) => geo.provAt(lo, la) < 0).slice(0, 2)), us = own === sim.player, path = q.way || sea.length < 2 ? onWater(q.way || [[s.lon, s.lat]]) : sea;
+    out.push({ id: 'sq-' + q.id, ...(us ? { squad: q.id } : {}), owner: own, kind: fleetKind(own), count: q.n, mode: q.due ? 'goto' : 'idle', path, dep: q.dep, days: q.due && q.due - q.dep,
       note: us ? `กองเรือที่ ${q.id}` : `กองเรือ${cname(own)}`, desc: `เรือ ${q.n} ลำ · ${q.due ? `กำลังไป${geo.seats[q.to].name || 'ชายฝั่ง'} อีก ${q.due - sim.day} วัน` : `จอดที่${s.name || 'ชายฝั่ง'}`}` }); }
   for (const a of sim.armies) {
     const leg = a.path && !geo.adj[a.prov].some(e => e[0] === a.path[0]) && edge(geo, a.prov, a.path[0]); if (!leg) continue;
     const s = geo.seats[a.prov], t = geo.seats[a.path[0]], days = leg[1] / SR.armySpeed;
-    out.push({ id: `tr-${a.id}-${a.prov}`, owner: a.owner, kind: EURO.has(a.owner) ? 'dutch' : 'warfleet', count: Math.ceil(armyMen(a) / SR.shipMen), mode: 'goto', path: legWay(a.prov, a.path[0]),
+    out.push({ id: `tr-${a.id}-${a.prov}`, owner: a.owner, kind: fleetKind(a.owner), count: Math.ceil(armyMen(a) / SR.shipMen), mode: 'goto', path: legWay(a.prov, a.path[0]),
       dep: sim.day - a.km / SR.armySpeed, days, note: `ทัพเรือลำเลียง กองทัพ ${a.id}`, desc: `ขนทหาร ${armyMen(a).toLocaleString('en-US')} นาย ไป${t.name}` });
   }
   return out;
@@ -777,7 +783,7 @@ function syncBuildings(a, list, animate) { // '@kind' = the site's own kind, dra
 function sitePos(a) { if (!a.move) return [a.lon, a.lat]; const t = ease(clamp((now - a.move.t0) / 1500)); if (t >= 1) { a.move = null; return [a.lon, a.lat]; } return [lerp(a.move.lon, a.lon, t), lerp(a.move.lat, a.lat, t)]; }
 
 const SPEED = { destroyer: .06, paddle: .02, tanker: .12, junk: .04, warfleet: .03, fishing: .015, dutch: .1, frigate: .08, galleon: .05, eastindiaman: .07, steamer: .09,
-  ironclad: .07, gunboat: .08, submarine: .1, boat: .02, fireraft: .01, helicopter: .35, plane: 1.2 };
+  ironclad: .07, gunboat: .08, stealth: .1, submarine: .1, boat: .02, fireraft: .01, helicopter: .35, plane: 1.2 };
 function pathGeo(path, closed) { const pts = closed && path.length > 2 ? [...path, path[0]] : path, cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); return { pts, cum, L: cum.at(-1) }; }
 function along(g, d) {
   if (g.L === 0) return [g.pts[0][0], g.pts[0][1], 0];
@@ -958,7 +964,7 @@ function renderLog(fresh) {
   while (log.children.length > 30) log.lastChild.remove();
 }
 // ---------- Power Army sheet: our strength vs every faction we know, with the modifiers behind each number ----------
-const SHIP_TH = { destroyer: 'เรือพิฆาต', submarine: 'เรือดำน้ำ', plane: 'เครื่องบิน', helicopter: 'เฮลิคอปเตอร์', ironclad: 'เรือหุ้มเกราะ', gunboat: 'เรือปืน', steamer: 'เรือกลไฟ', paddle: 'เรือกลไฟล้อข้าง',
+const SHIP_TH = { stealth: 'เรือล่องหน', destroyer: 'เรือพิฆาต', submarine: 'เรือดำน้ำ', plane: 'เครื่องบิน', helicopter: 'เฮลิคอปเตอร์', ironclad: 'เรือหุ้มเกราะ', gunboat: 'เรือปืน', steamer: 'เรือกลไฟ', paddle: 'เรือกลไฟล้อข้าง',
   galleon: 'เรือกาเลียน', frigate: 'เรือฟริเกต', dutch: 'เรือ VOC', eastindiaman: 'เรือสินค้าติดปืน', warfleet: 'เรือรบ', junk: 'สำเภา', fireraft: 'แพเพลิง', boat: 'เรือพาย' };
 const knownFactions = () => [...new Set([PLAYER, ...state.sites.filter(s => (state.explored || []).some(([x, y, r]) => Math.hypot(x - s.lon, y - s.lat) < r)).map(s => s.owner)])].filter(f => f !== 'neutral' && state.factions[f]);
 function renderPower() {
@@ -1156,7 +1162,7 @@ cv.addEventListener('wheel', e => { e.preventDefault(); cam.fly = null; zoomAt(e
 // buttons for our squadrons: sail to a tapped port or lair, or return the ships to the pool
 function squadActs(id) {
   const q = sim.countries[sim.player]?.squads?.find(x => x.id === id); if (!q || q.flee) return []; const r = el('div', null, 'acts'), b = (t, fn) => { const e = el('button', t, 'hrel'); e.onclick = fn; r.append(e); };
-  const g = q.general, head = el('b', `กองเรือที่ ${id}: ${q.n} ลำ`), who = el('small', g ? `แม่ทัพเรือ ${g.name}${NATURE[g.trait] ? ` (${NATURE[g.trait].name})` : ''} ฝีมือ ${g.skill}/${SR.genMax}` : 'ยังไม่มีแม่ทัพเรือ');
+  const g = q.general, head = el('b', `กองเรือที่ ${id}: ${q.n} ลำ`), who = el('p', g ? `แม่ทัพเรือ ${g.name}${NATURE[g.trait] ? ` (${NATURE[g.trait].name})` : ''} ฝีมือ ${g.skill}/${SR.genMax}` : 'ยังไม่มีแม่ทัพเรือ');
   if (!g) b(`🎖 ตั้งแม่ทัพเรือ (${SR.generalCost}฿)`, () => order({ type: 'general', squad: id, name: ['ขุนชลธี', 'หมื่นนาวา', 'ขุนสมุทร', 'หลวงวารี'][id % 4] })); if (seaWar()) b('⚔ ดูศึกเรือ', () => { $('info').hidden = true; seaBrief(); }); if (q.due || q.n0) return [head, who, r];
   for (const f of Object.keys(sim.countries).filter(f => atWar(sim, sim.player, f))) { const F = sim.countries[f], sq = (F.squads || []).find(x => !x.due && x.at !== q.at), to = sq ? sq.at : homePort(sim, geo, f), n = sq ? sq.n : freeShips(F); if (to < 0 || n < 1 || to === q.at) continue; b(`⚔ ตีกองเรือ${cname(f)} (${n} ลำ · ${oddsWord(seaPower(sim, sim.player, [q]) / Math.max(.1, seaPower(sim, f, sq ? [sq] : [{ n }])))})`, () => order({ type: 'sail', squad: id, to })); }
   b('⛵ แล่นไป…', () => pickMap('⛵ แตะเมืองท่า เมืองริมแม่น้ำใหญ่ ชายฝั่ง หรือรังโจรสลัด ☠', (lon, lat) => { const l = (sim.lairs || []).map(x => [x.prov, Math.hypot(geo.seats[x.prov].lon - lon, geo.seats[x.prov].lat - lat)]).filter(x => x[1] < Math.max(40 / cam.s, .8)).sort((a, c) => a[1] - c[1])[0], to = l ? l[0] : portNear(lon, lat, q.at, true); if (to < 0) return toast(['✗ แถวนั้นไม่มีชายฝั่งให้จอด']); order({ type: 'sail', squad: id, to }); }));
@@ -1576,6 +1582,8 @@ function drawShip(x, y, ang, kind, len, alpha, tint, flag) {
     poly([[-.5, -.09], [.4, -.09], [.5, 0], [.4, .09], [-.5, .09]], '#55595c'); ctx.fillStyle = '#3a3e41'; ctx.beginPath(); ctx.arc(.1, 0, .07, 0, 7); ctx.fill(); ctx.fillRect(.1, -.012, .2, .024); ctx.fillStyle = '#222'; ctx.fillRect(-.2, -.03, .06, .06);
   } else if (kind === 'gunboat') {
     poly(hull, '#6c7378'); ctx.fillStyle = '#4c555c'; ctx.beginPath(); ctx.arc(.2, 0, .06, 0, 7); ctx.fill(); ctx.fillRect(.2, -.015, .2, .03); ctx.fillStyle = '#b8bfc4'; ctx.fillRect(-.2, -.05, .2, .1);
+  } else if (kind === 'stealth') {
+    poly([[-.5, -.1], [.25, -.1], [.5, 0], [.25, .1], [-.5, .1]], '#6b7683'); poly([[-.25, -.06], [.05, -.06], [.12, 0], [.05, .06], [-.25, .06]], '#4a5460'); ctx.fillStyle = '#9fd8e6'; ctx.fillRect(.03, -.035, .03, .07);
   } else if (kind === 'submarine') {
     ctx.fillStyle = 'rgba(20,24,28,.85)'; ctx.beginPath(); ctx.ellipse(0, 0, .5, .06, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#2c3238'; ctx.fillRect(-.05, -.035, .14, .07);
   } else if (kind === 'boat') {
@@ -1595,7 +1603,7 @@ function drawShip(x, y, ang, kind, len, alpha, tint, flag) {
   ctx.restore(); ctx.globalAlpha = 1;
 }
 const LEN = { destroyer: [.035, 16, 140], tanker: [.03, 12, 110], dutch: [.025, 10, 90], paddle: [.02, 9, 70], junk: [.018, 7, 60], warfleet: [.018, 7, 60], fishing: [.008, 4, 30],
-  frigate: [.028, 11, 100], galleon: [.03, 12, 110], eastindiaman: [.028, 11, 100], steamer: [.024, 10, 90], ironclad: [.026, 11, 95], gunboat: [.016, 7, 55],
+  frigate: [.028, 11, 100], galleon: [.03, 12, 110], eastindiaman: [.028, 11, 100], steamer: [.024, 10, 90], ironclad: [.026, 11, 95], gunboat: [.016, 7, 55], stealth: [.03, 12, 110],
   submarine: [.03, 12, 110], boat: [.006, 4, 22], fireraft: [.008, 5, 26], helicopter: [.012, 8, 44], plane: [.014, 9, 50] };
 const shipLen = k => { const [w, a, b] = LEN[k] || LEN.junk; return clamp(w * cam.s, a, b); };
 
@@ -1607,7 +1615,8 @@ function drawFleets() {
     for (let j = 0; j < n; j++) {
       const [lon, lat, an] = fleetPos(f, fa, j / n), x0 = X(lon), y0 = Y(lat);
       if (!onScreen(x0, y0, 150) || (f.owner !== PLAYER && fogged(lon, lat))) continue;
-      for (let m = 0; m < form; m++) {
+      const abreast = SIM && !AIR.includes(f.kind) && geo.provAt(lon, lat) >= 0 ? 1 : form; // no room for a formation on a river: one boat, the counter tells how many
+      for (let m = 0; m < abreast; m++) {
         const row = Math.ceil(m / 2), side = m % 2 ? 1 : -1, sp = len * 1.1, bx = -row * sp * .9, by = m ? side * row * sp * .5 : 0;
         const x = x0 + Math.cos(an) * bx - Math.sin(an) * by, y = y0 + Math.sin(an) * bx + Math.cos(an) * by;
         const air = AIR.includes(f.kind);
@@ -1758,7 +1767,7 @@ const shipsOf = l => l.reduce((n, q) => n + q.n, 0), seaOdds = s => { const T = 
 let seaKnown = null;
 function seaWatch() { const s = seaWar(); if (!s) { seaKnown = null; return; } const key = s.us.l[0].id; if (seaKnown === key) return; seaKnown = key; setRunning(false); seaBrief(); }
 const seaPlace = s => { let b = 0; geo.seats.forEach((p, i) => { if (p.name && Math.hypot(p.lon - s.lon, p.lat - s.lat) < Math.hypot(geo.seats[b].lon - s.lon, geo.seats[b].lat - s.lat)) b = i; }); return simName(b); };
-const shipAge = id => { const t = sim.countries[id].tech.land; return SHIP_AGE[t >= 7 ? 3 : t >= 5 ? 2 : t >= 3 ? 1 : 0]; };
+const shipAge = id => shipName(sim.countries[id].tech.land);
 function seaSide(s, title) { const d = el('div', null, 'wside'), g = s.l.find(q => q.general)?.general, t = sim.countries[s.by].tech.land, n = shipsOf(s.l), days = Math.floor(ammoOf(sim, s.by) / (n * SR.shipAmmo));
   d.append(el('b', title), el('p', `${fmt(n)} ลำ`), el('small', `${shipAge(s.by)} (เทค ${t})`), el('small', g ? `แม่ทัพเรือ ${g.name}${NATURE[g.trait] ? ` (${NATURE[g.trait].name})` : ''} ฝีมือ ${g.skill}/${SR.genMax}` : 'ไม่มีแม่ทัพเรือ', g ? 'adv' : 'dis'), el('small', t < 3 ? 'ธนูกับหอก ไม่ใช้กระสุน' : days > 0 ? `กระสุนยิงได้ ${days} วัน` : `ไม่มีกระสุน เหลือแรง ${SR.dry * 100}%`, t < 3 ? 'dim' : days > 0 ? 'adv' : 'dis')); return d; }
 function seaBrief() { const s = seaWar(), box = $('war'); if (!s) return; const [k, word] = seaOdds(s), go = el('button', '⚔ รบ และดูศึก', 'gold'), back = el('button', '🏳 ถอนกองเรือ'), shut = el('button', 'ให้รบไปเอง ไม่ต้องดู'), two = el('div', null, 'wtwo');
