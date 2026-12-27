@@ -196,7 +196,7 @@ function choose0(h, k, day, st, geo) {
 // ---------- เมืองของตัวเองและเมืองอิสระ (เอกสารออกแบบหัวข้อเดียวกัน) ตัวเลขเป็นค่าตั้งต้น ยังไม่ได้จูน ----------
 // ทาง 2ก เมืองขึ้น · 2ข อิสระตั้งแต่แรก · ทาง 3 ฉวยจังหวะตอนกรุงศรีอ่อนแอ (ตั้งแบบ 2ข โดยไม่ถูกเรียกส่วย)
 // ponytail: ทาง 1 (เจ้าเมืองแยกตัว) รอระบบยศ · เมืองขึ้นประกาศอิสระทีหลังได้ด้วยสงครามกู้เอกราชของ sim (declare ใส่เจ้าเหนือหัว)
-export const TOWN = { self: { days: 90, bots: 60, house: 5, fame: 2, arm: .1, call: .2, gold: 5 }, money: 1000, folk: 200, rice: 6, days: 180, bribe: 300, favor: 20, nearDays: 15, spot: .05, protect: 40, tribute: .2, fall: 3, parley: 12, force: 1.5, forceMin: 300, season: 90, fine: 50, recogGift: 100, equal: 80, post: 50, postGold: 2, envoy: 50, envoyGain: 5, chest: 100, chestGold: 10, lord: 'ayutthaya', id: 'hero' };
+export const TOWN = { self: { days: 90, bots: 60, house: 5, fame: 2, arm: .1, call: .2, gold: 5 }, money: 1000, folk: 200, rice: 6, days: 180, bribe: 300, favor: 20, nearDays: 15, spot: .05, protect: 40, tribute: .2, fall: 3, parley: 12, force: 1.5, forceMin: 300, season: 90, fine: 50, recogGift: 100, crownGift: 500, crownFame: 50, equal: 80, post: 50, postGold: 2, envoy: 50, envoyGain: 5, chest: 100, chestGold: 10, lord: 'ayutthaya', id: 'hero' };
 export const FOREIGN = ['dutch', 'france', 'britain', 'portugal'];
 export const TAX = { low: [.7, 'เบา', .005], mid: [1, 'ปกติ', 0], high: [1.3, 'หนัก', -.01] }, LEVY = { 4: [4, .0025], 6: [6, 0], 8: [8, -.005] };
 // กรุงศรีอ่อนแอ = ไม่มีฝ่ายนี้แล้ว หรือเมืองหลวงตกอยู่ในมือคนอื่น
@@ -318,9 +318,25 @@ export function foundTown(st, geo, h, way) {
   if (way === 'recog') { if (h.money < TOWN.recogGift) return no(`ของกำนัลต้องใช้ ${TOWN.recogGift} บาท (มี ${h.money})`); apply(h, { money: -TOWN.recogGift }); lord.treasury += TOWN.recogGift; like(st, TOWN.id, TOWN.lord, 20); T.asked = T.known = true; }
   if (way === 'vassal') { vassalize(st, geo, h); T.asked = T.known = true; }
   if (way === 'self') { T.known = true; T.demand = st.day + TOWN.season; }
-  T.stage = 'town';
-  return { ok: true, text: note(h, st.day, `${h.name}สถาปนา${T.name}เป็นเมือง ${{ self: 'ด้วยตัวเอง ไม่ขึ้นกับใคร ข่าวนี้จะถึงกรุงศรีแน่', recog: 'โดยกรุงศรีรับรองว่าเป็นบ้านเมืองที่ปกครองตัวเอง', vassal: 'ในฐานะเมืองขึ้นของกรุงศรี ได้การคุ้มครองแลกกับส่วย' }[way]} จากนี้มีข้าราชการช่วยงาน และมีว่าราชการทุกฤดู`) };
+  T.stage = 'town'; T.posts = [];
+  return { ok: true, text: note(h, st.day, `${h.name}สถาปนา${T.name}เป็นเมือง ${{ self: 'ด้วยตัวเอง ไม่ขึ้นกับใคร ข่าวนี้จะถึงกรุงศรีแน่', recog: 'โดยกรุงศรีรับรองว่าเป็นบ้านเมืองที่ปกครองตัวเอง', vassal: 'ในฐานะเมืองขึ้นของกรุงศรี ได้การคุ้มครองแลกกับส่วย' }[way]} จากนี้แต่งตั้งข้าราชการได้ ${POSTS.town} ตำแหน่ง และมีว่าราชการทุกฤดู`) };
 }
+// ข้าราชการ: เมืองแต่งตั้งได้ POSTS.town ตำแหน่ง อาณาจักร POSTS.realm จาก JOBS (T.posts). เรื่องของตำแหน่งที่ว่างไม่มีใครนำมาเสนอในว่าราชการ ปัญหานั้นจึงโตไปเงียบ ๆ
+// สหาย AI คนในเรือน และผู้ใหญ่บ้านมาเองเสมอ. เมืองจากเซฟเก่าไม่มี T.posts = มีครบทุกตำแหน่งเหมือนเดิม. ปลดแล้วคนนั้นจากไป คนใหม่เริ่มใจที่ AUD.loyal0
+export const POSTS = { town: 3, realm: 5 }, JOBS = ['general', 'granary', 'clerk', 'abbot', 'mason', 'elder'];
+export const postCap = h => h.town?.stage === 'realm' ? POSTS.realm : POSTS.town;
+export function appoint(st, h, who) { const T = h.town, P = T?.posts, A = h.aud ??= { loyal: {}, snubs: {} }; if (!P || !JOBS.includes(who)) return { ok: false, reason: 'เมืองนี้มีข้าราชการครบอยู่แล้ว' };
+  if (P.includes(who)) { const name = officer(st, h, who); P.splice(P.indexOf(who), 1); delete A.men?.[who]; delete A.loyal[who]; return { ok: true, text: note(h, st.day, `ปลด${name}ออกจากตำแหน่ง`) }; }
+  if (P.length >= postCap(h)) return { ok: false, reason: `แต่งตั้งได้ ${postCap(h)} ตำแหน่ง ต้องปลดคนเดิมก่อน หรือสถาปนาเป็นอาณาจักร` };
+  P.push(who); return { ok: true, text: note(h, st.day, `แต่งตั้ง${officer(st, h, who)}`) }; }
+// ขั้นอาณาจักร: เมืองที่ไม่ขึ้นกับใครสถาปนาเป็นอาณาจักรได้ 2 ทาง · self = ประกาศเอง กรุงศรีถือเป็นกบฏและจะยกทัพมาในหนึ่งฤดู (ถ้ายังมีกำลัง) · recog = ถวายของกำนัล TOWN.crownGift ให้กรุงศรีรับรอง
+// ได้ตำแหน่งข้าราชการเป็น POSTS.realm และชื่อเสียง TOWN.crownFame. ponytail: เสนาบดีสี่กรมและเมืองขึ้นของเราเองยังไม่มี
+export function crown(st, geo, h, way) { const T = h.town, co = st.countries[TOWN.id], lord = st.countries[TOWN.lord], no = reason => ({ ok: false, reason });
+  if (!T?.live || !co || camp(h) || T.stage === 'realm') return no('ต้องเป็นเมืองก่อน'); if (co.overlord) return no('ยังเป็นเมืองขึ้นอยู่ ต้องประกาศอิสระก่อน');
+  if (way === 'recog') { if (!lord || atWar(st, TOWN.id, TOWN.lord)) return no('ไม่มีกรุงศรีให้ไปขอ หรือกำลังรบกันอยู่'); if (h.money < TOWN.crownGift) return no(`ของกำนัลต้องใช้ ${TOWN.crownGift} บาท (มี ${h.money})`); apply(h, { money: -TOWN.crownGift }); lord.treasury += TOWN.crownGift; like(st, TOWN.id, TOWN.lord, 10); T.asked = T.known = true; }
+  else if (lord && !atWar(st, TOWN.id, TOWN.lord)) { like(st, TOWN.id, TOWN.lord, -30); T.asked = T.known = true; T.punish = st.day + TOWN.season; }
+  T.stage = 'realm'; T.posts ??= [...JOBS].slice(0, POSTS.town);
+  return { ok: true, text: note(h, st.day, `${h.name}สถาปนา${T.name}เป็นอาณาจักร ${way === 'recog' ? 'กรุงศรีส่งราชสาส์นรับรอง' : lord && T.punish ? `กรุงศรีประกาศว่าเป็นกบฏ ทัพปราบจะออกในราว ${TOWN.season} วัน` : 'ไม่มีใครขวาง'} แต่งตั้งข้าราชการได้ ${POSTS.realm} ตำแหน่ง (${apply(h, { fame: TOWN.crownFame })})`) }; }
 // ทุกต้นเดือนหลัง monthEnd: ผลของภาษีและการเกณฑ์ต่อพลเมือง สถานีการค้า และท่าทีของกรุงศรีต่อเมืองอิสระ คืนข้อความข่าว (ถ้ามี)
 export function townMonth(st, geo, h) {
   const T = h.town, co = st.countries[TOWN.id]; if (!T?.live) return; if (co) co.ruler = h.name;
@@ -940,7 +956,7 @@ Object.assign(CUES, {
 // เปิดว่าราชการถ้าถึงเวลาและมีเรื่องจริง: คืนรายการผู้เข้าเฝ้า (เรื่องที่เคยถูกเมินมาก่อน) หรือ null
 export function audience(st, h) {
   const A = h.aud ??= { loyal: {}, snubs: {} }; if (!myTown(h, st) || camp(h) || h.dead || h.event || A.open || st.day - (A.at ?? -1e9) < AUD.every) return null;
-  const list = Object.keys(CUES).map(id => ({ id, who: SEAT[id] || 'elder', why: CUES[id](h, st), snubs: A.snubs[id] || 0 })).filter(c => c.why).sort((a, b) => b.snubs - a.snubs || FIRST.includes(b.id) - FIRST.includes(a.id)).slice(0, AUD.seats);
+  const P = h.town.posts, list = Object.keys(CUES).map(id => ({ id, who: SEAT[id] || 'elder', why: CUES[id](h, st), snubs: A.snubs[id] || 0 })).filter(c => c.why && (!P || STAY.includes(c.who) || P.includes(c.who))).sort((a, b) => b.snubs - a.snubs || FIRST.includes(b.id) - FIRST.includes(a.id)).slice(0, AUD.seats);
   A.told = st.day; if (!list.length) return null; A.at = st.day; A.left = AUD.orders; return A.open = list;
 }
 // รับเรื่องหนึ่งเรื่อง: ใช้คำสั่งของฤดูไป 1 แล้วเปิดเป็นเหตุการณ์ให้เลือกทางตามเดิม

@@ -3,7 +3,7 @@ import { warScene } from './warscene.js';
 import { WB, RES_W, WCOLS, WROWS, LAND, SEED, PLAYER as P0, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, marchPos, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
 import { eraWorld, ERAS, LAYOUT } from './era.js';
 import { chronicle } from './history.js';
-import { newHero, act as heroAct, monthEnd, choose, actPrompt, actRead, scenePrompt, tellPrompt, selfPop, purse, cues, raise, cuePrompt, STORY, TYPED, ACTIONS, EVENTS as HEV, KIT, gearUp, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, REST, IN_TOWN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise, camp, foundTown, campDen, RAID, audience, hear, adjourn, AUD, officer } from './hero.js';
+import { newHero, act as heroAct, monthEnd, choose, actPrompt, actRead, scenePrompt, tellPrompt, selfPop, purse, cues, raise, cuePrompt, STORY, TYPED, ACTIONS, EVENTS as HEV, KIT, gearUp, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, REST, IN_TOWN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise, camp, foundTown, campDen, RAID, POSTS, JOBS, postCap, appoint, crown, OFFICERS, audience, hear, adjourn, AUD, officer } from './hero.js';
 import { STOCK as STK, BUILDINGS as BLD, gunMen, ammoOf, fuelUse, fuelOf, NATURE } from './sim.js';
 // building works take labour (👷 men from the town's manpower), only buying costs money
 const CARE_BTN = { census: '📜 สักเลก', patrol: '🗡 ปราบโจร', temple: `🛕 บูรณะวัด 👷${CARE.temple.work}`, grain: `🌾 ซื้อข้าว ${CARE.grain.cost}฿`, canal: `🚣 ขุดคลอง 👷${CARE.canal.work}`, office: `🏛 ตั้งกรมการ 👷${CARE.office.work}` };
@@ -494,6 +494,11 @@ function renderHero() {
   // the family chronicle: one entry per time skip, newest first
   const saga = el('details'); if (h.saga?.length) saga.append(el('summary', `📜 พงศาวดารตระกูล (${h.saga.length})`), ...h.saga.slice().reverse().flatMap(g => g.map((t, i) => el(i ? 'small' : 'b', t))));
   if (h.dead) return box.replaceChildren(stats, el('b', '☠ ตระกูลสิ้นสุดแล้ว'), el('small', h.log.at(-1)?.text || ''), el('small', 'เปิดเมนู ☰ แล้วเริ่มโลกใหม่เพื่อเล่นอีกครั้ง'));
+  // the town and the realm: who holds an office (only their matters reach the audience), and the step up to a realm
+  if (co && !camp(h) && town?.append) { const P = T.posts;
+    if (P) town.append(row(el('small', `🎖 ข้าราชการ ${P.length}/${postCap(h)} (เรื่องของตำแหน่งที่ว่างไม่มีใครนำมาเสนอ):`), ...JOBS.map(w => btn(P.includes(w) ? `✓ ${officer(sim, h, w)}` : OFFICERS[w], () => heroSay(appoint(sim, h, w)), 'hrel' + (P.includes(w) ? ' on' : '')))));
+    if (T.stage !== 'realm' && !co.overlord) town.append(row(btn('👑 สถาปนาเป็นอาณาจักร', () => { heroFound = !heroFound; renderHero(); }, 'gold'), ...(heroFound ? [btn('ประกาศเอง กรุงศรีจะถือเป็นกบฏและยกทัพมาในหนึ่งฤดู', () => { const r = crown(sim, geo, h, 'self'); if (r.ok) heroFound = false; heroSay(r); }), btn(`ขอให้กรุงศรีรับรอง ถวายของกำนัล ${TOWN.crownGift} บาท`, () => { const r = crown(sim, geo, h, 'recog'); if (r.ok) heroFound = false; heroSay(r); }, h.money < TOWN.crownGift ? 'far' : null)] : [])));
+    else if (T.stage === 'realm') town.append(el('small', `👑 อาณาจักร${T.name} · คุณเป็นกษัตริย์`, 'adv')); }
   // people (befriend + talk) fold away by default so the panel leaves the map visible on a phone
   const ppl = el('details'); ppl.open = heroPpl || !!heroTalk; ppl.ontoggle = () => { heroPpl = ppl.open; }; ppl.append(el('summary', `👥 ผู้คน · ผูกมิตรและพูดคุย (คุยได้อีก ${Math.max(0, left)})`), rels, talks);
   // folded: only the numbers and the button that opens it again (and the cancel row while a town site is being chosen)

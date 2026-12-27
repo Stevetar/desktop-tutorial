@@ -426,7 +426,7 @@ import * as T from './trek.js'; import { dist } from './sim.js';
 { const { planTown, townSite, selfPop, TOWN } = await import('./hero.js'), h = gearUp(newHero('ก', 0, 3)); h.fame = 0; h.folk = 0; h.money = 0; h.charge = 0; assert.equal(selfPop(h), 1);
   const geo = { provAt: () => 0, seats: [{ lon: 0, lat: 0 }] }, st = { day: 0, provinces: [{}], countries: {} }, r = planTown(st, geo, h, 'self', 5, 5); assert(r.ok && townSite(h).pop === 1 && /แค่คุณกับ/.test(r.text), r.reason); assert(TOWN.self.bots >= 60); console.log('alone ok'); }
 { // ขั้นการปกครอง: เมืองที่ตั้งเองเริ่มเป็นค่าย (ไม่มีว่าราชการ ไม่ถูกทวงส่วย ตัวเอกอดได้) สถาปนาเองแล้วจึงเป็นเมือง กรุงศรีรู้และนัดทวงส่วยในหนึ่งฤดู · เซฟเก่าที่ไม่มี stage เป็นเมือง
-  const { camp, foundTown: found, audience, campDen, RAID } = await import('./hero.js'), SIM = await import('./sim.js'), W = await import('./world.js'), { eraWorld } = await import('./era.js');
+  const { camp, foundTown: found, audience, campDen, RAID, appoint, crown, POSTS, postCap } = await import('./hero.js'), SIM = await import('./sim.js'), W = await import('./world.js'), { eraWorld } = await import('./era.js');
   const { sites, factions } = eraWorld(W.SEED, 1657), RR = SIM.landRaster(W.LAND), g0 = SIM.buildGeo(sites, RR), st = SIM.newGame(g0, factions, { seed: 2, player: null }), h = newHero('กล้า', 0, 4);
   const r = planTown(st, g0, h, 'self', 101.6, 15.6, 'ค่ายทดสอบ'); assert(r.ok, r.reason); st.day = h.town.due; const g = SIM.buildGeo([...sites, townSite(h)], RR), s0 = settle(st, g0, g, factions, h); assert(s0.ok && camp(h) && h.town.stage === 'camp', s0.reason);
   h.aud = { loyal: {}, snubs: {} }; assert.equal(audience(st, h), null, 'ค่ายไม่มีว่าราชการ');
@@ -436,5 +436,9 @@ import * as T from './trek.js'; import { dist } from './sim.js';
       st.day = h.town.raidAt; co.manpower = d.n + 50; townMonth(st, g, h); assert(h.money === 100 && h.hp === 100 && /ถอยกลับ/.test(h.log.at(-1).text), 'เฝ้าพอ โจรถอย');
       st.day = h.town.raidAt; co.manpower = 0; h.town.self = 0; townMonth(st, g, h); assert(h.money === 50 && co.stock.wood === 20 && h.hp === 100 - RAID.hurt, `ถูกปล้น ${h.money} ${co.stock.wood} ${h.hp}`); console.log(`  ซ่องโจร ${d.n} คน ห่าง ${d.km} กม.`); } else console.log('  ไม่มีซ่องใกล้ค่ายทดสอบ'); }
   h.money = 0; assert(!found(st, g, h, 'recog').ok, 'ไม่มีของกำนัลขอรับรองไม่ได้'); const f = found(st, g, h, 'self'); assert(f.ok && !camp(h) && h.town.stage === 'town' && h.town.known && h.town.demand === st.day + TOWN.season, f.reason);
+  // ข้าราชการ 3 ตำแหน่ง: ตำแหน่งที่ว่างไม่มีเรื่องมาเสนอ · อาณาจักร: ประกาศเองถูกนัดปราบในหนึ่งฤดู ได้ 5 ตำแหน่ง
+  assert.deepEqual(h.town.posts, []); for (const w of ['general', 'mason', 'clerk']) assert(appoint(st, h, w).ok); assert(!appoint(st, h, 'abbot').ok && postCap(h) === POSTS.town, 'เกิน 3 ไม่ได้');
+  { h.event = null; h.aud.at = -1e9; st.countries.hero.stock = { wood: 0 }; const l = audience(st, h) || []; assert(l.length && l.every(c => ['general', 'mason', 'clerk', 'ai', 'kin', 'folk'].includes(c.who)), `เฉพาะตำแหน่งที่ตั้งไว้ ${l.map(c => c.who)}`); h.aud.open = null; }
+  assert(appoint(st, h, 'clerk').ok && h.town.posts.length === 2, 'ปลดได้'); const c = crown(st, g, h, 'self'); assert(c.ok && h.town.stage === 'realm' && postCap(h) === POSTS.realm && h.town.punish === st.day + TOWN.season, c.reason); assert(!crown(st, g, h, 'self').ok);
   assert(!found(st, g, h, 'self').ok); const old = { town: { live: true } }; assert(!camp(old), 'เซฟเก่าเป็นเมือง'); console.log('camp ok'); }
 
