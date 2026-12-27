@@ -424,8 +424,8 @@ function renderHero() {
   const row = (...kids) => { const r = el('div', null, 'row wrap'); r.append(...kids.filter(Boolean)); return r; };
   const doAct = (id, arg) => () => heroSay(heroAct(h, id, arg, sim.day, sim), id);
   const fold = () => { heroMin = !heroMin; heroFold = false; renderHero(); }, next = btn(heroMin ? '▲ เปิดเมนู' : '▼ ปิดเมนู', e => { e.stopPropagation(); fold(); }, 'gold'); next.setAttribute('aria-expanded', !heroMin);
-  const stats = el('div', null, 'row wrap'); stats.append(...[el('b', `💰 ${h.money}`), el('b', `⭐ ${h.fame}`), el('b', `👪 ${h.folk || 0}`), el('b', `🌾 ${h.rice || 0}`), el('b', `❤ ${h.hp ?? 100}`), el('b', `🔋 ${h.charge ?? 100}%`), h.guards && el('b', `🛡 ${h.guards}`), h.load && el('b', `🧺 ${GOODS[h.load.good][1]}${GOODS[h.load.good][0]}`), (h.way || h.seek || h.ride) && !h.sail && btn('✋ หยุด', e => { e.stopPropagation(); halt(h); h.auto = false; setRunning(false); unfold(); saveSim(); renderHero(); }), el('small', `⚡ แรง ${h.acts}/${ACTS}`), el('span', null, 'sp'), next].filter(Boolean));
-  stats.title = `เงิน (บาท) · ชื่อเสียง · ครัวเรือนที่พร้อมตามไป · ข้าว (เดือน) · ค่ากินอยู่เดือนละ ${LIVING}`; stats.onclick = fold;
+  meters(h);
+  const stats = el('div', null, 'row'), last = heroMin && h.log.length ? el('small', `📖 ${h.log.at(-1).text}`, 'last') : el('span', null, 'sp'); stats.append(...[last, (h.way || h.seek || h.ride) && !h.sail && btn('✋ หยุด', e => { e.stopPropagation(); halt(h); h.auto = false; setRunning(false); unfold(); saveSim(); renderHero(); }), next].filter(Boolean)); stats.onclick = fold;
   const SVC = ['patron', 'promote', 'duty', 'muster', 'post', 'tend'], RES = ['aid', 'cell', 'arms', 'raid', 'rival'], tired = `หมดแรงแล้ว แรงฟื้นทุก ${REST} วัน`, acts = row(btn('🧭 ฉันอยู่ไหน', () => { const [lo, la] = heroAt(); focus(lo, la, Math.max(cam.s, 250)); toast([`${h.name}อยู่ตรงนี้ เขาเดินเรื่องเอง หน้าที่ของคุณคือตัดสินใจเมื่อมีเรื่องมาถึง และบริหารเมืองกับกองทัพ`]); }), ...Object.entries(ACTIONS).filter(([id]) => !STORY.jobs.includes(id) && id !== 'befriend' && id !== 'envoy' && id !== 'marry' && id !== 'pupil' && !SVC.includes(id) && !RES.includes(id)).map(([id, a]) => { const b = btn(a.name, doAct(id), null, h.acts < 1 ? tired : h.inTown == null && IN_TOWN.includes(id) ? 'ต้องอยู่ในเมือง' : a.can?.(h, null, sim) || ''); b.title ||= a.hint; return b; }));
   // the livelihood runs by itself every month (hero.js livelihood): chosen once here instead of pressing work/trade/teach over and over
   const jobs = row(el('small', 'งานประจำ (เดินเองทุกเดือนตอนอยู่ในเมือง):'), ...STORY.jobs.map(id => { const b = btn(ACTIONS[id].name, () => { h.job = id; saveSim(); renderHero(); }, 'hrel' + (h.job === id ? ' on' : '')); b.title = ACTIONS[id].hint; return b; }));
@@ -502,7 +502,7 @@ function renderHero() {
   // people (befriend + talk) fold away by default so the panel leaves the map visible on a phone
   const ppl = el('details'); ppl.open = heroPpl || !!heroTalk; ppl.ontoggle = () => { heroPpl = ppl.open; }; ppl.append(el('summary', `👥 ผู้คน · ผูกมิตรและพูดคุย (คุยได้อีก ${Math.max(0, left)})`), rels, talks);
   // folded: only the numbers and the button that opens it again (and the cancel row while a town site is being chosen)
-  if (heroMin) box.replaceChildren(stats, heroPick ? town : h.log.length ? el('small', `📖 ${h.log.at(-1).text}`) : ''); else box.replaceChildren(stats, tale, jobs, acts, gear, kin, ppl, talkBox, svc || '', res, town, lore, h.saga?.length ? saga : '');
+  if (heroMin) box.replaceChildren(stats, heroPick ? town : ''); else box.replaceChildren(stats, tale, jobs, acts, gear, kin, ppl, talkBox, svc || '', res, town, lore, h.saga?.length ? saga : '');
   // a time skip's progress and its summary come before anything else, also before the event that stopped it
   if (heroJump?.busy) ev.replaceChildren(el('b', '⏩ กำลังข้ามเวลา'), el('p', heroJump.busy));
   else if (heroJump?.done) ev.replaceChildren(...heroJump.done.map((t, i) => el(i ? 'p' : 'b', t)), btn('รับทราบ', () => { heroJump = null; renderHero(); }, 'gold'));
@@ -605,7 +605,7 @@ function drawHero() {
   ctx.fillStyle = '#3a2a1a'; ctx.fillRect(x - u * .25, y - u * .5, u * .5, u * .7);
   ctx.strokeStyle = '#f0d27a'; ctx.lineWidth = 2; ctx.strokeRect(x - u * 1.9, y - u * 2.2, u * 3.8, u * 3.4);
   const name = `เรือน${h.name}`; ctx.font = '600 13px Sarabun, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; const w = ctx.measureText(name).width + 10;
-  ctx.fillStyle = 'rgba(17,20,26,.85)'; ctx.fillRect(x - w / 2, y + u * 1.4, w, 18); ctx.fillStyle = '#f0d27a'; ctx.fillText(name, x, y + u * 1.4 + 2);
+  ctx.fillStyle = 'rgba(17,20,26,.85)'; ctx.fillRect(x - w / 2, y - u * 2.2 - 21, w, 18); ctx.fillStyle = '#f0d27a'; ctx.fillText(name, x, y - u * 2.2 - 19); // above the house: the town's own name stands below
 }
 function simBrief() {
   // ponytail: routine shipyard and monthly naval news would crowd a fallen capital out of the host's last 15 events
@@ -825,7 +825,17 @@ const KICON = { war: '⚔', trade: '⚖', build: '⚒', diplo: '✉', story: '�
 const RES_LABEL = { shells127: 'กระสุน 127 มม.', oilPerMonth: 'น้ำมัน/ด.', steelKgPerMonth: 'เหล็กกล้า กก./ด.', ironKgPerMonth: 'เหล็ก กก./ด.', partsPerMonth: 'ชิ้นส่วน/ด.',
   oil: 'น้ำมัน', steelKg: 'เหล็กกล้า กก.', ironKg: 'เหล็ก กก.', parts: 'ชิ้นส่วน',
   riflemen: 'ทหารปืน', sailors: 'ทหารเรือ', sharpshooters: 'แม่นปืน', crew: 'ลูกเรือ', inspectionTeam: 'ทีมตรวจ', antibioticBatch: 'ยาปฏิชีวนะ', rice: 'ข้าว' };
-if (SIM) Object.assign(RES_LABEL, { treasury: 'เงิน', manpower: 'กำลังพล', ships: 'เรือ', techLand: 'เทค', wars: 'รบกับ', wood: '🪵 ไม้', stone: '🪨 หิน', ammo: '🎯 กระสุน' });
+if (SIM) Object.assign(RES_LABEL, { treasury: 'เงิน', manpower: 'กำลังพล', ships: 'เรือ', techLand: 'เทค', wars: 'รบกับ', wood: 'ไม้', stone: 'หิน', ammo: 'กระสุน' });
+// one status strip under the name (the user: the status in one place). Folded it shows icons and only what is not zero; a tap opens every value with its name
+const RES_ICON = SIM ? { treasury: '💰', manpower: '👥', ships: '⛵', techLand: '🔬', wars: '🔥', wood: '🪵', stone: '🪨', ammo: '🎯' } : {};
+const resChip = (icon, label, order) => { const r = el('div', null, 'res'); r.style.order = order; if (icon) r.append(el('i', icon)); r.append(el('small', label, icon ? 'nm' : null), r.v = el('b')); $('res').append(r); return r; };
+const meterEls = {};
+function meters(h) { // the hero's own numbers, in the same strip. Money shows here only while no realm treasury does (with a town of his own they are one purse)
+  const c = h && camp(h), M = h ? { money: [sim.player ? '👛' : '💰', sim.player ? 'เงินติดตัว' : 'เงิน', 0, !h.town?.live && h.money], hp: ['❤', 'สุขภาพ', 1, h.hp ?? 100, (h.hp ?? 100) < 40], charge: ['🔋', 'แบต', 2, `${h.charge ?? 100}%`, (h.charge ?? 100) < 20], acts: ['⚡', 'แรง', 3, `${h.acts}/${ACTS}`], rice: ['🌾', 'ข้าว (เดือน)', 4, h.rice || 0, c && !h.rice], fame: ['⭐', 'ชื่อเสียง', 60, h.fame], folk: ['👪', 'ครัวเรือนตามมา', 61, h.folk || 0], guards: ['🛡', 'คนคุ้มกัน', 62, h.guards || 0], load: ['🧺', 'สินค้า', 63, h.load ? GOODS[h.load.good][0] : 0] } : {};
+  for (const k in meterEls) if (!M[k] || M[k][3] === false) { meterEls[k].remove(); delete meterEls[k]; }
+  for (const [k, [icon, label, order, v, warn]] of Object.entries(M)) { if (v === false) continue; const r = meterEls[k] ??= resChip(icon, label, order); r.v.textContent = typeof v === 'number' ? fmt(v) : v; r.classList.toggle('nil', !v && !warn); r.classList.toggle('warn', !!warn); }
+  $('res').classList.toggle('camp', !!c);
+}
 const RES_ORDER = ['shells127', 'oil', 'steelKg', 'ironKg', 'parts', 'crew', 'rice', 'antibioticBatch', 'riflemen', 'sailors', 'sharpshooters'];
 const RES_WARN = { shells127: v => v < 100, crew: v => v < 120 };
 const BUILD_TH = { shipyard: 'อู่ต่อเรือ', factory: 'โรงงาน', refinery: 'โรงกลั่น', airfield: 'สนามบิน', radar: 'สถานีเรดาร์', hospital: 'โรงพยาบาล', school: 'โรงเรียน',
@@ -844,10 +854,10 @@ function tween(e, from, to, animate) {
 function renderHUD(prev, cur, animate) {
   $('pending').textContent = String(cur.meta.pending ?? ''); $('pending').hidden = !cur.meta.pending;
   const tr = $('treaties'); tr.replaceChildren(...(Array.isArray(cur.meta.treaties) ? cur.meta.treaties : []).map(t => el('span', '🤝 ' + t)));
-  const box = $('res');
   for (const [k, v] of Object.entries(cur.res)) {
     let r = resEls[k];
-    if (!r) { r = resEls[k] = el('div', null, 'res'); r.style.order = RES_ORDER.indexOf(k) < 0 ? 50 : RES_ORDER.indexOf(k); r.append(el('small', RES_LABEL[k] || k), r.v = el('b')); box.append(r); }
+    if (!r) { r = resEls[k] = resChip(RES_ICON[k], RES_LABEL[k] || k, SIM ? k === 'treasury' ? 0 : 50 : RES_ORDER.indexOf(k) < 0 ? 50 : RES_ORDER.indexOf(k)); r.dataset.k = k; }
+    if (SIM) r.classList.toggle('nil', !v);
     const ov = prev?.res?.[k];
     if (typeof v === 'number') tween(r.v, typeof ov === 'number' ? ov : v, v, animate); else r.v.textContent = v && typeof v === 'object' ? JSON.stringify(v) : String(v);
     r.classList.toggle('warn', typeof v === 'number' && !!RES_WARN[k]?.(v));
@@ -931,7 +941,7 @@ const SHIP_TH = { destroyer: 'เรือพิฆาต', submarine: 'เร�
   galleon: 'เรือกาเลียน', frigate: 'เรือฟริเกต', dutch: 'เรือ VOC', eastindiaman: 'เรือสินค้าติดปืน', warfleet: 'เรือรบ', junk: 'สำเภา', fireraft: 'แพเพลิง', boat: 'เรือพาย' };
 const knownFactions = () => [...new Set([PLAYER, ...state.sites.filter(s => (state.explored || []).some(([x, y, r]) => Math.hypot(x - s.lon, y - s.lat) < r)).map(s => s.owner)])].filter(f => f !== 'neutral' && state.factions[f]);
 function renderPower() {
-  const me = power(state, PLAYER); $('pwChip').textContent = `⚔ ${fmt(me.total)}`;
+  const me = power(state, PLAYER); $('pwChip').textContent = `⚔ ${fmt(me.total)}`; $('pwChip').classList.toggle('nil', SIM && !me.total);
   if ($('powerSheet').hidden) return;
   const rows = knownFactions().map(f => ({ f, p: power(state, f) })).sort((a, b) => (b.f === PLAYER) - (a.f === PLAYER) || b.p.total - a.p.total);
   const maxL = Math.max(1, ...rows.map(r => r.p.land)), maxN = Math.max(1, ...rows.map(r => r.p.naval));
@@ -959,7 +969,7 @@ function renderPower() {
   }));
 }
 const openPower = () => { $('powerSheet').hidden = !$('powerSheet').hidden; $('logSheet').hidden = $('patch').hidden = true; renderPower(); };
-$('bPower').onclick = openPower; $('pwChip').onclick = openPower; $('bPowerClose').onclick = () => { $('powerSheet').hidden = true; };
+$('bPower').onclick = openPower; $('pwChip').onclick = e => { e.stopPropagation(); openPower(); }; $('res').onclick = () => { $('resMore').textContent = $('res').classList.toggle('open') ? '▴' : '▾'; $('resMore').setAttribute('aria-expanded', $('res').classList.contains('open')); }; $('bPowerClose').onclick = () => { $('powerSheet').hidden = true; };
 $('bMenu').onclick = e => { e.stopPropagation(); $('menu').hidden = !$('menu').hidden; mapPick = null; $('bCamp').hidden = !(SIM && sim.player && campOf(sim, geo, sim.player)); $('bGoods').hidden = $('bTree').hidden = $('bWorks').hidden = !(SIM && sim.player); $('bEnvoy').hidden = !(SIM && sim.player && (sim.envoy || sim.mail?.length || sim.countries[sim.player]?.tie)); $('bFaction').hidden = !(SIM && sim.player); };
 $('menu').addEventListener('click', () => { $('menu').hidden = true; });
 cv.addEventListener('pointerdown', () => { $('menu').hidden = true; });
