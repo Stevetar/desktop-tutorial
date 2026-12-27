@@ -3,7 +3,8 @@
 // ทุกกองมีที่ไป: คาราวาน ทหารลาดตระเวน ชาวบ้าน พระธุดงค์ ขุนนาง เดินระหว่างเมืองจริง (b.way, b.to) โจรซุ่มในป่า ไล่กองที่อ่อนกว่า หนีกองที่แข็งกว่า ทหารไล่โจร
 // h.seek = กองที่เรากำลังตามไปหา · h.ride = กองที่เราเดินไปด้วย {id, pay} · id เป็นเลข = กองใน h.bands, 'a12' = กองทัพ 12 ของ sim
 // กติกาทั้งหมดเป็นสูตร ไม่มี AI ตัดสิน · ponytail: มีเฉพาะกองรอบตัวผู้เล่น (TREK.max กอง) ไม่ได้จำลองทั้งโลก
-import { DEN, EVENTS, ACTIONS, KIT, TOWN, kitNeed, kitChoice, gearUp, note, rnd, int, REST, ACTS } from './hero.js';
+import { DEN, EVENTS, ACTIONS, KIT, TOWN, kitNeed, kitChoice, gearUp, lostKit, note, rnd, int, REST, ACTS } from './hero.js';
+import { mul } from './persona.js';
 import { dist, landWay, seaWay, inRegion, RULES, armyMen, walkAt, load, TERRAIN, ORE, GOODS } from './sim.js';
 import { terrainAt, wallAt } from './terrain.js';
 export const TREK = { speed: 30, free: 10, hear: 1200, food: .3, steps: 6, sail: 110, fare: 5, farePer: 100, // กม. ต่อวัน · เกิน free คนเริ่มช้า (สูตร load ใน sim.js ใช้ร่วมกับกองทัพ) · hear = ได้ยินข่าวศึกในรัศมีนี้ · food = ค่าเสบียงคนคุ้มกันต่อคนต่อเดือนที่อยู่บนทาง · ค่าเรือ 5 + 1 ต่อ 100 กม.
@@ -18,7 +19,9 @@ export const BANDS = { // w = ความถี่ที่เจอ · speed =
 };
 const P = a => ({ lon: a[0], lat: a[1] }), km = (a, b) => dist(P(a), P(b)), lerp = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
 export const guardCap = h => Math.min(TREK.guardMax, TREK.guard0 + Math.floor(h.fame / TREK.guardFame));
-export const heroSpeed = h => TREK.speed * load(1 + (h.guards || 0), TREK.free);
+export const heroSpeed = h => TREK.speed * load(1 + (h.guards || 0), TREK.free) * mul(h, 'walk');
+// ระยะที่เขามองเห็น (กม.): โดรนเห็นไกลสองเท่า · กลางคืน (night 0-1) เหลือครึ่งเดียว เว้นแต่มีโดรนหรือกล้องมองกลางคืน
+export const eyeOf = (h, night = 0) => (h.kit?.includes('drone') ? TREK.drone : TREK.sight) * mul(h, 'sight') * (h.kit?.some(k => k === 'drone' || k === 'nvg') ? 1 : 1 - .5 * night);
 // กองใหญ่กว่าขนาดเล็กสุดของพวกตัวเองเดินช้าลงด้วยสูตรเดียวกัน
 export const bandSpeed = b => BANDS[b.k].speed * load(b.n, BANDS[b.k].n[0]);
 export const townAt = (st, geo, pos) => { let best = null, bd = TREK.town; for (const t of st.settlements) if (t.seat) { const d = km(pos, [geo.seats[t.prov].lon, geo.seats[t.prov].lat]); if (d < bd) { bd = d; best = t.prov; } } return best; };
@@ -258,10 +261,10 @@ Object.assign(EVENTS, {
       { label: 'ลากลับ', e: ['ยามเปิดทางให้', {}] }] },
 });
 // ---------- เรื่องที่เจอเมื่อเหยียบแผ่นดินใหม่ ----------
-const lostKit = h => Object.keys(KIT.items).find(k => !gearUp(h).kit.includes(k));
+const lostOne = h => lostKit(h)[0];
 export const FINDS = {
   wreck: { when: h => lostKit(h) || h.charge < 60, title: 'ซากจากฟ้า', text: 'กลางป่ามีเศษโลหะขาวฝังดิน ชาวบ้านไม่กล้าเข้าใกล้ แต่คุณรู้จักโลโก้บนนั้น มันมาจากยุคเดียวกับคุณ',
-    choices: [{ label: 'รื้อเอาอะไหล่และแบต', e: (st, geo, h) => { const k = lostKit(h); if (k) { h.kit.push(k); return [`ชิ้นส่วนยังใช้ได้ ${KIT.items[k]}กลับมาทำงานอีกครั้ง`, { charge: 20 }]; } return ['ได้เซลล์พลังงานที่ยังมีไฟ', { charge: 50 }]; } }, { label: 'กลบทิ้งไม่ให้ใครพบ', e: ['คุณกลบมันอย่างเงียบ ๆ', { fame: 1 }] }] },
+    choices: [{ label: 'รื้อเอาอะไหล่และแบต', e: (st, geo, h) => { const k = lostOne(h); if (k) { h.kit.push(k); return [`ชิ้นส่วนยังใช้ได้ ${KIT.items[k]}กลับมาทำงานอีกครั้ง`, { charge: 20 }]; } return ['ได้เซลล์พลังงานที่ยังมีไฟ', { charge: 50 }]; } }, { label: 'กลบทิ้งไม่ให้ใครพบ', e: ['คุณกลบมันอย่างเงียบ ๆ', { fame: 1 }] }] },
   tiger: { title: 'เสือลำบาก', text: 'รอยตีนใหญ่เท่าฝ่ามือวนรอบที่พัก เสียงครางต่ำดังมาจากกอไผ่',
     choices: [{ label: 'ก่อไฟเฝ้าทั้งคืน', odds: [.75, ['รุ่งเช้ามันจากไป ทิ้งแค่รอยเล็บบนต้นไม้', {}], ['มันกระโจนผ่านกองไฟ คุณได้แผลที่ไหล่', { hp: -25 }]] }, { label: 'ล่ามัน', odds: [.45, ['หนังเสือผืนงาม ขายได้ราคา ชาวบ้านเล่าลือชื่อคุณ', { money: 30, fame: 8 }], ['มันเร็วกว่าที่คิด คุณรอดมาได้อย่างหวุดหวิด', { hp: -40 }]] }] },
   swamp: { title: 'ป่าพรุไข้ชุม', text: 'น้ำนิ่งสีสนิมและยุงดำเป็นกลุ่ม ทางลัดตัดผ่านกลางพรุ ทางอ้อมต้องจ้างคนพาย',

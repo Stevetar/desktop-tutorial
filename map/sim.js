@@ -194,7 +194,7 @@ export function netOf(st, geo, id) { const co = st.countries[id], ok = new Set([
   return i => seen.has(i); }
 const seaFed = (st, geo, a) => { const co = st.countries[a.owner]; return geo.seats[a.prov].coast && !(co.blockade > st.day) && co.ships * RULES.shipMen >= armyMen(a); };
 // weight on the road: up to marchFree men walk armySpeed km a day, every tenfold more loses marchDrag of it (10,000 = 15 km, 100,000 = 10 km); ships carry any army at full speed. A month spent marching costs roadUpkeep more upkeep (carts, rice, buffaloes)
-export const RULES = { truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays: 5, marchFree: 1000, marchDrag: .25, roadUpkeep: .5, taxPerPop: .0003, court: .03, manpowerPerPop: .0005, manpowerCapPerPop: .05, popGrowth: .001, upkeepPer1000: .3, recruitDays: 30,
+export const RULES = { nightAtt: .35, nightDef: .25, nightTech: 6, truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays: 5, marchFree: 1000, marchDrag: .25, roadUpkeep: .5, taxPerPop: .0003, court: .03, manpowerPerPop: .0005, manpowerCapPerPop: .05, popGrowth: .001, upkeepPer1000: .3, recruitDays: 30,
   // projects: cost = projectCost × (tech−1), days = projectDays × (tech−1); a project may reach at most one tech level above the realm's
   projectCost: 100, projectDays: 60, aiSpeed: .5, aiTax: 1.5, aiGold: 3, logMax: 500,
   campPop: 5000, campSpeed: 10, campInsult: 20, rural: 2000, settlers: 200, foundCost: 20, foundDays: 60, spacingKm: 15, villageCap: 3000, maxLevel: 3, techPerLevel: 2, techBuild: .15, townGrowth: .02, settleChance: .06,
@@ -246,6 +246,8 @@ export const BUILD_NEEDS = { ships: 'teak', fort: 'iron', barracks: 'iron', farm
 // what a realm's own story makes it good and bad at. ponytail: keyword tests on the story the player wrote; the time travellers' edge scales with the crew that is left (perkK)
 export const perkK = co => aiPerk(co) ? Math.max(0, Math.min(1, (co.crew ?? RULES.crew) / RULES.crew)) : 0, fast = co => 1 - (1 - RULES.aiSpeed) * perkK(co);
 export const PERKS = { time: ['นักเดินทางข้ามกาลเวลา', co => aiPerk(co)], merchant: ['พ่อค้า', co => /พ่อค้า|คาราวาน|สำเภา|merchant|trader/i.test(co?.story || '')], warrior: ['นักรบ', co => /นักรบ|ทหารรับจ้าง|ขุนศึก|warrior|mercenar/i.test(co?.story || '')], monk: ['นักบวช', co => /นักบวช|ภิกษุ|สงฆ์|monk|priest/i.test(co?.story || '')] };
+// what the realm's own leader is good and bad at (persona.js realmMe, kept in co.me by hero.js): a share on top of 1. Every other realm has none
+export const meOf = (co, k) => Math.max(.3, 1 + (co?.me?.[k] || 0));
 export const perksOf = co => { const has = k => PERKS[k][1](co), o = { ids: Object.keys(PERKS).filter(has), gift: 1, strange: 0, marked: false, trade: 1, recruit: 1, tax: 1 };
   if (has('time')) { o.gift *= 1.5; o.strange -= RULES.strange; o.marked = true; } if (has('merchant')) { o.trade *= 1.25; o.recruit *= 1.2; } if (has('warrior')) { o.recruit *= .8; o.trade *= .8; } if (has('monk')) { o.strange += 5; o.tax *= .9; } return o; };
 // the faction sheet: [good, bad] lines per trait, with the numbers the rules really use
@@ -265,7 +267,7 @@ export const PRICE = { ships: (co, n) => Math.ceil(n * RULES.shipCost * dear(co,
   work: (co, s, k) => Math.ceil(BUILDINGS[k].cost * ((s.b[k] || 0) + 1) * dear(co, k) * RULES.workPer * Math.max(.4, 1 - RULES.toolCut * (co.fx?.smithy || 0)) * (co.know?.tools ? .8 : 1)),
   // what the player's realm must have in stock to build: wood for everything but the first sawmill, stone as well for forts, later-age buildings and every level above 1
   mats: (co, s, k) => { const B = BUILDINGS[k], lv = (s.b[k] || 0) + 1, n = B.cost * lv; return k === 'sawmill' && lv === 1 ? {} : { wood: n, ...(k !== 'quarry' && (lv > 1 || B.tech || k === 'fort') ? { stone: Math.ceil(n / 2) } : {}) }; },
-  recruit: (co, u, men) => Math.ceil(men / 1000 * u.cost * (u.role === 'shock' && u.tech < 7 && co.goods && !co.goods.some(g => g === 'horses' || g === 'elephants') ? RULES.importCost : 1) * (u.tech >= 3 && co.goods?.includes('iron') ? 1 - RULES.ironDiscount : 1) * (u.tech >= 3 ? Math.max(.5, 1 - .1 * (co.fx?.foundry || 0) - (co.guns ? RULES.gunsDiscount : 0)) : 1) * perksOf(co).recruit * (co.know?.drill ? .85 : 1)) };
+  recruit: (co, u, men) => Math.ceil(men / 1000 * u.cost * (u.role === 'shock' && u.tech < 7 && co.goods && !co.goods.some(g => g === 'horses' || g === 'elephants') ? RULES.importCost : 1) * (u.tech >= 3 && co.goods?.includes('iron') ? 1 - RULES.ironDiscount : 1) * (u.tech >= 3 ? Math.max(.5, 1 - .1 * (co.fx?.foundry || 0) - (co.guns ? RULES.gunsDiscount : 0)) : 1) * perksOf(co).recruit * meOf(co, 'recruit') * (co.know?.drill ? .85 : 1)) };
 // what a level of a building needs in the realm's goods: iron past the old crafts (level 4+, or a building of tech 5+), coal for the heaviest (level 6+, or tech 7+)
 export const matsFor = (B, lv) => [(lv > RULES.maxLevel || B.tech >= 5) && 'iron', (lv > 5 || B.tech >= 7) && 'coal'].filter(Boolean);
 // buildings live in a settlement; level 1-3; effects are per level
@@ -282,6 +284,7 @@ export const TREE = {
 };
 // why a study can't start now (or null); what it costs (era costs more each age)
 export const studyMats = (co, id) => Object.fromEntries(Object.entries(TREE[id].mats).map(([g, n]) => [g, n * (id === 'era' ? Math.max(1, co.tech.land - 1) : 1)]));
+export const studyDays = (co, id) => Math.max(1, Math.round(TREE[id].days * meOf(co, 'study')));
 export function studyBlock(st, by, id) { const co = st.countries[by], T = TREE[id]; if (!co || !T) return 'ไม่รู้จักวิชานี้'; if (by !== st.player) return 'เฉพาะฝ่ายผู้เล่น';
   if (co.know?.[id] && !T.again) return 'รู้แล้ว'; if (id === 'era' && co.tech.land >= 10) return 'ถึงยุคสูงสุดแล้ว'; if (st.queue.some(q => q.kind === 'study' && q.by === by)) return 'กำลังศึกษาวิชาอื่นอยู่';
   const miss = (T.after || []).filter(a => !co.know?.[a]); if (miss.length) return `ต้องรู้${miss.map(a => TREE[a].name).join(' ')}ก่อน`;
@@ -337,7 +340,7 @@ export function newGame(geo, factions, { seed = 1771, player = 'fort' } = {}) {
 export const armyMen = a => Object.values(a.units).reduce((n, v) => n + v, 0);
 export const load = (n, free) => Math.max(.4, 1 - RULES.marchDrag * Math.log10(Math.max(1, n / free)));
 export const marchSpeed = a => RULES.armySpeed * load(armyMen(a), RULES.marchFree);
-const byLand = (geo, i, j) => geo.adj[i].some(e => e[0] === j), paceOf = (geo, a) => byLand(geo, a.prov, a.path[0]) ? marchSpeed(a) : RULES.armySpeed;
+const byLand = (geo, i, j) => geo.adj[i].some(e => e[0] === j), paceOf = (geo, a) => byLand(geo, a.prov, a.path[0]) ? marchSpeed(a) : RULES.armySpeed; // an army rests at night (armySpeed is a day with its night's rest)
 // what an army costs a month, in treasury
 export const armyCost = (a, away) => armyMen(a) / 1000 * RULES.upkeepPer1000 * (away ? 2 : 1) * (1 + RULES.roadUpkeep * Math.min(1, (a.road || 0) / RULES.monthDays));
 // a save made on an older map layout (og) carried onto the new one (geo): provinces match by seat id, everything else by position;
@@ -503,15 +506,18 @@ function muster(st) {
 function wearOut(st, id, by, ev, prov) { const co = st.countries[id], A = co?.arms; if (!A) return 0; const n = needOf(st, id); let used = 0;
   for (const k of RK) { const x = Math.min(A[k], by[k] * RULES.wear); if (!x) continue; if (A[k] >= n[k] && A[k] - x < n[k]) ev.push({ t: 'dry', what: 'arms', by: id, prov, role: k }); A[k] -= x; used += x; } return used; }
 // what a line makes: the newest weapon of its kind our tech and goods allow
+// the number of works the player may hand out: one per level of every arsenal in our hands (co.alloc = { kind: works }, works not handed out stand idle, as in Hearts of Iron 4)
+export const worksOf = (st, id = st.player) => st.settlements.reduce((n, t) => n + (st.provinces[t.prov].controller === id ? t.b.arsenal || 0 : 0), 0);
 export const lineUnit = (co, k) => Object.keys(UNIT_TYPES).filter(u => { const U = UNIT_TYPES[u]; return roleOf(U) === k && U.tech >= 3 && U.tech <= co.tech.land && !lacks(co, U.tech).length; }).sort((a, b) => UNIT_TYPES[b].tech - UNIT_TYPES[a].tech)[0];
 // the lines share the works out by what the army lacks (or most to co.focus, the player's choice). co.lines[kind] = { s: share, e: efficiency, u: weapon }
 // a line gets better every month it keeps on (effUp), newly joined works start at effStart and a newer weapon costs part of the skill (effSwap)
 export function lineShares(st, id) { const co = st.countries[id], n = needOf(st, id), can = RK.filter(k => lineUnit(co, k)), w = Object.fromEntries(RK.map(k => [k, can.includes(k) ? n[k] * Math.max(.4, 2 - (co.arms?.[k] || 0) / (n[k] || 1)) ** 3 : 0])); let all = sumOf(w); if (!all && can.length) { w[can[0]] = 1; all = 1; }
+  if (co.alloc) { const N = Math.max(worksOf(st, id), sumOf(co.alloc)) || 1; return Object.fromEntries(RK.map(k => [k, can.includes(k) ? (co.alloc[k] || 0) / N : 0])); }
   const f = can.includes(co.focus) ? co.focus : null; return Object.fromEntries(RK.map(k => { const x = all ? w[k] / all : 0; if (!f) return [k, x]; const rest = all - w[f]; return [k, k === f ? rest ? RULES.lineFocus : 1 : rest ? (1 - RULES.lineFocus) * w[k] / rest : 0]; })); }
-export const lineMakes = (st, id, k, f = factories(st, id)) => { const co = st.countries[id], L = co.lines?.[k], u = lineUnit(co, k); return L && u ? f * RULES.lineOut * L.s * L.e * (co.goods?.includes('iron') ? 1 : RULES.short) / (UNIT_TYPES[u].cost / RULES.lineCost) : 0; };
+export const lineMakes = (st, id, k, f = factories(st, id)) => { const co = st.countries[id], L = co.lines?.[k], u = lineUnit(co, k); return L && u ? f * meOf(co, 'works') * RULES.lineOut * L.s * L.e * (co.goods?.includes('iron') ? 1 : RULES.short) / (UNIT_TYPES[u].cost / RULES.lineCost) : 0; };
 function produce(st, id, co) {
   const f = factories(st, id); if (!f || !co.arms) return; const want = lineShares(st, id), n = needOf(st, id), first = !co.lines; co.lines ??= {};
-  for (const k of RK) { const L = co.lines[k] ??= { s: 0, e: RULES.effStart }, u = lineUnit(co, k), to = first ? want[k] : L.s + (want[k] - L.s) * RULES.lineTurn; if (to > L.s) L.e = (L.e * L.s + RULES.effStart * (to - L.s)) / to; L.s = to < .005 ? 0 : to; if (L.u && u && u !== L.u) L.e *= RULES.effSwap; L.u = u;
+  for (const k of RK) { const L = co.lines[k] ??= { s: 0, e: RULES.effStart }, u = lineUnit(co, k), to = first || co.alloc ? want[k] : L.s + (want[k] - L.s) * RULES.lineTurn; if (to > L.s) L.e = (L.e * L.s + RULES.effStart * (to - L.s)) / to; L.s = to < .005 ? 0 : to; if (L.u && u && u !== L.u) L.e *= RULES.effSwap; L.u = u;
     const make = lineMakes(st, id, k, f); if (make > 0) { co.arms[k] = Math.max(co.arms[k], Math.min(Math.max(RULES.stockCap, 2 * n[k]), co.arms[k] + make)); L.e = Math.min(1, L.e + RULES.effUp); } } }
 // training a man takes his kit from the store first; what the store lacks is bought with him (kitShare of the price)
 export const recruitCost = (st, id, U, men, spare = spareBy(st, id)) => { const from = U.tech >= 3 ? Math.min(men, spare[roleOf(U)]) : 0; return { cost: Math.ceil(PRICE.recruit(st.countries[id], U, men) * (1 - RULES.kitShare * from / men)), from }; };
@@ -533,9 +539,12 @@ export const wet = (st, a) => a.wet != null && st.day - a.wet <= RULES.wetDays;
 const ferry = (st, geo, a, from, to) => { if (geo.adj[from].find(e => e[0] === to)?.[2]) a.wet = st.day; };
 // a general adds 10% per skill level
 // with the foe's armies also by who beats whom (arms.js): foot against foot is the plain sum
-const powers = (st, side) => { const out = { foot: 0, shock: 0, anti: 0, guns: 0 }, KS = {}; for (const a of side) { const K = KS[a.owner] ??= armed(st, a.owner), k = RULES.lowHit[a.low || 0] * (wet(st, a) ? RULES.wetHit : 1) * goodBonus(st, a.owner) * (1 + .1 * (a.general?.skill || 0)) * natureOf(a).hit; for (const [u, v] of Object.entries(a.units)) out[roleOf(unitOf(st, u))] += k * v * fire(st, a, u, K) * 1.3 ** (unitOf(st, u).tech - 2); } return out; };
+const powers = (st, side) => { const out = { foot: 0, shock: 0, anti: 0, guns: 0 }, KS = {}; for (const a of side) { const K = KS[a.owner] ??= armed(st, a.owner), k = RULES.lowHit[a.low || 0] * (wet(st, a) ? RULES.wetHit : 1) * goodBonus(st, a.owner) * (1 + .1 * (a.general?.skill || 0)) * natureOf(a).hit * meOf(st.countries[a.owner], 'army'); for (const [u, v] of Object.entries(a.units)) out[roleOf(unitOf(st, u))] += k * v * fire(st, a, u, K) * 1.3 ** (unitOf(st, u).tech - 2); } return out; };
 export const rolesOf = (st, side) => { const out = { foot: 0, shock: 0, anti: 0, guns: 0 }; for (const a of side) for (const [u, v] of Object.entries(a.units)) out[roleOf(unitOf(st, u))] += v; return out; };
 const blows = (st, side, foe) => strike(powers(st, side), rolesOf(st, foe)); // how hard side hits each kind of the foe
+// night (the user's order, 27 Dec): half of a battle day is dark. The side that attacks loses nightAtt of its force then, the side that holds nightDef; lamps and night sights (tech nightTech) halve the loss,
+// and what the hero carries or can do counts too (co.me.night). The rules run once a day, so it is the day's average, set so that attacker and holder without lamps together hit as hard as before this rule
+export const nightK = (st, side, attacks) => { const co = st.countries[side[0].owner], loss = q => q / 2, l = loss((attacks ? RULES.nightAtt : RULES.nightDef) * (co?.tech.land >= RULES.nightTech ? .5 : 1) * meOf(co, 'night')); return (1 - l) / (1 - loss((RULES.nightAtt + RULES.nightDef) / 2)); };
 export const strength = (st, side, foe) => sumOf(foe ? blows(st, side, foe) : powers(st, side));
 // ---------- diplomacy: opinion −100…100 per pair, alliances (both ways), vassals (co.overlord), peace offers waiting for the player ----------
 const pairKey = (a, b) => a < b ? a + '|' + b : b + '|' + a;
@@ -592,7 +601,7 @@ export function missionScore(st, geo, by, target, ask, { gift = 0, pledge, tone 
   const parts = [['ความสัมพันธ์', Math.round(o * .4)], ['กำลังทัพเทียบกับเขา', ask === 'greet' || ask === 'submit' ? 0 : Math.round(Math.max(-20, Math.min(20, Math.log2(Math.max(r, .01)) * 10)) * w(0))], ['ศัตรูร่วมกัน', 15 * foes],
     ['ชื่อเสียงเรื่องรักษาคำ', Math.round((co.honor || 0) * w(2))], ['ของกำนัล', Math.round(15 * (1 - Math.exp(-gift / 40)) * w(1) * perk.gift / (1 + (co.sent?.[target] || 0) * .5))], ['หลักประกัน', Math.round(best * w(2))],
     ['ต่างธรรมเนียมกัน', WEST.has(by) !== WEST.has(target) ? -10 : sphere(geo, co) !== sphere(geo, t) ? -5 : 0], ['เขาติดศึกอยู่', !busy ? 0 : ask === 'alliance' || ask === 'pact' ? 10 : ask === 'access' || ask === 'vassal' ? -10 : 0],
-    ['ไกลจากเมืองหลวงเขา', ask === 'submit' ? Math.round(15 * Math.min(1, km / RULES.envoyFar)) : 0], ['คนแปลกถิ่นไร้เชื้อสาย', perk.strange], ['ตราตั้งจากจีน', co.seal > st.day ? 5 : 0], ['ถ้อยคำ', Math.max(-RULES.envoyTone, Math.min(RULES.envoyTone, Math.round(+tone || 0)))]].filter(x => x[1]);
+    ['ไกลจากเมืองหลวงเขา', ask === 'submit' ? Math.round(15 * Math.min(1, km / RULES.envoyFar)) : 0], ['คนแปลกถิ่นไร้เชื้อสาย', perk.strange], ['ตัวผู้นำของเรา', Math.round(co.me?.dip || 0)], ['ตราตั้งจากจีน', co.seal > st.day ? 5 : 0], ['ถ้อยคำ', Math.max(-RULES.envoyTone, Math.min(RULES.envoyTone, Math.round(+tone || 0)))]].filter(x => x[1]);
   const need = ask === 'submit' ? (co.overlord && co.overlord !== target ? 30 : 0) : ASKS[ask][1], score = parts.reduce((n, x) => n + x[1], 0);
   return { score, need, ok: score >= need, parts, days: missionDays(st, geo, by, target), trait: tr };
 }
@@ -827,7 +836,9 @@ export function command(st, geo, c) {
       if (hero) co.stock.wood -= wood; else co.treasury -= cost; for (const k in draw || {}) if (draw[k]) co.arms[k] -= draw[k]; st.queue.push({ kind: 'refit', by: c.by, what: c.what, swaps, start: st.day, due: st.day + RULES.refitDays }); return { ok: true, days: RULES.refitDays, cost: hero ? 0 : cost };
     }
     case 'lines': { // { by, focus: a kind of arms.js ROLES, or none = share by what the army lacks }
-      const co = st.countries[c.by]; if (!co) return no('ไม่พบฝ่าย'); if (c.focus && !lineUnit(co, c.focus)) return no('ยังผลิตอาวุธแบบนี้ไม่ได้ เทคหรือแร่ไม่พอ'); if (c.focus) co.focus = c.focus; else delete co.focus; return { ok: true, note: c.focus ? `โรงงานเน้นอาวุธของ${ROLES[c.focus].name}` : 'โรงงานแบ่งสายผลิตตามที่ทัพขาด' }; }
+      const co = st.countries[c.by]; if (!co) return no('ไม่พบฝ่าย');
+      if (c.alloc) { const a = Object.fromEntries(RK.map(k => [k, Math.max(0, Math.round(+c.alloc[k] || 0))])), N = worksOf(st, c.by); if (RK.some(k => a[k] && !lineUnit(co, k))) return no('ยังผลิตอาวุธแบบนี้ไม่ได้ เทคหรือแร่ไม่พอ'); if (sumOf(a) > N) return no(`โรงงานมี ${N} หลัง`); co.alloc = a; delete co.focus; return { ok: true }; }
+      delete co.alloc; if (c.focus && !lineUnit(co, c.focus)) return no('ยังผลิตอาวุธแบบนี้ไม่ได้ เทคหรือแร่ไม่พอ'); if (c.focus) co.focus = c.focus; else delete co.focus; return { ok: true, note: c.focus ? `โรงงานเน้นอาวุธของ${ROLES[c.focus].name}` : 'โรงงานแบ่งสายผลิตตามที่ทัพขาด' }; }
     case 'found': { // { by, lon, lat, name? } a new village anywhere on land we own or on unowned land next to ours
       const co = st.countries[c.by], pv = geo.provAt(c.lon, c.lat), p = st.provinces[pv];
       if (!co) return no('ไม่พบฝ่าย'); if (c.by === st.player && !inRegion(+c.lon, +c.lat)) return no(FAR); if (!p) return no('ตั้งหมู่บ้านในทะเลไม่ได้');
@@ -907,7 +918,7 @@ export function command(st, geo, c) {
     }
     case 'study': { // { by, id }: the player's realm studies one branch of its tech tree (TREE)
       const why = studyBlock(st, c.by, c.id); if (why) return no(why); const co = st.countries[c.by], need = studyMats(co, c.id); for (const g in need) co.stock[g] -= need[g];
-      st.queue.push({ kind: 'study', by: c.by, id: c.id, start: st.day, due: st.day + TREE[c.id].days }); return { ok: true, days: TREE[c.id].days };
+      st.queue.push({ kind: 'study', by: c.by, id: c.id, start: st.day, due: st.day + studyDays(co, c.id) }); return { ok: true, days: studyDays(co, c.id) };
     }
     case 'prospect': { // { by, prov }: send prospectors into our own hills. ponytail: one try per province, odds by terrain (TERRAIN.ore)
       const co = st.countries[c.by], p = st.provinces[c.prov]; if (!co || !p) return no('คำสั่งสำรวจไม่ครบ'); if (p.controller !== c.by) return no('สำรวจได้เฉพาะแดนที่เราคุม');
@@ -928,7 +939,7 @@ export function command(st, geo, c) {
       if (short.length) return no(`${B.name}ระดับ ${(s.b[c.building] || 0) + 1} วัตถุดิบไม่พอ: ${short.map(g => `${STOCK[g]} ${need[g]} (มี ${Math.floor(have[g] || 0)})`).join(' ')} · ${short.map(g => getMat(st, c.by, g)).join(' · ')}`);
       if (c.building && B.hand && !hands) return no('สร้างได้เฉพาะฝ่ายผู้เล่น'); if (B.good && co.goods && !co.goods.includes(B.good)) return no(`${B.name}ต้องมี${GOODS[B.good][0]}ก่อน (คุมแหล่ง หรือซื้อผ่านเรือค้าหรือคาราวาน)`);
       if (hands ? co.manpower < men : co.treasury < cost) return no(hands ? `แรงงานไม่พอ (ต้องใช้ ${men} คน มี ${Math.floor(co.manpower)})` : `เงินไม่พอ (ต้องใช้ ${cost})`);
-      const days = Math.round(B.days * fast(co) / (1 + RULES.techBuild * Math.max(0, co.tech.land - 2)) * (co.know?.rig ? .7 : 1)); co.treasury -= cost; co.manpower -= men; for (const g in need) have[g] -= need[g]; if (Array.isArray(c.at)) (s.spot ??= {})[c.building] = [+c.at[0], +c.at[1]]; st.queue.push({ kind: 'build', by: c.by, settlement: s.id, building: c.building, start: st.day, due: st.day + days, ...(men ? { men } : {}) });
+      const days = Math.round(B.days * fast(co) / (1 + RULES.techBuild * Math.max(0, co.tech.land - 2)) * (co.know?.rig ? .7 : 1) * meOf(co, 'build')); co.treasury -= cost; co.manpower -= men; for (const g in need) have[g] -= need[g]; if (Array.isArray(c.at)) (s.spot ??= {})[c.building] = [+c.at[0], +c.at[1]]; st.queue.push({ kind: 'build', by: c.by, settlement: s.id, building: c.building, start: st.day, due: st.day + days, ...(men ? { men } : {}) });
       return { ok: true, days, cost, men };
     }
     default: return no('ไม่รู้จักคำสั่ง');
@@ -1022,7 +1033,7 @@ export function step(st, geo) {
     for (const t of st.settlements) { const c = st.countries[st.provinces[t.prov].controller]; if (!c) continue; for (const k in t.b) if (BUILDINGS[k]?.out) { const [g, n] = BUILDINGS[k].out, S = c.stock ??= {}; const war = g === 'fuel', id = st.provinces[t.prov].controller;
       // fuel is made by the town's hands: a works in a town of RULES.worksPop people makes the listed amount, a bigger town more (a small town still makes the listed amount); the store holds two kits for the realm's own vehicles, never less than stockCap
       const cap = war ? Math.max(RULES.stockCap, 2 * st.armies.reduce((m, a) => m + (a.owner !== id ? 0 : fuelUse(st, a) * RULES.fuelKit), 0)) : RULES.stockCap;
-      S[g] = Math.max(S[g] || 0, Math.min(cap, (S[g] || 0) + n * t.b[k] * (war ? Math.max(1, t.pop / RULES.worksPop) : 1) * (c.know?.[{ wood: 'forestry', stone: 'masonry' }[g]] ? 1.5 : 1))); }
+      S[g] = Math.max(S[g] || 0, Math.min(cap, (S[g] || 0) + n * t.b[k] * (war ? Math.max(1, t.pop / RULES.worksPop) : 1) * (c.know?.[{ wood: 'forestry', stone: 'masonry' }[g]] ? 1.5 : 1) * (war ? 1 : meOf(c, 'mats')))); }
       for (const k of ['foundry', 'shipyard', 'press', 'university', 'smithy']) if (t.b[k]) (c.fx ??= {})[k] = Math.max(c.fx[k] || 0, t.b[k]); if (t.b.works && !st.provinces[t.prov].closed) trade[st.provinces[t.prov].controller] = (trade[st.provinces[t.prov].controller] || 0) + RULES.goodTrade * t.b.works; }
     st.provinces.forEach((p, i) => { const g = geo.seats[i].res, dg = geo.seats[i].deep, c = st.countries[p.controller]; if (!c) return; if (!c.goods.includes(g)) c.goods.push(g); if (seesDeep(c, dg) && !c.goods.includes(dg)) c.goods.push(dg); if (p.mine && !c.goods.includes(p.mine)) c.goods.push(p.mine);
       if (p.closed) { pop[p.controller].tax -= p.pop * (1 - RULES.closedTax); return; } // closed gates: no trade, no market days
@@ -1043,7 +1054,7 @@ export function step(st, geo) {
     }
     for (const [id, co] of Object.entries(st.countries)) produce(st, id, co); // after the routes: ore brought home counts
     for (const [id, co] of Object.entries(st.countries)) {
-      const P = pop[id] || { pop: 0, tax: 0, mp: 0 }; co.treasury += (P.tax * RULES.taxPerPop * (co.taxRate ?? 1) * (1 + (RULES.aiTax - 1) * perkK(co)) * perksOf(co).tax + (trade[id] || 0) * perksOf(co).trade + RULES.aiGold * perkK(co)) * (co.blockade > st.day ? RULES.blockadeTax : 1) - (men[id] || 0);
+      const P = pop[id] || { pop: 0, tax: 0, mp: 0 }; co.treasury += (P.tax * RULES.taxPerPop * (co.taxRate ?? 1) * (1 + (RULES.aiTax - 1) * perkK(co)) * perksOf(co).tax * meOf(co, 'tax') + (trade[id] || 0) * perksOf(co).trade * meOf(co, 'trade') + RULES.aiGold * perkK(co)) * (co.blockade > st.day ? RULES.blockadeTax : 1) - (men[id] || 0);
       co.manpower = Math.min(Math.max(Math.round(P.mp * RULES.manpowerCapPerPop), co.manpower), co.manpower + Math.round(P.mp * RULES.manpowerPerPop * (co.levy ?? 6) / 6)); // ponytail: above the cap it just stops growing, so a fresh realm keeps its starting draft
       for (const L of [co.overlord, co.lord2]) if (L && st.countries[L]) { const t = P.tax * RULES.taxPerPop * (co.tribute ?? RULES.vassalTax); if (id === st.player) { const T = (co.trib ??= {})[L] ??= { owed: 0 }; T.owed += t; T.month = t; T.due ??= st.day + RULES.tributeDays; } else { co.treasury -= t; st.countries[L].treasury += t; } } // the player's tribute adds up and is asked for by letter when the round ends
       if (co.tie?.k === 'tenant' && st.countries[co.tie.to]) { const t = P.tax * RULES.taxPerPop * RULES.rentTax; co.treasury -= t; st.countries[co.tie.to].treasury += t; }
@@ -1094,7 +1105,7 @@ function battles(st, geo, ev) {
     const def = here.filter(a => a.owner === d), att = here.filter(a => atWar(st, d, a.owner));
     const fortMul = d === p.controller ? 1 / (1 + RULES.fortDefense * p.fort) / (landOf(geo, prov).def ?? 1) : 1, ra = Math.floor(rnd(st) * 10), rd = Math.floor(rnd(st) * 10);
     // a day never takes more than landDay of a side; both sides are slowed by the same factor (as at sea), so who beats whom still shows when both have modern guns
-    const raw = [[att, def, luck(rd) * shoreGuns(st, def, prov)], [def, att, luck(ra) * fortMul * shoreGuns(st, att, prov)]].map(([l, foe, k]) => { const at = blows(st, foe, l); return { l, at, hit: sumOf(at) * k * RULES.killRate * takeOf(l) }; }), slow = Math.min(1, RULES.landDay / Math.max(...raw.map(x => x.hit / (x.l.reduce((n, a) => n + armyMen(a), 0) || 1))));
+    const raw = [[att, def, luck(rd) * shoreGuns(st, def, prov) * nightK(st, def, d !== p.controller)], [def, att, luck(ra) * fortMul * shoreGuns(st, att, prov) * nightK(st, att, true)]].map(([l, foe, k]) => { const at = blows(st, foe, l); return { l, at, hit: sumOf(at) * k * RULES.killRate * takeOf(l) * meOf(st.countries[l[0].owner], 'take') }; }), slow = Math.min(1, RULES.landDay / Math.max(...raw.map(x => x.hit / (x.l.reduce((n, a) => n + armyMen(a), 0) || 1))));
     const lost = raw.map(x => wound(st, x.l, Math.round(x.hit * slow), x.at)); let ammo = 0;
     // ทัพปราบเป็นทัพเดียวที่ยกมาครั้งเดียว: คนที่ตายในศึกหักจากโควตา ไม่มีชุดใหม่มาแทนไม่รู้จบ (hero.js ตั้ง quota และเลิกศึกเมื่อเหลือน้อย)
     for (const [side, foe, n] of [[att, def, lost[0]], [def, att, lost[1]]]) { const q = st.countries[side[0].owner]?.quota, f = foe[0].owner; if (q?.[f]) q[f] = Math.max(1, q[f] - n); }

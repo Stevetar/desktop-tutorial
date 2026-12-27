@@ -106,14 +106,25 @@
   #logSheet { display: flex; flex-direction: column; gap: 6px; max-height: 62vh; }
   #logSheet b, #powerSheet > .row b { font: 700 15px Trirong, serif; }
   #powerSheet, #logSheet, #patch { background: #11141a; }
-  #newRealm { top: 50%; transform: translate(-50%, -50%); background: #11141a; display: grid; gap: 10px; z-index: 9; }
-  #newRealm label { display: grid; gap: 4px; font-size: 14px; } #newRealm label.inline { display: flex; align-items: center; gap: 10px; }
-  #newRealm textarea { background: #0c0e12; color: var(--fg); border: 1px solid #2c313a; border-radius: 10px; font: 16px Sarabun, sans-serif; padding: 8px 10px; }
-  #newRealm select { background: #0c0e12; color: var(--fg); border: 1px solid #2c313a; border-radius: 8px; font: 15px Sarabun, sans-serif; padding: 6px; min-height: 40px; }
-  #newRealm input[type=color] { width: 48px; height: 34px; border: 0; background: none; } #newRealm .gold { flex: 1; min-height: 44px; }
+  /* character creation: a full page of its own on a phone, face and choices side by side on a wide screen */
+  #newRealm { position: fixed; inset: 0; z-index: 9; background: #14160f; border: 0; border-radius: 0; display: flex; flex-direction: column; padding: var(--st) 0 var(--sb); } #cr { flex: 1; min-height: 0; display: flex; flex-direction: column; } #cr.lord { flex: none; }
+  #cr header, #cr footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; background: #1d2018; border-bottom: 2px solid var(--gold); } #cr footer { border: 0; border-top: 1px solid #3e4433; flex-wrap: nowrap; } #cr footer button { flex: 1; min-height: 50px; font-weight: 700; } #cr h1 { margin: 0; flex: 1 1 130px; font: 700 21px Trirong, serif; }
+  #cr button { border-radius: 4px; border-color: #5a6249; background: #2f3427; min-height: 44px; } #cr button.gold { background: var(--gold); color: #241b05; font-size: 17px; border: 0; }
+  #cr .modes { display: grid; grid-template-columns: repeat(3, 1fr); flex: 1 1 260px; max-width: 420px; border: 1px solid var(--gold); border-radius: 4px; overflow: hidden; } #cr .modes button { border: 0; border-radius: 0; background: #14160f; font-weight: 700; padding: 6px 4px; } #cr .modes button.on { background: var(--gold); color: #241b05; }
+  #cr nav { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); background: #191c14; } #cr nav button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; color: #d5cbb5; font-size: 12px; min-height: 52px; padding: 4px 0; } #cr nav button b { display: block; font-size: 14px; } #cr nav button.on { background: #3a3520; color: #f6dc8f; border-color: var(--gold); }
+  #cr .mid { flex: 1; min-height: 0; display: flex; flex-direction: column; } #cr main { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px; display: flex; flex-direction: column; gap: 12px; } #cr main small { color: #d5cbb5; font-size: 13px; }
+  .face svg { display: block; width: 84px; background: #38472c; border: 2px solid var(--gold); } #cr aside { display: flex; gap: 12px; align-items: center; padding: 10px 14px; background: #20241a; border-bottom: 1px solid #3e4433; } #cr .who { display: grid; gap: 4px; min-width: 0; font-size: 14px; color: #d5cbb5; } #cr .nm { font: 700 20px Trirong, serif; color: var(--fg); overflow-wrap: anywhere; } #cr .more { display: none; }
+  .hbar { height: 8px; background: #0f110b; overflow: hidden; } .hbar i { display: block; height: 100%; background: var(--gold); }
+  #cr .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 8px; } #cr .opt { text-align: left; padding: 10px; border: 2px solid #454b38; background: #20241a; display: flex; flex-direction: column; gap: 2px; min-height: 64px; } #cr .opt span { font-size: 13px; line-height: 1.35; color: #d5cbb5; } #cr .opt.on, #cr .cells .on { border-color: var(--gold); background: #3a3520; }
+  #cr .opt .adv, #cr .skill .adv { color: #a9dc97; } #cr .opt .dis, #cr .skill .dis { color: #ffab9f; } #cr .gold-t { color: #e2be55; }
+  #cr .fld { display: grid; gap: 4px; font-size: 14px; color: #d5cbb5; } #cr input, #cr textarea { font: 16px Sarabun, sans-serif; color: var(--fg); background: #0f110b; border: 1px solid #5a6249; border-radius: 4px; padding: 10px 12px; width: 100%; min-height: 46px; } #cr input[type=range] { padding: 0; accent-color: var(--gold); min-height: 32px; }
+  #cr .nameRow { display: flex; gap: 8px; align-items: flex-end; } #cr .nameRow label { flex: 1; min-width: 0; } #cr .nameRow button { min-height: 46px; white-space: nowrap; } #cr .cells { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; } #cr .cells button { flex: 1 1 90px; border: 2px solid #454b38; background: #20241a; font-size: 14px; font-weight: 600; }
+  #cr .skill { display: grid; grid-template-columns: minmax(0, 1fr) 46px 32px 46px; gap: 8px; align-items: center; border-bottom: 1px solid #333829; padding-bottom: 10px; } #cr .skill span { display: block; font-size: 13px; } #cr .skill button { font-size: 20px; padding: 0; } #cr .num { text-align: center; font-size: 20px; color: #e2be55; }
+  @media (min-width: 820px) { #cr .mid { flex-direction: row; } #cr aside { width: 320px; flex: none; flex-direction: column; align-items: stretch; padding: 20px; border: 0; border-right: 1px solid #3e4433; overflow-y: auto; } .face svg { width: 150px; } #cr .more { display: grid; gap: 9px; margin-top: 12px; } #cr .sk { display: grid; grid-template-columns: 82px minmax(0, 1fr) 20px; gap: 8px; align-items: center; } #cr .grid { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); } #cr footer .gold { flex: 2; } }
+  #nrLord { flex: 1; min-height: 0; overflow-y: auto; display: grid; align-content: start; gap: 10px; padding: 14px; max-width: 640px; width: 100%; margin: 0 auto; } #nrLord small { color: #d5cbb5; font-size: 13px; } #nrLord .inline { display: flex; align-items: center; gap: 10px; } #nrLord select { background: #0c0e12; color: var(--fg); border: 1px solid #2c313a; border-radius: 8px; font: 15px Sarabun, sans-serif; padding: 6px; min-height: 40px; } #nrLord .gold { min-height: 46px; }
   #hero { position: fixed; left: var(--gut); right: var(--gut); bottom: calc(var(--gut) + var(--sb)); z-index: 5; padding: 8px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; max-width: 480px; }
   #hero .wrap { flex-wrap: wrap; } #hero button { min-height: 40px; } #hero b { font-size: 16px; } #hero small { color: var(--dim); } #hero details > small { display: block; margin: 4px 0; }
-  #hero .hrel { min-height: 32px; font-size: 13px; } #hero .hrel.far, #hero button.far { opacity: .5; } #nrHero { flex: 1; min-height: 44px; }
+  #hero .hrel { min-height: 32px; font-size: 13px; } #hero .hrel.far, #hero button.far { opacity: .5; }
   #hero.town { bottom: calc(var(--gut) + var(--sb) + var(--kb) + 64px); } #dock.open ~ #hero { display: none; } @media (max-width: 700px) { #info:not([hidden]) ~ #hero { display: none; } } #hero .hrel.on { background: var(--gold); color: #2a1e05; font-weight: 700; }
   #hero > .row:first-child { cursor: pointer; position: sticky; top: -8px; z-index: 1; margin: -8px -8px 0; padding: 8px; background: #171c22; } #hero .last { flex: 1; min-width: 0; display: -webkit-box; line-height: 1.4; max-height: 2.8em; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } #hero > .row:first-child button { flex: none; } #hero summary { cursor: pointer; font-weight: 600; } #hero details { display: grid; gap: 6px; } #hero details > .row { margin-top: 6px; } #hero { max-height: 55vh; overflow-y: auto; }
   #heroEv:not([hidden]) ~ #war { display: none; }
@@ -136,6 +147,14 @@
   .good summary span { font-size: 14px; } .good summary small { display: block; color: var(--dim); font-size: 11px; } .good summary em { font-style: normal; font-size: 12px; color: var(--dim); } .good.own summary em { color: var(--green); } .good.buy summary em { color: #8fc4e6; } .good.lock { opacity: .55; }
   .good .ways { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; } .good .ways button { text-align: left; font-size: 12px; min-height: 36px; }
   #envoyBody p { margin: 0; font-size: 14px; } #envoyBody small { color: var(--dim); font-size: 12px; } #envoyBody button { text-align: left; min-height: 44px; font-size: 13px; } #envoyBody button small { display: block; } #envoyBody button.gold small { color: #3a2c08; } #envoyBody small.adv { color: #9fe39d; } #envoyBody small.dis { color: #ff9a8f; } #envoyBody .row { flex-wrap: wrap; gap: 4px; } #envoyBody .row button { min-height: 34px; flex: 1; text-align: center; font-size: 12px; }
+  /* the six management pages: a strip under the header, one page at a time in the letters' sheet, as tall as the room under the strip */
+  #tabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border: 1px solid #5a6249; background: #1d2018; border-radius: 6px; overflow: hidden; } #tabs button { border: 0; border-right: 1px solid #3e4433; border-radius: 0; background: none; padding: 0 1px; min-height: 40px; font-size: 13px; font-weight: 600; white-space: nowrap; } #tabs button:last-child { border: 0; } #tabs button.on { background: var(--gold); color: #241b05; }
+  #envoySheet.hq { left: var(--gut); right: var(--gut); transform: none; width: auto; top: var(--hqt, 150px); max-height: none; background: #14160f; border: 2px solid #5a6249; border-radius: 6px; } body.hq #toasts { top: auto; bottom: calc(20px + var(--sb)); z-index: 8; } body.hq #info { z-index: 7; }
+  .hq #envoyBody { flex: 1; gap: 8px; } .hq #envoyBody > * { flex: none; } .hq #envoyBody details { display: grid; gap: 6px; } .hq #envoyBody details .row button { flex: 1 1 84px; min-height: 40px; } .hq #envoyBody details .row > small { flex: 1 0 100%; } #envoyBody .hrel.on, .hq #envoyBody .gold { background: var(--gold); color: #241b05; font-weight: 700; } .hq #envoyBody .me b { display: block; font: 700 18px Trirong, serif; } .hq #envoyBody h4 { margin: 6px 0 0; font: 700 15px Trirong, serif; color: #e2be55; } #envoyBody .hrow { background: #20241a; border: 1px solid #454b38; border-radius: 4px; padding: 8px 10px; display: grid; gap: 5px; } #envoyBody .hrow.off { opacity: .75; } #envoyBody button.hrow { width: 100%; } #envoyBody .hrow.on { border-color: var(--gold); background: #3a3520; }
+  #envoyBody .hhead { display: flex; justify-content: space-between; gap: 8px; align-items: center; } .hhead b { min-width: 0; } #envoyBody .pm { display: grid; grid-template-columns: 44px 54px 44px; align-items: center; text-align: center; flex: none; } #envoyBody .pm button { text-align: center; font-size: 20px; padding: 0; background: #2f3427; } .pm b { font-variant-numeric: tabular-nums; }
+  #envoyBody .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 6px; } #envoyBody .cards .hrow { align-content: start; min-height: 74px; } #envoyBody .cards .hrow:disabled { opacity: 1; } #envoyBody .cards .hrow.off { background: #191c14; } #envoyBody .hrow small { font-size: 12.5px; opacity: 1; color: #d5cbb5; } #envoyBody .hrow small.adv { color: #a9dc97; } #envoyBody .hrow small.dis { color: #ffab9f; }
+  .works { display: flex; flex-wrap: wrap; gap: 3px; } .works i { width: 13px; height: 13px; background: #8fd07a; border: 1px solid #15130e; } .works i.idle { background: #b5483c; } .hbar.dis i { background: #e0574a; } .hbar.adv i { background: #8fd07a; } .tri { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; font-size: 12px; } #envoyBody .me { display: flex; gap: 12px; align-items: center; } .me .face svg { width: 64px; }
+  @media (min-width: 820px) { #envoySheet.hq { right: auto; width: 430px; } }
   details.era summary { cursor: pointer; font-size: 13px; padding: 4px 0; color: var(--gold); }
   #powerSheet { bottom: calc(var(--gut) + var(--sb) + var(--kb)); display: flex; flex-direction: column; gap: 6px; max-height: 72vh; }
   #powerSheet .pnote { color: var(--dim); font-size: 11px; }
@@ -196,14 +215,12 @@
   <div id="pending" role="status"></div>
   <div id="tasks" aria-label="งานที่กำลังดำเนินการ" hidden></div>
   <div id="res" class="panel" aria-label="สถานะ"><button id="pwChip" class="res pw" aria-label="อำนาจทหาร"></button><button id="resMore" aria-label="ดูสถานะทั้งหมด" aria-expanded="false">▾</button></div>
+  <nav id="tabs" aria-label="หน้าบริหาร" hidden></nav>
 </header>
 <nav id="menu" class="panel" hidden>
   <button id="bPower">⚔ อำนาจทหาร</button>
   <button id="bGoods">📦 ทรัพยากรของโลก</button>
-  <button id="bTree">🔬 วิชาการ (tech tree)</button>
-  <button id="bWorks">🏭 โรงงานและคลัง</button>
   <button id="bEnvoy" hidden>✉ สาส์นและเจ้าแผ่นดิน</button>
-  <button id="bFaction">🧭 ฝ่ายของเรา ข้อดีข้อเสีย</button>
   <button id="bLog">📋 บันทึกเหตุการณ์และสัญญา</button>
   <button id="bCamp" hidden>⛺ ย้ายค่าย</button>
   <button id="bHome">⌂ กลับไปที่ภูมิภาค</button>
@@ -256,15 +273,16 @@
   <textarea id="patchText" placeholder="วางบล็อก ```worldpatch … ``` หรือ log แชททั้งก้อน" spellcheck="false"></textarea>
   <div class="row"><button class="gold" id="bApply">ใช้ patch</button><button id="bClose">ปิด</button><button id="bReset">ล้างประวัติ</button></div>
 </div>
-<div id="newRealm" class="sheet panel" hidden>
-  <div class="row"><b>สร้างตัวละครและอาณาจักร</b></div>
-  <label class="inline">ยุค <select id="nrEra"><option value="1657">พ.ศ. 2200 สมัยพระนารายณ์</option><option value="1764">พ.ศ. 2307 ก่อนเสียกรุงครั้งที่ 2</option></select></label>
-  <small><span id="nrWhen"></span> · เขียนอะไรก็ได้ว่าอยากเป็นใคร อยู่ที่ไหน มีอะไรบ้าง โฮสต์จะเสกให้ตามนั้นตอนเริ่มเกม (หลังจากนั้นโลกเดินตามกฎ)</small>
-  <textarea id="nrStory" rows="7" maxlength="6000" placeholder="เช่น ข้าคือพระยาเดชะ เจ้าเมืองตากผู้ไม่ยอมขึ้นกับใคร มีทหารปืนคาบศิลา 3,000 นายที่ฝึกแบบฝรั่ง เรือสำเภา 20 ลำ เมืองมีป้อมแข็งแรง... หรือ: ข้าคือสมเด็จพระนารายณ์"></textarea>
-  <div class="row"><button class="gold" id="nrGo">✨ สร้างตัวละครจากเรื่องนี้</button></div>
-  <small id="nrInfo"></small>
-  <div class="row"><button id="nrHero">🧑 เล่นเป็นสามัญชนจากอนาคต (ต้นแบบแผ่นดินกรุงศรี 2200)</button></div>
-  <small>โหมดต้นแบบ: ไม่มีอาณาจักร เริ่มที่กรุงศรีอยุธยา พ.ศ. 2200 · พิมพ์ชื่อตัวละครในช่องด้านบนได้ (บรรทัดแรก)</small>
+<div id="newRealm" class="panel" role="dialog" aria-label="สร้างตัวละคร" hidden>
+  <div id="cr"></div>
+  <div id="nrLord" hidden>
+    <small>เล่นเป็นผู้ปกครองทั้งแคว้นตั้งแต่วันแรก ไม่ใช่คนจากอนาคต ไม่มีนิสัยและของพก · <span id="nrWhen"></span></small>
+    <label class="inline">ยุค <select id="nrEra"><option value="1657">พ.ศ. 2200 สมัยพระนารายณ์</option><option value="1764">พ.ศ. 2307 ก่อนเสียกรุงครั้งที่ 2</option></select></label>
+    <small>เขียนอะไรก็ได้ว่าอยากเป็นใคร อยู่ที่ไหน มีอะไรบ้าง โฮสต์จะเสกให้ตามนั้นตอนเริ่มเกม (หลังจากนั้นโลกเดินตามกฎ)</small>
+    <textarea id="nrStory" rows="7" maxlength="6000" placeholder="เช่น ข้าคือพระยาเดชะ เจ้าเมืองตากผู้ไม่ยอมขึ้นกับใคร มีทหารปืนคาบศิลา 3,000 นายที่ฝึกแบบฝรั่ง เรือสำเภา 20 ลำ เมืองมีป้อมแข็งแรง... หรือ: ข้าคือสมเด็จพระนารายณ์"></textarea>
+    <button class="gold" id="nrGo">✨ สร้างตัวละครจากเรื่องนี้</button>
+    <small id="nrInfo"></small>
+  </div>
 </div>
 <section id="hero" class="panel" aria-label="ตัวละคร" hidden></section>
 <div id="heroEv" class="sheet panel" role="dialog" aria-label="เหตุการณ์" hidden></div>
