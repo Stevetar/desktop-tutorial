@@ -62,7 +62,7 @@ export const kitChoice = (item, label, odds, win, lose) => ({ label: `🔋 ${lab
 // สเกล: มีเมืองของตัวเองหรือครองราชย์แล้ว คนในเรือนดูแลเรื่องกินอยู่ ไม่อดอีก และมีหมอหลวง ป่วยน้อยลงครึ่งหนึ่ง เรื่องระดับตัวคนจางไป เหลือเรื่องเมืองและอาณาจักร
 export const SURV = { hunger: -15, sick: .03, sick0: .08, ill: -25, fed: 5, patch: 50, heal: 40 };
 function survive(h, day, hungry) {
-  const big = !!(h.town?.live || h.throne), was = h.hp ?? 100; let hp = was;
+  const big = !!(h.town?.live && h.town.stage !== 'camp' || h.throne), was = h.hp ?? 100; let hp = was;
   if (hungry && !big) hp += SURV.hunger; else hp += SURV.fed;
   if (rnd(h) < (h.gen ? SURV.sick : SURV.sick0) * (big ? .5 : 1)) { hp += SURV.ill; note(h, day, 'ล้มป่วยด้วยไข้ของยุคนี้ที่ร่างกายไม่เคยเจอ'); }
   if (hp < SURV.patch && !kitNeed(gearUp(h), 'med')) { useKit(h, 'med', day); hp += SURV.heal; note(h, day, `${h.ai?.name || 'ชุดแพทย์'}ปฐมพยาบาลด้วยชุดแพทย์สนาม (สุขภาพ +${SURV.heal})`); }
@@ -196,7 +196,7 @@ function choose0(h, k, day, st, geo) {
 // ---------- เมืองของตัวเองและเมืองอิสระ (เอกสารออกแบบหัวข้อเดียวกัน) ตัวเลขเป็นค่าตั้งต้น ยังไม่ได้จูน ----------
 // ทาง 2ก เมืองขึ้น · 2ข อิสระตั้งแต่แรก · ทาง 3 ฉวยจังหวะตอนกรุงศรีอ่อนแอ (ตั้งแบบ 2ข โดยไม่ถูกเรียกส่วย)
 // ponytail: ทาง 1 (เจ้าเมืองแยกตัว) รอระบบยศ · เมืองขึ้นประกาศอิสระทีหลังได้ด้วยสงครามกู้เอกราชของ sim (declare ใส่เจ้าเหนือหัว)
-export const TOWN = { self: { days: 90, bots: 60, house: 5, fame: 2, arm: .1, call: .2, gold: 5 }, money: 1000, folk: 200, rice: 6, days: 180, bribe: 300, favor: 20, nearDays: 15, spot: .05, protect: 40, tribute: .2, fall: 3, parley: 12, force: 1.5, forceMin: 300, season: 90, fine: 50, equal: 80, post: 50, postGold: 2, envoy: 50, envoyGain: 5, chest: 100, chestGold: 10, lord: 'ayutthaya', id: 'hero' };
+export const TOWN = { self: { days: 90, bots: 60, house: 5, fame: 2, arm: .1, call: .2, gold: 5 }, money: 1000, folk: 200, rice: 6, days: 180, bribe: 300, favor: 20, nearDays: 15, spot: .05, protect: 40, tribute: .2, fall: 3, parley: 12, force: 1.5, forceMin: 300, season: 90, fine: 50, recogGift: 100, equal: 80, post: 50, postGold: 2, envoy: 50, envoyGain: 5, chest: 100, chestGold: 10, lord: 'ayutthaya', id: 'hero' };
 export const FOREIGN = ['dutch', 'france', 'britain', 'portugal'];
 export const TAX = { low: [.7, 'เบา', .005], mid: [1, 'ปกติ', 0], high: [1.3, 'หนัก', -.01] }, LEVY = { 4: [4, .0025], 6: [6, 0], 8: [8, -.005] };
 // กรุงศรีอ่อนแอ = ไม่มีฝ่ายนี้แล้ว หรือเมืองหลวงตกอยู่ในมือคนอื่น
@@ -232,7 +232,7 @@ export function planTown(st, geo, h, mode, lon, lat, name) {
   if (!self) { h.money -= TOWN.money + bribe; h.rice -= TOWN.rice; } h.folk -= folk;
   // ตั้งใหม่หลังเสียเมือง: จุดบนแผนที่ต้องมี id ไม่ซ้ำกับเมืองเก่า (hero, hero2, hero3 ...) ส่วนประเทศของผู้เล่นยังเป็น TOWN.id เสมอ
   h.towns = (h.towns || 0) + 1;
-  h.town = { name: String(name || 'เมือง' + h.name).slice(0, 20), lon: +lon.toFixed(3), lat: +lat.toFixed(3), mode: self ? 'free' : mode, ...(self ? { self, pop: selfPop({ folk, fame: h.fame }) } : {}), host, due: st.day + days, site: TOWN.id + (h.towns > 1 ? h.towns : '') };
+  h.town = { name: String(name || 'เมือง' + h.name).slice(0, 20), lon: +lon.toFixed(3), lat: +lat.toFixed(3), mode: self ? 'free' : mode, ...(self ? { self, stage: 'camp', pop: selfPop({ folk, fame: h.fame }) } : {}), host, due: st.day + days, site: TOWN.id + (h.towns > 1 ? h.towns : '') };
   if (self) return { ok: true, text: note(h, st.day, `${h.ai.name}วางผังและคุมเครื่องมือก่อสร้างเอง ตั้ง${h.town.name} โดยไม่ใช้เงิน ${h.town.pop > 1 ? `มีคนเข้าอยู่ราว ${h.town.pop} คน (ผู้ติดตาม ${folk} ครัวเรือน กับคนที่มาเพราะชื่อเสียงของคุณ)` : `ตอนแรกมีแค่คุณกับ${h.ai.name} คนจะตามมาเมื่อคุณมีชื่อเสียงหรือผู้ติดตาม`} เสร็จในราว ${days / 30} เดือน`) };
   return { ok: true, text: note(h, st.day, `พาคน ${TOWN.folk} ครัวเรือนออกไปหักร้างถางพง ตั้ง${h.town.name} (${mode === 'vassal' ? 'เมืองขึ้นกรุงศรี' : 'เมืองอิสระ'}) เสร็จในราว ${TOWN.days / 30} เดือน`) };
 }
@@ -249,6 +249,7 @@ export function settle(st, og, geo, factions, h) {
   T.near = travelDays(st, geo, st.countries[TOWN.lord]?.capital ?? prov, prov) <= TOWN.nearDays;
   if (T.mode === 'vassal') { co.overlord = TOWN.lord; co.tribute = TOWN.tribute; like(st, id, TOWN.lord, 10); }
   else { if (st.countries[TOWN.lord]) like(st, id, TOWN.lord, -10); if (T.host && T.host !== TOWN.lord && st.countries[T.host]) like(st, id, T.host, -50); }
+  if (T.stage === 'camp') return { ok: true, text: note(h, st.day, `ค่าย${T.name}ตั้งเสร็จแล้ว มีแค่คุณกับ${h.ai?.name || 'สหาย AI'} ยังไม่มีใครรับรองว่าที่นี่เป็นเมือง`) };
   return { ok: true, text: note(h, st.day, `${T.name}ตั้งเสร็จแล้ว คุณเป็นเจ้าเมือง${T.mode === 'vassal' ? ' ขึ้นกับกรุงศรีอยุธยา' : 'อิสระ'}`) };
 }
 // การยอมรับ 0-100 ต่อฝ่ายหนึ่ง · ponytail: ใช้ค่าความสัมพันธ์รายคู่ของ sim (ลดเดือนละ 1 เอง) แทนค่าใหม่
@@ -291,6 +292,20 @@ EVENTS.tribute = { auto: true, title: 'ข้าหลวงจากกรุ�
   choices: [
     { label: `ยอมเป็นเมืองขึ้น ส่งส่วย ${TOWN.tribute * 100}%`, e: ['คุณรับท้องตรา เมืองได้รับการคุ้มครองจากกรุงศรี', {}], run: vassalize },
     { label: 'ปฏิเสธ เมืองนี้ไม่ขึ้นกับใคร', e: defy }] };
+// ขั้นการปกครอง (ผู้ใช้อนุมัติ 27 ธ.ค.): ค่าย > เมือง > อาณาจักร. เมืองที่ตั้งเอง (self) เริ่มเป็นค่าย T.stage = 'camp': มีแค่ตัวเอกกับ AI ไม่มีข้าราชการ ไม่มีว่าราชการ (audience) ไม่มีเรื่องของขุนนาง (a_*)
+// ตัวเอกหิวและป่วยได้เหมือนตอนยังไม่มีเมือง (survive) สั่งสร้างเองจากหน้าค่าย กรุงศรียังไม่ทวงส่วย. ผู้เล่นเลือกเองว่าจะสถาปนาเป็นเมืองเมื่อไร 3 ทาง (foundTown):
+// self = ตั้งเอง อิสระ แต่กรุงศรีรู้ทันทีและจะมาทวงส่วยในหนึ่งฤดู · recog = ถวายของกำนัล TOWN.recogGift ให้กรุงศรีรับรอง ไม่ถูกทวงส่วย · vassal = ขอขึ้น ส่งส่วย ได้การคุ้มครอง
+// เซฟเก่าและเมืองแบบอื่นไม่มี T.stage = เป็นเมืองแล้ว. ponytail: ขั้นอาณาจักร (เสนาบดีสี่กรม เมืองขึ้น) ยังไม่ทำ ข้าราชการยังเป็นชุดเดิมของว่าราชการ ไม่ได้จำกัด 3 ตำแหน่ง
+export const camp = h => !!h.town?.live && h.town.stage === 'camp';
+export function foundTown(st, geo, h, way) {
+  const T = h.town, lord = st.countries[TOWN.lord], no = reason => ({ ok: false, reason }); if (!camp(h)) return no('ไม่ได้เป็นค่าย');
+  if (way !== 'self' && (!lord || atWar(st, TOWN.id, TOWN.lord))) return no('ไม่มีกรุงศรีให้ไปขอ หรือกำลังรบกันอยู่');
+  if (way === 'recog') { if (h.money < TOWN.recogGift) return no(`ของกำนัลต้องใช้ ${TOWN.recogGift} บาท (มี ${h.money})`); apply(h, { money: -TOWN.recogGift }); lord.treasury += TOWN.recogGift; like(st, TOWN.id, TOWN.lord, 20); T.asked = T.known = true; }
+  if (way === 'vassal') { vassalize(st, geo, h); T.asked = T.known = true; }
+  if (way === 'self') { T.known = true; T.demand = st.day + TOWN.season; }
+  T.stage = 'town';
+  return { ok: true, text: note(h, st.day, `${h.name}สถาปนา${T.name}เป็นเมือง ${{ self: 'ด้วยตัวเอง ไม่ขึ้นกับใคร ข่าวนี้จะถึงกรุงศรีแน่', recog: 'โดยกรุงศรีรับรองว่าเป็นบ้านเมืองที่ปกครองตัวเอง', vassal: 'ในฐานะเมืองขึ้นของกรุงศรี ได้การคุ้มครองแลกกับส่วย' }[way]} จากนี้มีข้าราชการช่วยงาน และมีว่าราชการทุกฤดู`) };
+}
 // ทุกต้นเดือนหลัง monthEnd: ผลของภาษีและการเกณฑ์ต่อพลเมือง สถานีการค้า และท่าทีของกรุงศรีต่อเมืองอิสระ คืนข้อความข่าว (ถ้ามี)
 export function townMonth(st, geo, h) {
   const T = h.town, co = st.countries[TOWN.id]; if (!T?.live) return; if (co) co.ruler = h.name;
@@ -313,7 +328,7 @@ export function townMonth(st, geo, h) {
   if (T.punish && st.day >= T.punish) { delete T.punish; if (!war && st.countries[TOWN.lord] && !weak(st) && co.overlord !== TOWN.lord) { command(st, geo, { type: 'declare', by: TOWN.lord, target: TOWN.id }); return note(h, st.day, `กรุงศรีประกาศว่า${h.name}เป็นกบฏ และยกทัพมาปราบ${T.name}`); } }
   if (war) { T.war = (T.war || 0) + 1; if (T.war === TOWN.parley && !h.event) h.event = 'parley'; }
   else if (T.war) { T.war = 0; if (T.rebel && !co.overlord) { delete T.rebel; return note(h, st.day, `${T.name}ยืนหยัดต้านทัพปราบของกรุงศรีได้ (${apply(h, { fame: 100 })})`); } }
-  const lord = st.countries[TOWN.lord]; if (T.mode !== 'free' || T.asked || !lord || weak(st) || atWar(st, TOWN.id, TOWN.lord)) return;
+  const lord = st.countries[TOWN.lord]; if (T.stage === 'camp' || T.mode !== 'free' || T.asked || !lord || weak(st) || atWar(st, TOWN.id, TOWN.lord)) return; // a camp is beneath the crown's notice: tribute is asked of towns
   if (recog(st, TOWN.lord) >= TOWN.equal - Math.max(0, legit(h))) { T.asked = true; return note(h, st.day, `กรุงศรียอมรับ${T.name}เป็นบ้านเมืองที่ปกครองตัวเอง`); }
   if (h.rel.voc >= TOWN.protect) return; // ฮอลันดาคุ้มครอง: กรุงศรีลังเลเพราะกระทบการค้า (ponytail: ผู้คุ้มครองยังไม่ขอสิทธิ์เพิ่มรายปี)
   if (!T.known) { const see = (T.near ? 1 : TOWN.spot) * (landOf(geo, co.capital).hide ?? 1); if (see < 1 && rnd(h) >= see) return; T.known = true; T.demand = st.day + 30 * int(h, 1, 3); return note(h, st.day, `ข่าวเรื่อง${T.name}ไปถึงกรุงศรีแล้ว`); }
@@ -814,7 +829,7 @@ const CUES = {
 // เรื่องที่สภาพตอนนี้เรียกร้อง (เรียงตามความเร่งด่วน) ว่างถ้ายังไม่ถึงรอบ ไม่ได้อยู่ในเมือง หรือไม่มีอะไรต้องตัดสินใจ
 export function cues(st, h) {
   if (h.dead || h.event || h.inTown == null || st.day - (h.beat ?? -1e9) < STORY.gap) return []; const seen = h.seen ??= {};
-  return Object.keys(CUES).filter(id => st.day - (seen[id] ?? -1e9) >= STORY.again).map(id => ({ id, why: CUES[id](h, st) })).filter(c => c.why);
+  return Object.keys(CUES).filter(id => st.day - (seen[id] ?? -1e9) >= STORY.again && !(camp(h) && /^a_/.test(id))).map(id => ({ id, why: CUES[id](h, st) })).filter(c => c.why);
 }
 // ยกเรื่องหนึ่งขึ้นมาให้ตัดสินใจ (id ต้องมาจาก cues) เก็บสภาพจริงไว้ใน h.why ให้หน้าจอและ AI ใช้
 export function raise(st, h, id) { const c = cues(st, h).find(c => c.id === id); if (!c) return null; h.seen[id] = h.beat = st.day; h.why = c.why; return h.event = h.last = id; }
@@ -908,7 +923,7 @@ Object.assign(CUES, {
 });
 // เปิดว่าราชการถ้าถึงเวลาและมีเรื่องจริง: คืนรายการผู้เข้าเฝ้า (เรื่องที่เคยถูกเมินมาก่อน) หรือ null
 export function audience(st, h) {
-  const A = h.aud ??= { loyal: {}, snubs: {} }; if (!myTown(h, st) || h.dead || h.event || A.open || st.day - (A.at ?? -1e9) < AUD.every) return null;
+  const A = h.aud ??= { loyal: {}, snubs: {} }; if (!myTown(h, st) || camp(h) || h.dead || h.event || A.open || st.day - (A.at ?? -1e9) < AUD.every) return null;
   const list = Object.keys(CUES).map(id => ({ id, who: SEAT[id] || 'elder', why: CUES[id](h, st), snubs: A.snubs[id] || 0 })).filter(c => c.why).sort((a, b) => b.snubs - a.snubs || FIRST.includes(b.id) - FIRST.includes(a.id)).slice(0, AUD.seats);
   A.told = st.day; if (!list.length) return null; A.at = st.day; A.left = AUD.orders; return A.open = list;
 }
