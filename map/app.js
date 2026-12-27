@@ -736,9 +736,13 @@ if (SIM) {
   state = simView();
 }
 // ---------- real-time clock: the page owns game time; patches carry it in a `clock` op so replays and other devices agree ----------
+function hourOf() { return clamp(+sim?.hour || 0, 0, .99); } // the part of the day already gone, kept in the save
 const daySec = () => war && war.end == null && !war.skip ? WAR.day : SIM && sim?.hero && !sim.hero.dead ? WALK_SEC : DAY_SEC;
-const SPEEDS = [1, 2, 5], DAY_SEC = 1.5, WALK_SEC = 2.5; // 1× = one game day per 1.5 s, or 2.5 s when playing a character, so people on the map walk instead of dart
-let simDay = state.clock?.day ?? 0, speed = 1, running = false, anT = 0, shownDay = -1, clockSaved = 0, reports = [];
+const SPEEDS = [1, 2, 5, 10, 25], HOURS = 24, DAWN = 6, DAY_SEC = 7.5, WALK_SEC = 12.5; // a day is 24 ticks of one hour. 1× = 7.5 s a day, 12.5 s when playing a character (about half a second an hour); 5× is the pace 1× had before the clock showed hours
+const pace = () => war && war.end == null ? Math.min(5, speed) : speed; // a battle keeps its own three speeds
+const hourNow = () => Math.floor(simDay * HOURS + 1e-6) + DAWN; // the rules run once a day, at dawn, so events come at 06:00 and never in the dead of night; the date on the bar turns at 24:00
+const nightAt = h => clamp(Math.max((h - 17.5) / 2, (6.5 - h) / 2)); // 0 by day, 1 from 19:30 to 04:30
+let simDay = SIM ? sim.day + hourOf() : state.clock?.day ?? 0, shownHour = -1, speed = 1, running = false, anT = 0, shownDay = -1, clockSaved = 0, reports = [];
 if (!SIM) try { simDay = Math.max(simDay, +localStorage.getItem(KEY + '.day') || 0); reports = JSON.parse(localStorage.getItem(KEY + '.reports') || '[]'); } catch {}
 const stuck = new Set(); // tasks whose completion patch was refused, so the loop doesn't retry every frame
 const anim = { sites: {}, fleets: {} };
@@ -914,9 +918,10 @@ function renderHUD(prev, cur, animate) {
   for (const k of Object.keys(resEls)) if (!(k in cur.res)) { resEls[k].remove(); delete resEls[k]; }
 }
 const TASK_ICON = { build: '🔨', war: '⚔', trade: '⚖', diplo: '✉', story: '⏳', death: '⏳' };
+function renderHour() { const n = shownHour = hourNow(), h = n % HOURS; $('year').replaceChildren(dTH(Math.floor(n / HOURS)) + ' ', el('span', `${String(h).padStart(2, '0')}:00 ${nightAt(h) > .5 ? '🌙' : '☀'}`)); }
 function renderClock() { // date, projected stockpiles, task chips: runs once per game day and after every commit
   const day = Math.floor(simDay); shownDay = day;
-  $('year').textContent = dTH(day);
+  renderHour();
   for (const [k, v] of Object.entries(stocksAt(state, day))) if (resEls[k]) resEls[k].v.textContent = fmt(v);
   const box = $('tasks'), ts = (state.tasks || []).filter(t => !t.hidden).sort((a, b) => taskDue(a) - taskDue(b));
   box.hidden = !ts.length;
@@ -946,15 +951,15 @@ function completeTask(t) { // a due task becomes an ordinary patch: its `then` o
 function tickSim(dt) {
   if (SIM) {
     if (!sim.player && !sim.hero || sim.hero?.event || sim.hero?.aud?.open || sim.hero?.res) return setRunning(false); // one window at a time: the clock stays stopped while an event, the audience or an unread outcome (h.res) is open, so nothing new can come up on top of it
-    simDay += dt * speed / daySec(); anT += dt * 1000 * speed;
+    simDay += dt * pace() / daySec(); anT += dt * 1000 * Math.max(1, pace() / 5);
     const mail0 = sim.mail?.length || 0; let moved = false, big = null; for (let k = 0; k < 10 && sim.day < Math.floor(simDay) && !(war && war.end != null); k++) { step(sim, geo); big = chronicle(sim, geo).find(e => e.id) || big; moved = true; campDay(); if (heroDay()) break; }
     if (sim.hero) big = sim.hero.event;
     if (big || (sim.mail?.length || 0) > mail0 || sim.log.at(-1)?.day === sim.day && ['offer', 'envoy', 'mail'].includes(sim.log.at(-1).t) && sim.log.at(-1).target === sim.player) { setRunning(false); if (sim.envoy || sim.mail?.length) openEnvoy(true); } // history and peace offers stop the clock so the player can answer
-    simDay = Math.min(simDay, sim.day + 1);
+    simDay = Math.min(simDay, sim.day + 1); sim.hour = simDay - sim.day; if (hourNow() !== shownHour) renderHour();
     if (moved) { commitSim(true); if (sim.day - simSaved >= SR.monthDays) saveSim(); warWatch(); }
     return;
   }
-  simDay += dt * speed / daySec(); anT += dt * 1000 * speed;
+  simDay += dt * pace() / daySec(); anT += dt * 1000 * Math.max(1, pace() / 5);
   if (Math.floor(simDay) !== shownDay) renderClock();
   const due = (state.tasks || []).filter(t => taskDue(t) <= simDay && !stuck.has(t.id)).sort((a, b) => taskDue(a) - taskDue(b))[0];
   if (due) completeTask(due);
@@ -1158,7 +1163,7 @@ $('bReset').onclick = () => {
   });
 };
 $('bHome').onclick = homeView; $('bWorld').onclick = worldView;
-function resetTo(st, grow, keepDay) { simDay = keepDay ? Math.max(simDay, st.clock?.day ?? 0) : st.clock?.day ?? 0; stuck.clear(); for (const k in anim.sites) delete anim.sites[k]; for (const k in anim.fleets) delete anim.fleets[k]; ghosts = []; pings = []; commit(null, st, grow); }
+function resetTo(st, grow, keepDay) { simDay = SIM ? sim.day + hourOf() : keepDay ? Math.max(simDay, st.clock?.day ?? 0) : st.clock?.day ?? 0; stuck.clear(); for (const k in anim.sites) delete anim.sites[k]; for (const k in anim.fleets) delete anim.fleets[k]; ghosts = []; pings = []; commit(null, st, grow); }
 $('bReplay').onclick = async () => {
   if (replaying) return; setRunning(false); replaying = true; $('patch').hidden = true;
   resetTo(structuredClone(SEED), true); flyTo(101, 12.8, 160, 1500);
@@ -1816,8 +1821,8 @@ function seaDay() { const e = sim.log.findLast(e => e.t === 'naval' && e.ids?.so
   warSay(`เราเสียเรือ ${war.us.men0 - left.us} จาก ${war.us.men0} ลำ · ข้าศึกเสีย ${war.foe.men0 - left.foe} จาก ${war.foe.men0} ลำ`); warSay(win > 0 ? `ชนะศึกเรือใน ${d} วัน ข้าศึกถอยหนี` : win < 0 ? `แพ้ศึกเรือใน ${d} วัน เรือที่เหลือถอยกลับท่า${sim.countries[sim.player].blockade > sim.day ? ' และท่าของเราถูกปิด' : ''}` : 'ทั้งสองฝ่ายผละจากกัน', win > 0 ? 'adv' : 'dis'); }
 // the head, log and buttons over either scene
 function warStage() { const box = $('war'), chip = (o, name) => { const d = el('div', null, 'wchip'), n = el('b'); d.style.borderColor = state.factions[o]?.color || '#bbb'; d.append(el('span', name), n); return [d, n]; }, [cu, nu] = chip(war.us.owner, 'เรา'), [cf, nf] = chip(war.foe.owner, cname(war.foe.owner)), mid = el('div', null, 'wday');
-  const head = el('div', null, 'whead'), log = el('div', null, 'wlog'), fast = el('button', `เร็ว ${speed}×`), skip = el('button', '⏭ ข้ามไปผลศึก'), row = el('div', null, 'acts'); head.append(cu, mid, cf); row.append(fast, skip);
-  fast.onclick = () => running ? $('bSpeed').click() : setRunning(true); skip.onclick = () => { war.skip = true; setRunning(true); };
+  const head = el('div', null, 'whead'), log = el('div', null, 'wlog'), fast = el('button', `เร็ว ${pace()}×`), skip = el('button', '⏭ ข้ามไปผลศึก'), row = el('div', null, 'acts'); head.append(cu, mid, cf); row.append(fast, skip);
+  fast.onclick = () => { if (!running) return setRunning(true); if (speed >= 5) speed = SPEEDS.at(-1); $('bSpeed').click(); }; skip.onclick = () => { war.skip = true; setRunning(true); };
   box.replaceChildren(war.scene.host, head, log, row); box.classList.add('full'); box.hidden = false; Object.assign(war, { nu, nf, mid, log, row, fast }); }
 // called after the clock moves: a battle of ours that just began stops the clock and opens the briefing, once per battle
 function warWatch() { if (!sim.player || war) return; seaWatch(); if (!$('war').hidden) return; const prov = [...new Set(sim.armies.filter(a => a.owner === sim.player && !a.retreat).map(a => a.prov))].find(p => warAt(p)); if (prov == null) { warKnown = null; return; } if (warKnown === prov) return; warKnown = prov; setRunning(false); warBrief(prov); }
@@ -1867,8 +1872,8 @@ function warEnd(u, f) { const win = u.on && !f.on ? 1 : f.on && !u.on ? -1 : 0, 
 function warFrame() { if (!war || $('war').hidden) { war = null; return; } requestAnimationFrame(warFrame);
   if (!war.end && war.skip) simDay = sim.day + (war.sea ? 1.01 : 20); if (war.end == null && sim.day !== war.day) war.sea ? seaDay() : warDay(); if (!war.now) war.sea ? seaDay() : warDay(); if (!war) return;
   const { u, f } = war.now, live = war.end == null, dt = Math.min(.1, (now - war.t) / 1000); war.t = now;
-  war.nu.textContent = fmt(live ? u.on : u.all); war.nf.textContent = fmt(live ? f.on : f.all); war.mid.textContent = `วันที่ ${sim.day - war.day0}\n${live ? war.sea ? 'ศึกเรือ' : sim.day - war.day0 <= WAR.far ? 'ยิงไกล' : 'ประชิด' : 'จบศึก'}`; if (live) war.fast.textContent = running ? `เร็ว ${speed}×` : '▶ รบต่อ';
-  war.scene.frame(dt, running || !live, live ? speed : 1); }
+  war.nu.textContent = fmt(live ? u.on : u.all); war.nf.textContent = fmt(live ? f.on : f.all); war.mid.textContent = `วันที่ ${sim.day - war.day0}\n${live ? war.sea ? 'ศึกเรือ' : sim.day - war.day0 <= WAR.far ? 'ยิงไกล' : 'ประชิด' : 'จบศึก'}`; if (live) war.fast.textContent = running ? `เร็ว ${pace()}×` : '▶ รบต่อ';
+  war.scene.frame(dt, running || !live, live ? pace() : 1); }
 function drawCounters() {
   counterHits = [];
   if (cam.s < 6) return;
@@ -1920,6 +1925,16 @@ function drawBase(farA, midA) { const b = base, s = cam.s, key = [W, H, DPR, fog
 
 // ---------- frame loop ----------
 let last = performance.now();
+// night over the map: one dark sheet and a warm glow on the towns in view. It fades out as days get shorter on the clock, so the fast speeds do not flash the screen
+let nightA = 1, glow = null;
+function drawNight(dt) {
+  const h = (simDay * HOURS + DAWN) % HOURS, show = clamp((daySec() / pace() - 1.2) / 3); if (running) nightA += (show - nightA) * Math.min(1, dt * 3); const a = nightAt(h) * nightA; if (a < .01) return;
+  ctx.fillStyle = `rgba(8,14,56,${.62 * a})`; ctx.fillRect(0, 0, W, H);
+  if (!glow) { glow = document.createElement('canvas'); glow.width = glow.height = 64; const g = glow.getContext('2d'), q = g.createRadialGradient(32, 32, 0, 32, 32, 32); q.addColorStop(0, 'rgba(255,196,96,.9)'); q.addColorStop(.4, 'rgba(255,160,60,.35)'); q.addColorStop(1, 'rgba(255,140,40,0)'); g.fillStyle = q; g.fillRect(0, 0, 64, 64); }
+  ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = a * .6; let k = 0;
+  for (const s of state.sites) { const b = anim.sites[s.id]; if (!b) continue; const x = X(b.lon), y = Y(b.lat), r = clamp(townR(s, b) * 1.3, 8, 260); if (x < -r || y < -r || x > W + r || y > H + r || fogged(b.lon, b.lat)) continue; ctx.drawImage(glow, x - r, y - r, r * 2, r * 2); if (++k >= 80) break; }
+  ctx.restore();
+}
 function frame(t) {
   now = t; const dt = Math.min(.1, (t - last) / 1000); last = t;
   frameEma += (dt - frameEma) * .05; if (frameEma > .034) lite = true; else if (frameEma < .022) lite = false; // under ~30 fps: drop the extras; back over ~45: restore them
@@ -1936,7 +1951,7 @@ function frame(t) {
   drawWaves(sstep(500, 900, s)); drawSeaLabels();
   drawArrows(1 - sstep(500, 1200, s));
   for (const st of state.sites) { const a = anim.sites[st.id]; if (!a) continue; if (midA > .5 && st.status === 'burning' && Math.random() < .3) { const [lo, la] = sitePos(a), j = townR(st, a) / s; emit(lo + (Math.random() - .5) * j, la + (Math.random() - .5) * j, Math.random() < .3 ? 'ember' : 'black'); } if (nearA > .01) drawCity(st, a, nearA); drawPin(st, a, midable(st) ? 1 - sstep(96, 104, s) : 1 - nearA); }
-  drawTaskRings(); drawFleets(); drawFx(dt);
+  drawTaskRings(); drawFleets(); drawFx(dt); drawNight(dt);
   if (fogAnim.length) buildFog();
   if (fogInView()) drawRaster(WR, fog, 1, s * RES_W > 3); // ขอบหมอกเนียนเมื่อช่องหนึ่งใหญ่กว่า 3 จุดจอ (ซูมใกล้กว่านั้นเดิมเห็นเป็นบล็อกสี่เหลี่ยม)
   drawLabels(sstep(14, 30, s)); drawFactionLabels(farA); drawCounters(); drawCaravans(); drawHero(); drawTrek();
