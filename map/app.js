@@ -1,3 +1,4 @@
+import * as TN from './toon.js';
 import { WB, RES_W, WCOLS, WROWS, LAND, SEED, PLAYER as P0, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, marchPos, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
 import { eraWorld, ERAS, LAYOUT } from './era.js';
 import { chronicle } from './history.js';
@@ -9,7 +10,7 @@ import { command, strength, PRICE, TREE, studyBlock, studyMats, maxLv, seaWay, l
 import { TREK, BANDS, bandSpeed, seek, target, fightOdds, place, goTo, halt, trekDay, goHome, heroSpeed, wages, claimOre, dens, raid, might as trekMight } from './trek.js';
 import { sprite, kitOf, landmarks, ERA, REALM, UNIT } from './sprites.js';
 import { h2, fbm, terrainAt } from './terrain.js';
-import { IR, WR, inInset, landAt, dryAt, treesIn, makeTile, PT, LODS } from './ground.js';
+import { IR, WR, inInset, landAt, dryAt, makeTile, PT, LODS } from './ground.js';
 const landTxt = k => TERRAIN[k] ? `${TERRAIN[k].icon} ${TERRAIN[k].name}: ${TERRAIN[k].note}` : '';
 let PLAYER = P0; // the sim mode plays whichever realm the save chose
 
@@ -679,7 +680,7 @@ const anim = { sites: {}, fleets: {} };
 let ghosts = [], pings = [], parts = [], tracers = [], splashes = [], flashes = [];
 
 // ---------- canvas + camera ----------
-const cv = $('map'), ctx = cv.getContext('2d');
+const cv = $('map'); let ctx = cv.getContext('2d');
 let W = 0, H = 0, DPR = 1, now = performance.now();
 const cam = { lon: 100.45, lat: 13.4, s: 3000, fly: null };
 // ponytail: cap backing store at ~4.5M px so a 12.9" iPad at 2x doesn't burn fill-rate
@@ -1201,14 +1202,15 @@ function settleTown(a, s) {
     h.mid = Math.hypot(h.dx, h.dy / .8) < R1 * .45; return far = Math.max(far, Math.hypot(h.dx, h.dy / .8) + BURG.side); });
 }
 // four finenesses by zoom; tiles are painted for at most a few ms a frame, nearest the middle first, and until one is ready the coarser tiles or the raster show through
+let stillAt = '';
 function drawGround(alpha) {
-  if (alpha <= .01) return; const s = cam.s, lod = s < 210 ? 0 : s < 560 ? 1 : s < 1300 ? 2 : 3, span = l => { const T = PT * LODS[l]; return [T, Math.floor((cam.lon - W / 2 / s) / T), Math.floor((cam.lon + W / 2 / s) / T), Math.floor(-(cam.lat + H / 2 / s) / T), Math.floor(-(cam.lat - H / 2 / s) / T)]; };
+  if (alpha <= .01) return; const s = cam.s, lod = s < 130 ? 0 : s < 280 ? 1 : s < 640 ? 2 : s < 1400 ? 3 : s < 3000 ? 4 : 5, span = l => { const T = PT * LODS[l]; return [T, Math.floor((cam.lon - W / 2 / s) / T), Math.floor((cam.lon + W / 2 / s) / T), Math.floor(-(cam.lat + H / 2 / s) / T), Math.floor(-(cam.lat - H / 2 / s) / T)]; };
   const paint = (t, T, tx, ty) => { const x = Math.floor(X(tx * T)), y = Math.floor(Y(-ty * T)); ctx.drawImage(t, x, y, Math.ceil(X((tx + 1) * T)) - x, Math.ceil(Y(-(ty + 1) * T)) - y); };
   const [T, x0, x1, y0, y1] = span(lod), miss = [], got = []; for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) { const key = lod + ',' + tx + ',' + ty, t = TILES.get(key); if (t) got.push([t, tx, ty]); else miss.push([Math.hypot(tx + .5 - cam.lon / T, ty + .5 + cam.lat / T), tx, ty, key]); }
   const t0 = performance.now(); miss.sort((a, b) => a[0] - b[0]);
   for (const [, tx, ty, key] of miss) { const t = makeTile(lod, tx, ty); TILES.set(key, t); got.push([t, tx, ty]); if (performance.now() - t0 > (lite ? 3 : 7)) break; }
   const cap = 160 + (x1 - x0 + 1) * (y1 - y0 + 1) * 1.5; for (const k of TILES.keys()) { if (TILES.size <= cap) break; TILES.delete(k); }
-  ctx.globalAlpha = alpha; ctx.imageSmoothingEnabled = false;
+  const at = cam.lon + ',' + cam.lat + ',' + s; ctx.globalAlpha = alpha; ctx.imageSmoothingEnabled = at === stillAt; stillAt = at; // ลงสีเนียนเมื่อจอนิ่ง ตอนเลื่อนใช้แบบเบา
   if (miss.length) for (let l = 0; l < LODS.length; l++) if (l !== lod) { const [T, a, b, c, d] = span(l); if ((b - a) * (d - c) < 400) for (let ty = c; ty <= d; ty++) for (let tx = a; tx <= b; tx++) { const t = TILES.get(l + ',' + tx + ',' + ty); if (t) paint(t, T, tx, ty); } }
   for (const [t, tx, ty] of got) paint(t, T, tx, ty);
   ctx.globalAlpha = 1;
@@ -1225,29 +1227,6 @@ function drawRaster(R, img, alpha, smooth = false) {
 }
 const onScreen = (x, y, m = 60) => x > -m && x < W + m && y > -m && y < H + m;
 
-function drawTrees(R, alpha) {
-  if (alpha <= .01) return;
-  const s = cam.s, c0 = Math.max(0, Math.floor((cam.lon - W / 2 / s - R.lon0) / R.res)), c1 = Math.min(R.cols - 1, Math.ceil((cam.lon + W / 2 / s - R.lon0) / R.res));
-  const r0 = Math.max(0, Math.floor((R.lat1 - cam.lat - H / 2 / s) / R.res)), r1 = Math.min(R.rows - 1, Math.ceil((R.lat1 - cam.lat + H / 2 / s) / R.res));
-  const near = state.sites.map(x => anim.sites[x.id]).filter(a => a && onScreen(X(a.lon), Y(a.lat), 400)), ts = clamp(.0045 * s, 3, 22);
-  ctx.globalAlpha = alpha; const yr = yearNow();
-  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
-    const dense = treesIn(R, r * R.cols + c) * R.density;
-    for (let k = 0; k < dense; k++) {
-      const lon = R.lon0 + (c + h2(c * 7 + k, r + k * 13)) * R.res, lat = R.lat1 - (r + h2(c + k * 17, r * 7 + k)) * R.res;
-      if (R === WR && inInset(lon, lat)) continue; // the detailed inset draws its own
-      if (near.some(a => Math.hypot(lon - a.lon, lat - a.lat) < cityR(a.n) + .006)) continue;
-      const x = X(lon), y = Y(lat); if (!onScreen(x, y, 20)) continue;
-      if (lite && k % 2) continue;
-      if (s >= SPR_MIN) { spr(kitOf(yr, lon, lat).tree, x, y + ts * .35, ts / 13); continue; }
-      ctx.fillStyle = '#5a3d22'; ctx.fillRect(x - ts * .08, y, ts * .16, ts * .35);
-      ctx.fillStyle = k % 2 ? '#2f6a32' : '#3d7d3a'; ctx.beginPath(); ctx.arc(x, y - ts * .15, ts * .38, 0, 7); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.fillRect(x - ts * .2, y - ts * .4, ts * .15, ts * .15);
-    }
-  }
-  ctx.globalAlpha = 1;
-}
-
 function emit(lon, lat, type) {
   if (RM.matches || parts.length > 700) return;
   const P = { smoke: ['rgba(90,90,90,', .004, 4], black: ['rgba(25,20,20,', .006, 3], ember: ['rgba(255,150,40,', .008, 1.2] }[type];
@@ -1256,10 +1235,11 @@ function emit(lon, lat, type) {
 
 // ---------- pixel sprites at the closest zoom ----------
 // SPR_MIN: the zoom where towns switch from flat marks to sprites. lite: the frame-time governor's switch; when frames run slow the extras (walkers, boats, town trees, half the forest) are dropped until it recovers
-const SPR_MIN = 2000, yearNow = () => SIM ? eraOf().year + sim.day / 365.25 : 1771 + simDay / 365.25;
+const SPR_MIN = 640, yearNow = () => SIM ? eraOf().year + sim.day / 365.25 : 1771 + simDay / 365.25;
 let lite = false, frameEma = .016;
 // u = screen px per sprite pixel; (x, y) is the sprite's foot. Whole pixels keep the edges crisp
-function spr(name, x, y, u) { const c = sprite(name), w = Math.round(c.width * u / c.k), h = Math.round(c.height * u / c.k); ctx.imageSmoothingEnabled = false; ctx.drawImage(c, Math.round(x - w / 2), Math.round(y - h), w, h); }
+function spr(name, x, y, u) { if (TN.spr(ctx, name, x, y, u, DPR)) return; const c = sprite(name), w = Math.round(c.width * u / c.k), h = Math.round(c.height * u / c.k); ctx.imageSmoothingEnabled = false; ctx.drawImage(c, Math.round(x - w / 2), Math.round(y - h), w, h); }
+const BAKED = [];
 function drawCity(s, a, alpha) {
   const [lon, lat] = sitePos(a), x0 = X(lon), y0 = Y(lat), sc = cam.s, R = cityR(a.n) * sc;
   if (!onScreen(x0, y0, R + 80) || fogged(lon, lat)) return;
@@ -1279,16 +1259,20 @@ function drawCity(s, a, alpha) {
     ctx.fillStyle = k % 2 ? 'rgba(190,196,110,.75)' : 'rgba(132,168,84,.75)'; ctx.fillRect(fx - fw / 2, fy - fh / 2, fw, fh);
     ctx.fillStyle = 'rgba(70,90,40,.35)'; for (let q = 1; q < 4; q++) ctx.fillRect(fx - fw / 2, fy - fh / 2 + q * fh / 4, fw, Math.max(1, fh * .06));
   }
-  ctx.fillStyle = 'rgba(120,100,70,.25)'; ctx.beginPath(); ctx.ellipse(x0, y0, R * 1.05, R * .85, 0, 0, 7); ctx.fill(); // dirt ground
+  const dirt = r => { ctx.fillStyle = '#dcc488'; ctx.beginPath(); ctx.ellipse(x0, y0, r, r * .82, 0, 0, 7); ctx.fill(); };
   // houses, back to front
   const ig = a.houses[a.ign];
   // sprite scene: only for a town at peace or under siege; fire, ruins and rebuilding keep the flat marks that animate them
   const SP = sc >= SPR_MIN && (s.status === 'ok' || s.status === 'siege') && s.kind !== 'ruin', kit = SP && kitOf(yearNow(), lon, lat, s.owner), u = hs * .12, Rw = SP ? Math.max(R, a.far[Math.max(0, a.n - 1)] * sc) : R, own = SP ? [...new Set([...landmarks(s.name), ...(REALM[s.realm] ? [REALM[s.realm]] : []), ...(a.n > 40 ? [kit.landmark] : [])])] : [];
   const ring = front => { const nm = kit.walls[Math.min(3, wl)]; if (!nm) return; const n = clamp(Math.round(Rw * 5.7 / (u * 8)), 12, 220), key = n + ',' + Math.round(Rw / sc * 1e4);
     // the wall goes around the outermost house and stops at the water; a tower stands on each bank as the water gate. Cached per post count and town size
-    if (a.wet?.key !== key) { a.wet = Array.from({ length: n }, (_, j) => !dryAt(lon + Math.cos(j / n * 6.283) * (Rw + 4) / sc, lat - Math.sin(j / n * 6.283) * (Rw + 4) * .82 / sc)); a.wet.key = key;
-      for (const rd of a.roads) if (rd.gate) { const q = rd.pts.find(q => q[3] > Rw / sc); if (q && q[2]) a.wet[((Math.round(Math.atan2(-(q[1] - lat) / .82, q[0] - lon) / 6.283 * n) % n) + n) % n] = true; } } // a road leaving town opens a gate: the gap gets a tower on each side like a water gate
+    if (a.wet?.key !== key) { a.wet = Array.from({ length: n }, (_, j) => !dryAt(lon + Math.cos(j / n * 6.283) * (Rw + 4) / sc, lat - Math.sin(j / n * 6.283) * (Rw + 4) * .82 / sc)); a.wet.key = key; a.gates = []; a.river = a.wet.includes(true);
+      for (const rd of a.roads) if (rd.gate) { const q = rd.pts.find(q => q[3] > Rw / sc); if (q && q[2]) (a.gates ??= []).push(Math.atan2(-(q[1] - lat) / .82, q[0] - lon)), a.wet[((Math.round(Math.atan2(-(q[1] - lat) / .82, q[0] - lon) / 6.283 * n) % n) + n) % n] = true; } } // a road leaving town opens a gate: the gap gets a tower on each side like a water gate
+    if (!wl || front === null) return; if (nm[0] !== 'm' && nm[0] !== 'f') return TN.ring(ctx, x0, y0 + u * 4, Rw + 4, (Rw + 4) * .82, u, Math.min(3, wl), a.wet, front, DPR); // กำแพงยุคใหม่และอนาคตยังใช้รูปเดิม
     for (let j = 0; j < n; j++) { if (a.wet[j]) continue; const t = j / n * 6.283, sn = Math.sin(t), gate = a.wet[(j + 1) % n] || a.wet[(j + n - 1) % n]; if (sn >= 0 === front) spr(wl > 1 && (gate || j % Math.round(n / 8) === 0) ? kit.b.fort : nm, x0 + Math.cos(t) * (Rw + 4), y0 + sn * (Rw + 4) * .82 + u * 4, u); } };
+  const body = () => {
+  if (SP) ring(null); if (SP && wl > 2 && !a.river && !/^[mf]/.test(kit.walls[3])) { TN.moat(ctx, x0, y0 + u * 4, Rw + 4, (Rw + 4) * .82, u, a.gates || []); }
+  if (s.status !== 'ruined') { ctx.globalAlpha = alpha * (a.river ? .4 : 1); dirt(wl ? Rw + 4 : Rw * .96); ctx.globalAlpha = alpha; }
   if (SP) { // roads inside the wall (edge first, then the surface, so crossings join), wooden bridges over short water on the main roads, then the paved square
     const rw = Rw / sc + .002, path = (bridge) => { ctx.beginPath(); for (const rd of a.roads) { let pen = false, gap = 0, last = null; for (const q of rd.pts) { const ok = q[3] <= rw;
       if (ok && q[2]) { if (bridge) { if (last && gap && gap <= 5 && rd.main) { ctx.moveTo(X(last[0]), Y(last[1])); ctx.lineTo(X(q[0]), Y(q[1])); } } else if (pen && !gap) ctx.lineTo(X(q[0]), Y(q[1])); else ctx.moveTo(X(q[0]), Y(q[1])); pen = true; gap = 0; last = q; }
@@ -1312,7 +1296,7 @@ function drawCity(s, a, alpha) {
     const bd = burning ? now - a.burnT0 - Math.hypot(h.dx - ig.dx, h.dy - ig.dy) / cityR(a.n) * 3000 : -1;
     if (bd > 0) { roof = (now / 90 + i) % 2 < 1 || RM.matches ? '#e8742a' : '#ffb347'; if (Math.random() < .02) emit(lon + h.dx, lat + h.dy, Math.random() < .4 ? 'ember' : 'black'); }
     if (ruinK > 0) { const from = a.fromBurn ? [232, 116, 42] : rgb(roof), t = ruinK; roof = `rgb(${lerp(from[0], 109, t)},${lerp(from[1], 106, t)},${lerp(from[2], 102, t)})`; }
-    ctx.globalAlpha = alpha * al;
+    ctx.globalAlpha = alpha * al; TN.S.k = i;
     if (SP) { const big = i < own.length, nm = big ? own[i] : afloat ? kit.raft || kit.house : h.sh > (h.mid ? .45 : .88) - .08 * (s.blv?.market || 0) ? kit.house2 : kit.house, uu = u * (big ? 1.5 : (h.mid ? .95 : .8) + (h.sz - .8) * .25) * (k < 1 ? ease(k) * 1.15 : 1);
       if (!afloat && !big) { ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(x + uu * 5, y + uu * 2.2, uu * 10, uu * 2.6, .25, 0, 7); ctx.fill(); }
       if (!lite && !big && !afloat && (h.mid ? i % 7 === 1 : i % 2)) spr(kit.tree, x + uu * (i % 3 ? 10 : -10), y - uu * 2, uu * .85);
@@ -1323,7 +1307,10 @@ function drawCity(s, a, alpha) {
     ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(x - w / 2, y + w * .3, w, Math.max(1, w * .1));
     if (s.status === 'rebuilding' && i % 4 === 1) { ctx.strokeStyle = '#8a6a3a'; ctx.lineWidth = 1; ctx.strokeRect(x - w * .7, y - w * .9, w * 1.4, w * 1.2); ctx.beginPath(); ctx.moveTo(x - w * .7, y - w * .9); ctx.lineTo(x + w * .7, y + w * .3); ctx.stroke(); }
   }
-  ctx.globalAlpha = alpha; for (const q of late) spr(...q);
+  ctx.globalAlpha = alpha; TN.S.k = 0; for (const q of late) spr(...q); };
+  // เมืองที่นิ่งแล้ว (ไม่ได้ซูม) วาดครั้งเดียวเก็บเป็นภาพ เลื่อนจอจึงเบา
+  const kids = a.houses.slice(0, a.n).some(h => now - h.born < 600) || a.houses.some(h => h.died !== null && now - h.died < 600), bx = Math.ceil(Rw + u * 34), by = Math.ceil(Rw * .82 + u * 46), bk = [DPR, a.n, wl, s.status, lite, s.owner, JSON.stringify(s.blv || 0), kit.house].join();
+  if (!SP || kids || alpha < .99 || bx * by * DPR * DPR * 4 > 7e6) body(); else if (a.bake?.key === bk && (a.bake.s === cam.s || a.zs !== cam.s && cam.s / a.bake.s > .55 && cam.s / a.bake.s < 1.8)) { a.zs = cam.s; const q = cam.s / a.bake.s, [w, h] = a.bake.half; ctx.drawImage(a.bake, x0 - w * q, y0 - h * q, w * 2 * q, h * 2 * q); } else if (a.zs !== cam.s) { a.zs = cam.s; body(); } else { const c = document.createElement('canvas'); c.width = bx * 2 * DPR; c.height = by * 2 * DPR; const live = ctx; ctx = c.getContext('2d'); ctx.setTransform(DPR, 0, 0, DPR, (bx - x0) * DPR, (by - y0) * DPR); body(); ctx = live; c.key = bk; c.s = cam.s; c.half = [bx, by]; if (BAKED.push(a) > 6) { const o = BAKED.shift(); if (!BAKED.includes(o)) o.bake = null; } a.bake = c; ctx.drawImage(c, x0 - bx, y0 - by, bx * 2, by * 2); }
   if (SP && !lite) for (let k = 0; k < 5; k++) { // boats on the water around the town
     const an = k * 1.26 + hashStr(s.id) % 6, rr = cityR(a.n) * (.5 + k * .22), bl = lon + Math.cos(an) * rr, ba = lat + Math.sin(an) * rr * .8; if (dryAt(bl, ba) || landAt(bl, ba) === 1) continue;
     spr('boat', X(bl) + (RM.matches ? 0 : Math.sin(now / 1400 + k) * u * 6), Y(ba), u * .9); }
@@ -1413,8 +1400,7 @@ function drawPin(s, a, alpha) {
   if (s.status === 'ruined' || s.kind === 'ruin') fill = '#9a9590';
   if (s.status === 'burning') fill = RM.matches || (now / 150) % 2 < 1 ? '#ff8c2a' : '#ffd27a';
   ctx.fillStyle = fill; ctx.strokeStyle = fc; ctx.lineWidth = 2.5;
-  ctx.beginPath(); if (s.kind === 'fort') { ctx.moveTo(x, y - r * 1.3); ctx.lineTo(x + r * 1.3, y); ctx.lineTo(x, y + r * 1.3); ctx.lineTo(x - r * 1.3, y); ctx.closePath(); } else ctx.arc(x, y, r, 0, 7);
-  ctx.fill(); ctx.stroke();
+  { const cap = sim?.countries?.[s.owner] && geo.seats[sim.countries[s.owner].capital]?.name === s.name, k = cap ? 3 : s.pop < 2000 ? 0 : s.pop < 10000 || !s.walls ? 1 : 2; TN.pin(ctx, x, y + 6, (cap ? 40 : 18 + r * 1.7) * clamp(.5 + cam.s / 160, .55, 1.25), k, fc, DPR); }
   if (s.status === 'siege') { ctx.strokeStyle = '#e0574a'; ctx.setLineDash([3, 3]); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, r + 6, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
   if (s.status === 'closed') xMark(x + r + 5, y - r - 3, 4);
   if (BUILDINGS.includes(s.kind)) drawBuilding(s.kind, x + r + 10, y + 2, 2.2, 1);
@@ -1424,7 +1410,7 @@ function drawPin(s, a, alpha) {
 
 function drawLabels(alpha) {
   if (alpha <= .01) return;
-  const boxes = [], near = sstep(700, 1300, cam.s);
+  const boxes = [], near = sstep(420, 640, cam.s);
   ctx.font = '600 12px Sarabun, sans-serif'; ctx.textAlign = 'center'; ctx.lineJoin = 'round';
   for (const s of [...state.sites].sort((a, b) => (b.owner === PLAYER) - (a.owner === PLAYER) || b.pop - a.pop)) { // our own towns claim label space first
     const a = anim.sites[s.id]; if (!a) continue;
@@ -1789,11 +1775,11 @@ function frame(t) {
   clampCam();
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.fillStyle = '#1d2a33'; ctx.fillRect(0, 0, W, H);
-  const s = cam.s, farA = 1 - sstep(18, 45, s), nearA = sstep(700, 1300, s), cloudA = .5 * (1 - sstep(14, 32, s));
-  drawRaster(WR, WR.canvas, 1); drawRaster(IR, IR.canvas, 1);
+  const s = cam.s, farA = 1 - sstep(18, 45, s), nearA = sstep(420, 640, s), cloudA = .5 * (1 - sstep(14, 32, s));
+  drawRaster(WR, WR.canvas, 1, s < 85); drawRaster(IR, IR.canvas, 1, s < 85);
   drawGround(sstep(55, 85, s)); // pixel-art ground over the coarse raster
   drawRaster(WR, pol, farA * .8);
-  const tA = sstep(900, 1400, s); drawTrees(IR, tA); drawTrees(WR, tA);
+  
   drawWaves(sstep(500, 900, s)); drawRoads(sstep(45, 90, s)); drawSeaLabels();
   drawArrows(1 - sstep(500, 1200, s));
   for (const st of state.sites) { const a = anim.sites[st.id]; if (!a) continue; if (nearA > .01) drawCity(st, a, nearA); drawPin(st, a, 1 - nearA); }
