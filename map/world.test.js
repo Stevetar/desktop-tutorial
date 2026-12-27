@@ -107,4 +107,6 @@ console.log('ok');
   for (const p of [[100.56, 14.35], [100.49, 13.74]]) if (gap(p, chao) > .05) throw new Error('เจ้าพระยาไม่ผ่าน ' + p);
   for (const r of [chao, from(101.71, 13.99), from(98.89, 16.18), from(100.14, 15.23) || RIVERS.find(r => gap([100.28, 13.51], r) < .02)]) if (isLand(...r.at(-1))) throw new Error('แม่น้ำไม่ถึงทะเล ' + r.at(-1));
   for (const [x, y] of [[98.89, 19.71], [101.17, 19.32], [101.27, 17.23]]) if (gap(from(x, y).at(-1), chao) > .02) throw new Error('สาขาไม่ต่อเจ้าพระยา ' + x);
+  const { ferries } = await import('./terrain.js'), at = (lon, lat) => ({ lon, lat }); // ทัพจากสุพรรณบุรีถึงอยุธยาต้องลงเรือ จากลพบุรีไม่ต้อง
+  if (ferries(at(100.12, 14.47), at(100.56, 14.35)) !== 1 || ferries(at(100.65, 14.8), at(100.56, 14.35)) !== 0) throw new Error('ข้ามเจ้าพระยา');
 }

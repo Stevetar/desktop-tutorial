@@ -1,4 +1,5 @@
 # python3 build-rivers.py riv.pkl elev.js > elev.new.js   แม่น้ำสายหลักของไทยจากเส้นจริง แทนของ Natural Earth ที่ขาดและคลาดเคลื่อน
+# elev.js ต้องเป็นไฟล์ที่เพิ่งสร้างจาก build-elev.mjs (รันซ้ำบนไฟล์เดิมจะได้แม่น้ำซ้อน)
 # riv.pkl = [(class, name, names, shapely geometry)] ของ Overture Maps base/water (ข้อมูล © OpenStreetMap contributors, ODbL) ในกรอบ 97-106E 5-21N
 import sys, json, pickle, heapq, math, collections, subprocess
 from shapely.geometry import LineString
@@ -45,6 +46,7 @@ for name, a, b, into in LIST:
     if name == 'ท่าจีน': P.insert(0, [round(v, 3) for v in near(P[0], [done['เจ้าพระยา']])[2]])
     if name == 'แควใหญ่+แม่กลอง': P = [[98.89, 16.18], [98.8, 15.9], [98.93, 15.6], [98.93, 15.3], [99.04, 15.04], [99.1, 14.7]] + P  # เหนือเขื่อน
     done[name] = P
+big.append(done.pop('เจ้าพระยา'))  # ผู้ใช้เลือก (27 ธ.ค.): เจ้าพระยาเป็นแม่น้ำใหญ่ ทัพต้องลงเรือข้าม
 small += list(done.values()) + [[[103.69, 13.22], [104.23, 12.71], [104.61, 12.38]], [[104.13, 12.7], [104.23, 12.71]], [[102.78, 18.71], [102.57, 18.55]]]  # โตนเลสาบ และอ่างน้ำงึม
 json.dump({'big': big, 'small': small}, open('/tmp/rv.json', 'w'))
 # ปากแม่น้ำทุกสายต้องถึงทะเล: หาทะเลที่ลึกพอด้วยแนวชายฝั่งของเกม
