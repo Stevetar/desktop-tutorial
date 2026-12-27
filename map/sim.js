@@ -2,7 +2,7 @@
 // geo = static geography (provinces + adjacency), state = everything that changes. step() advances one day.
 // The only ways to change state are step() and command(); both are checked by invariants() in the tests.
 
-import { terrainAt, elevAt, wetAt, inBox, DES, STP, onRiver, wallAt, ferries, byRiver } from './terrain.js'; import { HULLS, kindOf, techOf, newer, mixOf, sumMix, mixVal, valOf, clip, hits, doctrine } from './navy.js';
+import { terrainAt, elevAt, wetAt, inBox, DES, STP, onRiver, wallAt, ferries, byRiver } from './terrain.js'; import { HULLS, kindOf, techOf, newer, mixOf, sumMix, mixVal, valOf, clip, hits, doctrine } from './navy.js'; import { RK, roleOf, strike, lacking } from './arms.js';
 // Terrain of a province = terrain at its seat (terrain.js, the formulas that paint the map). Every number is a multiplier, missing = 1:
 // cap = how big a town can get, grow = town growth, def = defender's edge in battle and siege length, march = road length through it, sick = outbreak risk,
 // hide = chance a month that a far capital hears of an unannounced free town (hero.js). ponytail: one terrain per province, taken at the seat; starting values, tune here
@@ -177,7 +177,11 @@ const goodAt = (s, coast) => { if (s.res && GOODS[s.res]) return s.res; let h = 
   if (coast && h % 4 === 0) return 'fish'; const p = POOLS.find(([a, b, c, d]) => s.lon >= a && s.lon < b && s.lat >= c && s.lat < d); return p ? p[4][(h >> 2) % p[4].length] : 'wheat'; };
 export const UNIT_TYPES = { // tech = weapon level (1-10); cost in treasury per 1000 men; the same scale the old power sheet used
   levy: { name: 'ทหารเกณฑ์', tech: 2, cost: 10, supply: 1 }, musket: { name: 'ทหารปืนคาบศิลา', tech: 3, cost: 25, supply: 2 },
-  rifles: { name: 'ทหารปืนไรเฟิล', tech: 5, cost: 40, supply: 3 }, infantry: { name: 'ทหารราบสมัยใหม่', tech: 7, cost: 60, supply: 4 }, armor: { name: 'กองพลยานเกราะ', tech: 9, cost: 100, supply: 4, fuel: .1 },
+  rifles: { name: 'ทหารปืนไรเฟิล', tech: 5, cost: 40, supply: 3 }, infantry: { name: 'ทหารราบสมัยใหม่', tech: 7, cost: 60, supply: 4 }, digital: { name: 'ทหารราบดิจิทัล', tech: 9, cost: 80, supply: 4 },
+  // role = who beats whom (arms.js ROLES); units without one are foot soldiers
+  cavalry: { name: 'ทัพม้าและช้างศึก', role: 'shock', tech: 2, cost: 14 }, dragoon: { name: 'ทหารม้าติดปืน', role: 'shock', tech: 3, cost: 32 }, lancer: { name: 'ทหารม้าไรเฟิล', role: 'shock', tech: 5, cost: 50 }, tankette: { name: 'รถถังรุ่นแรก', role: 'shock', tech: 7, cost: 80, supply: 4, fuel: .1 }, armor: { name: 'กองพลยานเกราะ', role: 'shock', tech: 9, cost: 100, supply: 4, fuel: .1 },
+  pike: { name: 'ทหารหอกยาว', role: 'anti', tech: 2, cost: 10 }, stakes: { name: 'ทหารปืนแนวขวาก', role: 'anti', tech: 3, cost: 25 }, mgun: { name: 'หมู่ปืนกลหนัก', role: 'anti', tech: 5, cost: 40 }, atgun: { name: 'ปืนต่อสู้รถถัง', role: 'anti', tech: 7, cost: 60, supply: 4 }, atgm: { name: 'จรวดต่อสู้รถถัง', role: 'anti', tech: 9, cost: 90, supply: 4 },
+  cannon: { name: 'ปืนใหญ่สนาม', role: 'guns', tech: 3, cost: 35 }, howitzer: { name: 'ปืนใหญ่บรรจุท้าย', role: 'guns', tech: 5, cost: 55 }, spg: { name: 'ปืนใหญ่อัตตาจร', role: 'guns', tech: 7, cost: 75, supply: 4 }, mlrs: { name: 'จรวดหลายลำกล้อง', role: 'guns', tech: 9, cost: 110, supply: 4 },
 };
 // supply: months an army lasts outside friendly land before it starts to waste away; a mixed army goes by its worst unit (invented units: by their tech)
 export const supplyOf = (st, a) => Math.min(...Object.keys(a.units).map(u => { const t = unitOf(st, u); return t?.supply ?? Math.min(4, Math.max(1, Math.floor((t?.tech || 2) / 2))); }));
@@ -198,7 +202,7 @@ export const RULES = { truceDays: 1825, armySpeed: 20, monthDays: 30, marchDays:
   seaLoss: .3, fleetClash: .05, blockadeTax: .7,
   // battles of squadrons (seaFights): a day's fire sinks seaKill of an equal foe and never more than seaDay of any side; a side breaks at seaBreak of its first strength; sailing squadrons meet within seaMeet km; a ship hits and stands shipTech times better for every step of tech, guns with rounds shipVolley times harder; a gun ship burns shipAmmo rounds a day; crew men a ship; shipWood timber a hull in the traveller's town;
   // a realm at war sends foeShips times our ships (at least foeShipsMin, at most half its own) and rests seaRest days after a defeat
-  seaKill: .1, seaDay: .3, seaBreak: .4, seaMeet: 100, shipVolley: 8, shipAmmo: .5, airFuel: .5, shipNew: .25, crewShip: 10, shipWood: 10, foeShips: 1.5, foeShipsMin: 3, seaRest: 180,
+  seaKill: .1, seaDay: .3, seaBreak: .4, seaMeet: 100, shipVolley: 8, shipAmmo: .5, airFuel: .5, shipNew: .25, drill: .05, landDay: .1, crewShip: 10, shipWood: 10, foeShips: 1.5, foeShipsMin: 3, seaRest: 180,
   goodTrade: 4, goodFood: .25, ironDiscount: .3,
   // trade routes: a ship on a route pays tradeShip a month, more the farther it sails (× 1 + km/tradeFar, at most tradeFarMax) and × tradeMix when the two ports sell different goods; tradeCap ships a route; the other port's realm earns tradeShare of it
   tradeShip: .25, tradeCap: 10, tradeFar: 1500, tradeFarMax: 3, tradeMix: 1.5, tradeShare: .5,
@@ -257,7 +261,7 @@ export const PRICE = { ships: (co, n) => Math.ceil(n * RULES.shipCost * dear(co,
   work: (co, s, k) => Math.ceil(BUILDINGS[k].cost * ((s.b[k] || 0) + 1) * dear(co, k) * RULES.workPer * Math.max(.4, 1 - RULES.toolCut * (co.fx?.smithy || 0)) * (co.know?.tools ? .8 : 1)),
   // what the player's realm must have in stock to build: wood for everything but the first sawmill, stone as well for forts, later-age buildings and every level above 1
   mats: (co, s, k) => { const B = BUILDINGS[k], lv = (s.b[k] || 0) + 1, n = B.cost * lv; return k === 'sawmill' && lv === 1 ? {} : { wood: n, ...(k !== 'quarry' && (lv > 1 || B.tech || k === 'fort') ? { stone: Math.ceil(n / 2) } : {}) }; },
-  recruit: (co, u, men) => Math.ceil(men / 1000 * u.cost * (u.tech >= 3 && co.goods?.includes('iron') ? 1 - RULES.ironDiscount : 1) * (u.tech >= 3 ? Math.max(.5, 1 - .1 * (co.fx?.foundry || 0) - (co.guns ? RULES.gunsDiscount : 0)) : 1) * perksOf(co).recruit * (co.know?.drill ? .85 : 1)) };
+  recruit: (co, u, men) => Math.ceil(men / 1000 * u.cost * (u.role === 'shock' && u.tech < 7 && co.goods && !co.goods.some(g => g === 'horses' || g === 'elephants') ? RULES.importCost : 1) * (u.tech >= 3 && co.goods?.includes('iron') ? 1 - RULES.ironDiscount : 1) * (u.tech >= 3 ? Math.max(.5, 1 - .1 * (co.fx?.foundry || 0) - (co.guns ? RULES.gunsDiscount : 0)) : 1) * perksOf(co).recruit * (co.know?.drill ? .85 : 1)) };
 // what a level of a building needs in the realm's goods: iron past the old crafts (level 4+, or a building of tech 5+), coal for the heaviest (level 6+, or tech 7+)
 export const matsFor = (B, lv) => [(lv > RULES.maxLevel || B.tech >= 5) && 'iron', (lv > 5 || B.tech >= 7) && 'coal'].filter(Boolean);
 // buildings live in a settlement; level 1-3; effects are per level
@@ -308,7 +312,7 @@ export const BUILDINGS = {
 // ponytail: forts stay at maxLevel, the siege rules are written for walls 0 to 3
 export const maxLv = (co, k) => RULES.maxLevel + (k === 'fort' ? 0 : Math.floor(Math.max(0, (co?.tech?.land || 2) - 2) / RULES.techPerLevel) + (co?.know?.plan ? 1 : 0));
 // unit types: the built-in ones plus those a realm invented through a project (st.units, recruitable only by their inventor)
-export const unitOf = (st, u) => UNIT_TYPES[u] || st.units?.[u];
+export const unitOf = (st, u) => st.units?.[u] || UNIT_TYPES[u]; // a realm's own invention first: an old save may have used an id that is built in today
 export const kind = s => s.pop < 2000 ? 'village' : s.pop < 10000 ? 'town' : 'city';
 export const capOf = s => RULES.villageCap + Object.entries(s.b).reduce((n, [k, l]) => n + (BUILDINGS[k].cap || 0) * l, 0);
 const NAMES = ['ใหม่', 'นา', 'ทุ่ง', 'ไร่', 'สวน', 'โคก', 'หนอง', 'ท่า', 'ดอน', 'บึง', 'เขา', 'ป่า', 'คลอง', 'โพธิ์', 'ไผ่', 'ตาล'];
@@ -484,7 +488,11 @@ const natureOf = a => NATURE[a.general?.trait] || { hit: 1, take: 1 }, takeOf = 
 export const wet = (st, a) => a.wet != null && st.day - a.wet <= RULES.wetDays;
 const ferry = (st, geo, a, from, to) => { if (geo.adj[from].find(e => e[0] === to)?.[2]) a.wet = st.day; };
 // a general adds 10% per skill level
-export const strength = (st, side) => side.reduce((n, a) => n + (wet(st, a) ? RULES.wetHit : 1) * goodBonus(st, a.owner) * (1 + .1 * (a.general?.skill || 0)) * natureOf(a).hit * Object.entries(a.units).reduce((m, [u, v]) => m + v * fire(st, a, u) * 1.3 ** (unitOf(st, u).tech - 2), 0), 0);
+// with the foe's armies also by who beats whom (arms.js): foot against foot is the plain sum
+const powers = (st, side) => { const out = { foot: 0, shock: 0, anti: 0, guns: 0 }; for (const a of side) { const k = (wet(st, a) ? RULES.wetHit : 1) * goodBonus(st, a.owner) * (1 + .1 * (a.general?.skill || 0)) * natureOf(a).hit; for (const [u, v] of Object.entries(a.units)) out[roleOf(unitOf(st, u))] += k * v * fire(st, a, u) * 1.3 ** (unitOf(st, u).tech - 2); } return out; };
+export const rolesOf = (st, side) => { const out = { foot: 0, shock: 0, anti: 0, guns: 0 }; for (const a of side) for (const [u, v] of Object.entries(a.units)) out[roleOf(unitOf(st, u))] += v; return out; };
+const blows = (st, side, foe) => strike(powers(st, side), rolesOf(st, foe)); // how hard side hits each kind of the foe
+export const strength = (st, side, foe) => sumOf(foe ? blows(st, side, foe) : powers(st, side));
 // ---------- diplomacy: opinion −100…100 per pair, alliances (both ways), vassals (co.overlord), peace offers waiting for the player ----------
 const pairKey = (a, b) => a < b ? a + '|' + b : b + '|' + a;
 export const opinion = (st, a, b) => st.rel?.[pairKey(a, b)] || 0;
@@ -932,7 +940,7 @@ export function step(st, geo) {
     const men = {}, home = (id, i) => { const c = st.provinces[i].controller; return c === id || allies(st, id).includes(c); };
     for (const a of st.armies) { const away = a.goal == null && !home(a.owner, a.prov); // ponytail: scripted campaigns carry their own supply
       a.abroad = away ? (a.abroad || 0) + 1 : 0; const co = st.countries[a.owner];
-      if (away && a.abroad > supplyOf(st, a) && !seaFed(st, geo, a)) { const cut = !geo.adj[a.prov].some(([j]) => home(a.owner, j)), dry = a.units.armor && !co.goods?.includes('oil');
+      if (away && a.abroad > supplyOf(st, a) && !seaFed(st, geo, a)) { const cut = !geo.adj[a.prov].some(([j]) => home(a.owner, j)), dry = fuelUse(st, a) > 0 && !co.goods?.includes('oil');
         const f = 1 - RULES.attrition * (cut ? 2 : 1) * (monsoon(st, geo.seats[a.prov]) ? 2 : 1) * (dry ? 2 : 1) * (co.goods?.some(g => GOODS[g][2] === 'food') ? .5 : 1); for (const u in a.units) a.units[u] = Math.max(1, Math.round(a.units[u] * f)); }
       men[a.owner] = (men[a.owner] || 0) + armyCost(a, away); delete a.road; }
     for (const p of st.provinces) p.pop = Math.round(p.pop * (1 + RULES.popGrowth));
@@ -999,6 +1007,15 @@ export function step(st, geo) {
 
 // One battle round per province per day between hostile armies. Stateless: whoever is there today fights,
 // so armies marching in join and armies that retreat drop out. ponytail: one pair of sides per province (no alliances yet)
+// the best unit of a kind a realm run by the game can raise today, or undefined
+const bestUnit = (st, id, role) => { const co = st.countries[id]; return Object.keys(UNIT_TYPES).filter(u => { const U = UNIT_TYPES[u]; return roleOf(U) === role && U.tech <= co.tech.land && !lacks(co, U.tech).length && (U.tech < 3 || ammoOf(st, id) > 0) && (!U.fuel || fuelOf(st, id) > 0); }).sort((a, b) => UNIT_TYPES[b].tech - UNIT_TYPES[a].tech)[0]; };
+// an idle army of such a realm retrains RULES.drill of its foot soldiers a month towards the realm's own style: the same men, never a better weapon, the dearer kit is paid for
+// ponytail: this is also how armies of old saves and of scripted history get their cavalry and guns
+function drill(st, id, co) {
+  for (const a of st.armies) { if (a.owner !== id || a.path || a.retreat || a.battle) continue; const foot = Object.keys(a.units).filter(u => UNIT_TYPES[u] && roleOf(UNIT_TYPES[u]) === 'foot').sort((x, y) => a.units[y] - a.units[x])[0]; if (!foot) continue;
+    const to = {}; for (const k of RK) if (k !== 'foot') { const u = Object.keys(UNIT_TYPES).filter(u => roleOf(UNIT_TYPES[u]) === k && UNIT_TYPES[u].tech <= UNIT_TYPES[foot].tech && (!UNIT_TYPES[u].fuel || fuelOf(st, id) > 0)).sort((x, y) => UNIT_TYPES[y].tech - UNIT_TYPES[x].tech)[0]; if (u && UNIT_TYPES[u].tech >= 3 === UNIT_TYPES[foot].tech >= 3) to[k] = u; }
+    const men = armyMen(a), w = Object.keys(to).length && lacking(id, rolesOf(st, [a]), Object.keys(to)); if (!w || w[1] < .02) continue; const n = Math.min(Math.round(men * Math.min(w[1], RULES.drill)), a.units[foot] - 1), pay = Math.max(0, PRICE.recruit(co, UNIT_TYPES[to[w[0]]], n) - PRICE.recruit(co, UNIT_TYPES[foot], n));
+    if (n < 10 || co.treasury < pay * 2) continue; co.treasury -= pay; a.units[foot] -= n; a.units[to[w[0]]] = (a.units[to[w[0]]] || 0) + n; } }
 function battles(st, geo, ev) {
   const fought = new Set(), at = new Map();
   for (const a of st.armies) if (!a.retreat) { if (!at.has(a.prov)) at.set(a.prov, []); at.get(a.prov).push(a); }
@@ -1009,8 +1026,9 @@ function battles(st, geo, ev) {
     const d = owners.find(o => here.some(a => atWar(st, o, a.owner))); if (!d) continue;
     const def = here.filter(a => a.owner === d), att = here.filter(a => atWar(st, d, a.owner));
     const fortMul = d === p.controller ? 1 / (1 + RULES.fortDefense * p.fort) / (landOf(geo, prov).def ?? 1) : 1, ra = Math.floor(rnd(st) * 10), rd = Math.floor(rnd(st) * 10);
-    const hitD = Math.round(strength(st, att) * luck(ra) * fortMul * RULES.killRate), hitA = Math.round(strength(st, def) * luck(rd) * RULES.killRate);
-    const lost = [wound(att, Math.round(hitA * takeOf(att))), wound(def, Math.round(hitD * takeOf(def)))]; let ammo = 0;
+    // a day never takes more than landDay of a side; both sides are slowed by the same factor (as at sea), so who beats whom still shows when both have modern guns
+    const raw = [[att, def, luck(rd)], [def, att, luck(ra) * fortMul]].map(([l, foe, k]) => { const at = blows(st, foe, l); return { l, at, hit: sumOf(at) * k * RULES.killRate * takeOf(l) }; }), slow = Math.min(1, RULES.landDay / Math.max(...raw.map(x => x.hit / (x.l.reduce((n, a) => n + armyMen(a), 0) || 1))));
+    const lost = raw.map(x => wound(st, x.l, Math.round(x.hit * slow), x.at)); let ammo = 0;
     // ทัพปราบเป็นทัพเดียวที่ยกมาครั้งเดียว: คนที่ตายในศึกหักจากโควตา ไม่มีชุดใหม่มาแทนไม่รู้จบ (hero.js ตั้ง quota และเลิกศึกเมื่อเหลือน้อย)
     for (const [side, foe, n] of [[att, def, lost[0]], [def, att, lost[1]]]) { const q = st.countries[side[0].owner]?.quota, f = foe[0].owner; if (q?.[f]) q[f] = Math.max(1, q[f] - n); }
     for (const a of [...att, ...def]) { const S = st.countries[a.owner]?.stock, n = S?.ammo > 0 ? Math.min(S.ammo, gunMen(st, a) * RULES.ammoPer) : 0; burn(st, a, ev); if (!n) continue; S.ammo -= n; if (a.owner === st.player) ammo += n; if (S.ammo <= 0) ev.push({ t: 'dry', by: a.owner, prov }); }
@@ -1024,11 +1042,12 @@ function battles(st, geo, ev) {
   }
   return fought;
 }
-// spread casualties over a side by size and unit type; morale drops with the share lost
-function wound(side, hit) {
+// spread casualties over a side by size and by how hard the foe hits each kind (at); morale drops with the share lost
+function wound(st, side, hit, at) {
+  const m = rolesOf(st, side), all = sumOf(at) || 1, rate = u => { const k = roleOf(unitOf(st, u)); return at[k] / all / (m[k] || 1); };
   const men = side.reduce((n, a) => n + armyMen(a), 0); if (!men) return 0; hit = Math.min(hit, men); let lost = 0;
   for (const a of side) {
-    for (const u of Object.keys(a.units)) { const k = Math.min(a.units[u], Math.round(hit * a.units[u] / men)); a.units[u] -= k; lost += k; if (!a.units[u]) delete a.units[u]; }
+    for (const u of Object.keys(a.units)) { const k = Math.min(a.units[u], Math.round(hit * a.units[u] * rate(u))); a.units[u] -= k; lost += k; if (!a.units[u]) delete a.units[u]; }
     a.morale = Math.max(0, a.morale - RULES.moraleHit * hit / men - RULES.moraleDaily);
   }
   return lost;
@@ -1089,14 +1108,14 @@ function ai(st, geo, ev) {
       for (const [u, v] of Object.entries(a.units)) b.units[u] = (b.units[u] || 0) + v; b.general ??= a.general; a.units = {}; } st.armies = st.armies.filter(a => Object.keys(a.units).length); }
     const men = st.armies.reduce((n, a) => n + (a.owner === id ? armyMen(a) : 0), 0), pop = st.provinces.reduce((n, p) => n + (p.owner === id ? p.pop : 0), 0) + st.settlements.reduce((n, t) => n + (st.provinces[t.prov].owner === id ? t.pop : 0), 0);
     if (co.treasury > 50 && co.manpower > 1000 && men < pop * .04 && (id !== st.player || st.wars.some(w => w.includes(id)))) { // ponytail: standing armies stay under 4% of the people // the player's own draft is left for the player in peacetime
-      const unit = ['armor', 'infantry', 'rifles', 'musket', 'levy'].find(u => UNIT_TYPES[u].tech <= co.tech.land && !lacks(co, UNIT_TYPES[u].tech).length && (UNIT_TYPES[u].tech < 3 || ammoOf(st, id) > 0)), men = Math.min(RULES.aiRecruit, Math.floor(co.manpower / 2), Math.floor(co.treasury / 2 / UNIT_TYPES[unit].cost * 1000));
+      const own = rolesOf(st, st.armies.filter(a => a.owner === id)), unit = bestUnit(st, id, id === st.player ? 'foot' : lacking(id, own, RK.filter(k => bestUnit(st, id, k)))[0]), men = Math.min(RULES.aiRecruit, Math.floor(co.manpower / 2), Math.floor(co.treasury / 2 / UNIT_TYPES[unit].cost * 1000));
       const open = held.filter(i => !st.provinces[i].siege); if (open.length) command(st, geo, { type: 'recruit', by: id, prov: open.includes(co.capital) ? co.capital : open[0], unit, men });
     }
     co.fleet = Math.max(co.fleet || 0, co.ships); // the biggest fleet it ever had is what it rebuilds to, 20 hulls at a time
     const lost = co.fleet - co.ships - (co.squads || []).reduce((n, q) => n + valOf(q) - q.n, 0) - st.queue.reduce((n, q) => n + (q.kind === 'ships' && q.by === id ? q.n : 0), 0), port = held.find(i => geo.seats[i].coast && !st.provinces[i].siege);
     if (lost > 0 && port != null && co.treasury > 100) command(st, geo, { type: 'ships', by: id, prov: port, n: Math.min(20, lost) });
     if (id !== st.player && !foes().length) aiDeals(st, geo, id, co, held, ev); if (id === st.player && co.steward && co.treasury > RULES.stewardMin) buildNext(st, geo, id, co);
-    march(st, geo, id);
+    if (id !== st.player) drill(st, id, co); march(st, geo, id);
   }
 }
 // AI realms in peace, one act a month at most: get to know a neighbour, then a trade pact, then ships or caravans; a fat treasury builds.
@@ -1329,7 +1348,7 @@ export function orderGuide(st, geo) {
   const me = st.player, co = st.countries[me], named = geo.seats.map((x, i) => i).filter(i => geo.seats[i].name);
   const name = i => geo.seats[i].name || st.settlements.find(t => t.prov === i)?.name || 'ชนบทใกล้' + geo.seats[named.reduce((b, j) => dist(geo.seats[j], geo.seats[i]) < dist(geo.seats[b], geo.seats[i]) ? j : b, named[0])].name; // ponytail: O(n) per filler named
   return [`คำสั่งที่ใช้ได้ (ตอบเป็นบล็อก \`\`\`orders [ ... ] \`\`\` ฝ่าย ${me} เท่านั้น จังหวัดใส่เป็น id ได้):`,
-    '{"type":"move","army":ID,"to":"จังหวัด"} · {"type":"retreat","army":ID} · {"type":"recruit","prov":"จังหวัด","unit":"' + [...Object.keys(UNIT_TYPES), ...Object.keys(st.units || {}).filter(u => !st.units[u].by || st.units[u].by === me)].filter(u => unitOf(st, u).tech <= co.tech.land).join('|') + '","men":N} (ยูนิตอื่นต้องรอเทคสูงขึ้นหรือวิจัยด้วย project)',
+    '{"type":"move","army":ID,"to":"จังหวัด"} · {"type":"retreat","army":ID} · {"type":"recruit","prov":"จังหวัด","unit":"' + [...Object.keys(UNIT_TYPES), ...Object.keys(st.units || {}).filter(u => !st.units[u].by || st.units[u].by === me)].filter(u => unitOf(st, u).tech <= co.tech.land).join('|') + '","men":N} (ยูนิตอื่นต้องรอเทคสูงขึ้นหรือวิจัยด้วย project; ม้าและรถถังชนะทหารราบ หน่วยสกัดชนะม้าและรถถัง ทหารราบชนะหน่วยสกัด ปืนใหญ่ชนะทหารราบกับหน่วยสกัดแต่แพ้ม้าและรถถัง)',
     ...(campOf(st, geo, me) ? [`{"type":"camp","lon":X,"lat":Y} ย้ายค่ายหลวงทั้งค่ายไปตั้งที่ใหม่ (คนไม่เกิน ${RULES.campPop} · วันละ ${RULES.campSpeed} กม. · ทัพในค่ายไปด้วย · ตั้งในแดนคนอื่นได้แต่เขาจะไม่พอใจ)${co.move ? ` · กำลังย้าย ถึงวัน ${co.move.due}` : ''} · "ย้ายค่าย/รื้อค่าย/อพยพไป…" = camp`] : []),
     '{"type":"found","lon":X,"lat":Y,"name":"ชื่อ"} · {"type":"build","settlement":ID,"building":"farm|market|barracks|fort|hospital"} (เมืองละ 1 อย่างต่อครั้ง) · {"type":"ships","prov":"จังหวัด","n":N,"hull":"fast|heavy|raider|carrier"} (เรือเร็ว ชนะเรือซุ่ม · เรือใหญ่ ชนะเรือเร็ว · เรือซุ่ม ชนะเรือใหญ่ · เรือบรรทุกเครื่องบิน เทค 7) · {"type":"trade","prov":"เมืองท่าของเรา","to":"เมืองท่าปลายทาง","n":จำนวนเรือ (0 = เลิก)}',
     '{"type":"declare","target":"ฝ่าย"} (ถ้าเสียเปรียบระบบจะขอ "confirm":true) · {"type":"peace","target":"ฝ่าย","annex":true|false} หรือเรียกเป็นรายเมือง {"type":"peace","target":"ฝ่าย","provs":["จังหวัด",...]} (ได้ไม่เกินจำนวนเมืองที่ยึดได้สุทธิ · สันติภาพทุกแบบ = สงบศึก 5 ปี) · {"type":"project","id":"a-z","name":"ชื่อ","tech":N,"needs":["musket","barracks"]} (needs = ยูนิต/อาคารที่ต้องมีอยู่แล้วก่อนเริ่ม ไม่ใช่สิ่งที่จะได้ ปกติไม่ต้องใส่)',
