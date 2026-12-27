@@ -1846,7 +1846,7 @@ function frame(t) {
   for (const st of state.sites) { const a = anim.sites[st.id]; if (!a) continue; if (midA > .5 && st.status === 'burning' && Math.random() < .3) { const [lo, la] = sitePos(a), j = townR(st, a) / s; emit(lo + (Math.random() - .5) * j, la + (Math.random() - .5) * j, Math.random() < .3 ? 'ember' : 'black'); } if (nearA > .01) drawCity(st, a, nearA); drawPin(st, a, midable(st) ? 1 - sstep(96, 104, s) : 1 - nearA); }
   drawTaskRings(); drawFleets(); drawFx(dt);
   if (fogAnim.length) buildFog();
-  if (fogInView()) drawRaster(WR, fog, 1); // ponytail: pixel-edged fog, bilinear scaling a full-screen layer every frame halves fps on tablets
+  if (fogInView()) drawRaster(WR, fog, 1, s * RES_W > 3); // ขอบหมอกเนียนเมื่อช่องหนึ่งใหญ่กว่า 3 จุดจอ (ซูมใกล้กว่านั้นเดิมเห็นเป็นบล็อกสี่เหลี่ยม)
   drawLabels(sstep(14, 30, s)); drawFactionLabels(farA); drawCounters(); drawCaravans(); drawHero(); drawTrek();
   drawClouds(cloudA, dt);
   requestAnimationFrame(frame);
