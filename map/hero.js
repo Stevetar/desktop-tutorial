@@ -2,8 +2,9 @@
 // pure: ไม่มี DOM ไม่แตะ state ของ sim เลย ตัวละครเก็บใน sim.hero (JSON ล้วน) และมี RNG ของตัวเอง
 // โลก (รบ ล้อมเมือง ทัพเรือ) จึงเดินเหมือนเดิมทุกประการไม่ว่าผู้เล่นจะทำอะไร
 // ตัวละครแตะโลกทางเดียว: ตั้งเมืองของตัวเอง (ครึ่งล่างของไฟล์) ซึ่งทำให้เกิดฝ่ายใหม่ id 'hero' ที่ใช้ระบบรบ ล้อมเมือง และคำสั่งเดิมทั้งหมด
-import { migrate, removeRealm, addRealm, command, route, edge, like, opinion, atWar, armyMen, allies, RULES, landOf, monsoon, might, TREE, studyBlock, studyMats, BUILDINGS, gunMen, canArm, gearDays, armedAll, spareArms, fuelUse, fuelOf, missionScore, provIn, PRICE, UNIT_TYPES, dist, lacks as lacks0 } from './sim.js';
-import { mul, plus, realmMe, nature, ITEMS, BASE } from './persona.js';
+import { migrate, removeRealm, addRealm, command, route, edge, like, opinion, atWar, armyMen, allies, RULES, landOf, monsoon, might, TREE, studyBlock, studyMats, BUILDINGS, gunMen, canArm, gearDays, armedAll, spareArms, fuelUse, fuelOf, missionScore, provIn, PRICE, UNIT_TYPES, FUTURE, homePort, dist, lacks as lacks0 } from './sim.js';
+import { mul, plus, power, realmMe, nature, ITEMS, BASE } from './persona.js';
+import { RK, roleOf } from './arms.js';
 
 export const MONTH = 30, ACTS = 2, LIVING = 4, TRADE_CAP = 500, RICE = 40;
 // need = ชื่อเสียงขั้นต่ำที่จะเข้าหาได้
@@ -159,7 +160,7 @@ export function monthEnd(h, day = 0) {
   debts(h, day); if (day > 0 && day % 360 === 0) { if (kin(h, day)) return null; homeYear(h, day); if (h.event) { h.acts = ACTS; return h.event; } }
   const cost = living(h), hungry = h.money < cost; if (!hungry) h.money -= cost; else { h.money = 0; apply(h, { fame: -2 }); note(h, day, 'เงินไม่พอกิน ต้องขอข้าววัด (ชื่อเสียง -2)'); }
   if (survive(h, day, hungry)) { h.hp = 60; kin(h, day, true); if (h.dead) return null; }
-  h.acts = h.pos ? Math.min(ACTS, h.acts + 1) : ACTS; gearUp(h); if (h.kit.includes('solar')) h.charge = Math.min(100, h.charge + KIT.solar);
+  h.acts = h.pos ? Math.min(ACTS, h.acts + 1) : ACTS; gearUp(h); if (h.kit.includes('solar')) h.charge = Math.min(100, h.charge + KIT.solar); h.charge = clamp(h.charge + power(h), 0, 100);
   livelihood(h, day);
   // เดินบนแผนที่จริง (h.pos): ฉากมาจาก scene() แทนการสุ่มรายเดือน
   if (rnd(h) < .4 && !h.pos) { const ids = Object.keys(EVENTS).filter(id => open(h, id) && id !== h.last); if (ids.length) h.event = h.last = ids[int(h, 0, ids.length - 1)]; }
@@ -261,9 +262,16 @@ export function settle(st, og, geo, factions, h) {
   setStage(st, h, T.stage || 'town'); if (!T.self) T.posts = [];
   if (T.mode === 'vassal') { co.overlord = TOWN.lord; co.tribute = TOWN.tribute; like(st, id, TOWN.lord, 10); }
   else { if (st.countries[TOWN.lord]) like(st, id, TOWN.lord, -10); if (T.host && T.host !== TOWN.lord && st.countries[T.host]) like(st, id, T.host, -50); }
+  unload(st, geo, h);
   if (T.stage === 'camp') return { ok: true, text: note(h, st.day, `ค่าย${T.name}ตั้งเสร็จแล้ว มีแค่คุณกับ${h.ai?.name || 'สหาย AI'} ยังไม่มีใครรับรองว่าที่นี่เป็นเมือง`) };
   return { ok: true, text: note(h, st.day, `${T.name}ตั้งเสร็จแล้ว คุณเป็นเจ้าเมือง${T.mode === 'vassal' ? ' ขึ้นกับกรุงศรีอยุธยา' : 'อิสระ'}`) };
 }
+// อาวุธหนักที่พกมา (persona.js unit, ship): มีที่ให้อยู่แล้วก็เข้ากองทัพหรือกองเรือจริง พร้อมกระสุนสองชุดและเชื้อเพลิงหนึ่งถัง หลังจากนั้นใช้กติกาเดียวกับทัพอื่น
+export function unload(st, geo, h) { const co = st.countries[TOWN.id]; if (!co || !h.kit) return;
+  for (const i of [...h.kit]) { const { unit, ship } = ITEMS[i] || {}; if (!unit && !ship || ship && homePort(st, geo, TOWN.id) < 0) continue; h.kit = h.kit.filter(k => k !== i); co.arms ??= Object.fromEntries(RK.map(k => [k, 0]));
+    if (unit) { const [u, n] = unit, a = { id: st.nextId++, owner: TOWN.id, prov: co.capital, units: { [u]: n }, morale: 1, path: null, km: 0 }; st.armies.push(a); co.arms[roleOf(FUTURE[u])] += n * 2; (co.stock ??= {}).fuel = (co.stock.fuel || 0) + Math.ceil(fuelUse(st, a) * RULES.fuelKit); }
+    else { const [c, n] = ship; co.ships += n; (co.kinds ??= {})[c] = (co.kinds[c] || 0) + n; co.arms.guns += n * 6 * RULES.shipKit; }
+    note(h, st.day, `${ITEMS[i].name}ประจำการที่${h.town.name}แล้ว`); } }
 // การยอมรับ 0-100 ต่อฝ่ายหนึ่ง · ponytail: ใช้ค่าความสัมพันธ์รายคู่ของ sim (ลดเดือนละ 1 เอง) แทนค่าใหม่
 export const recog = (st, id) => clamp(opinion(st, TOWN.id, id), 0, 100);
 ACTIONS.envoy = { name: '✉ ส่งทูต', hint: `${TOWN.envoy} บาท เพิ่มการยอมรับจากฝ่ายนั้น`, can: (h, who, st) => !h.town?.live ? 'ต้องมีเมืองก่อน' : !st?.countries[who] ? 'ไม่พบฝ่ายนั้น' : atWar(st, TOWN.id, who) ? 'กำลังรบกันอยู่' : h.money < TOWN.envoy && `ต้องมีเงิน ${TOWN.envoy}`,
@@ -401,7 +409,7 @@ export function townMonth(st, geo, h) {
   GEO = geo;
   const T = h.town, co = st.countries[TOWN.id]; if (!T?.live) return; if (co) co.ruler = h.name;
   if (!co || !st.provinces.some(p => p.owner === TOWN.id)) { T.live = false; T.lost = true; if (st.player === TOWN.id) st.player = null; return note(h, st.day, `${T.name}ไม่ใช่ของคุณอีกแล้ว คุณกลับเป็นสามัญชน`); }
-  if (h.me) co.me = realmMe(h);
+  if (h.me) co.me = realmMe(h); unload(st, geo, h);
   sell(st, h);
   fiefMonth(st, h);
   if (T.self) co.manpower = Math.max(co.manpower, TOWN.self.bots + Math.round((st.settlements.find(t => t.prov === co.capital && t.seat)?.pop || 0) * TOWN.self.call) - st.queue.reduce((n, q) => n + (q.by === TOWN.id && q.men || 0), 0));

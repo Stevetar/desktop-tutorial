@@ -325,7 +325,10 @@ export const BUILDINGS = {
 // ponytail: forts stay at maxLevel, the siege rules are written for walls 0 to 3
 export const maxLv = (co, k) => RULES.maxLevel + (k === 'fort' ? 0 : Math.floor(Math.max(0, (co?.tech?.land || 2) - 2) / RULES.techPerLevel) + (co?.know?.plan ? 1 : 0));
 // unit types: the built-in ones plus those a realm invented through a project (st.units, recruitable only by their inventor)
-export const unitOf = (st, u) => st.units?.[u] || UNIT_TYPES[u]; // a realm's own invention first: an old save may have used an id that is built in today
+// what the hero may bring from the future (persona.js ITEMS unit): it fights by the same formulas but nobody in this age can raise more of it.
+// might = one of them hits like that many and is as hard to kill, only while there is fuel: 300 robots beat some 3,000 muskets and are scrap without fuel
+export const FUTURE = { xrobot: { name: 'หุ่นรบ AI', tech: 10, cost: 200, supply: 4, fuel: .05, might: 4 }, xtank: { name: 'รถถังไร้คนขับ', role: 'shock', tech: 10, cost: 250, supply: 4, fuel: .1, might: 5 } };
+export const unitOf = (st, u) => st.units?.[u] || UNIT_TYPES[u] || FUTURE[u]; // a realm's own invention first: an old save may have used an id that is built in today
 export const kind = s => s.pop < 2000 ? 'village' : s.pop < 10000 ? 'town' : 'city';
 export const capOf = s => RULES.villageCap + Object.entries(s.b).reduce((n, [k, l]) => n + (BUILDINGS[k].cap || 0) * l, 0);
 const NAMES = ['ใหม่', 'นา', 'ทุ่ง', 'ไร่', 'สวน', 'โคก', 'หนอง', 'ท่า', 'ดอน', 'บึง', 'เขา', 'ป่า', 'คลอง', 'โพธิ์', 'ไผ่', 'ตาล'];
@@ -345,7 +348,7 @@ export function newGame(geo, factions, { seed = 1771, player = 'fort' } = {}) {
 }
 export const armyMen = a => Object.values(a.units).reduce((n, v) => n + v, 0);
 export const load = (n, free) => Math.max(.4, 1 - RULES.marchDrag * Math.log10(Math.max(1, n / free)));
-export const motor = a => Object.keys(a.units).length > 0 && Object.keys(a.units).every(u => UNIT_TYPES[u]?.fuel); // headlights: only an army all on vehicles keeps going at night, the foot soldiers beside them must sleep
+export const motor = a => Object.keys(a.units).length > 0 && Object.keys(a.units).every(u => (UNIT_TYPES[u] || FUTURE[u])?.fuel); // headlights: only an army all on vehicles keeps going at night, the foot soldiers beside them must sleep
 export const marchSpeed = a => RULES.armySpeed * load(armyMen(a), RULES.marchFree) * (motor(a) ? RULES.nightRoad : 1);
 const byLand = (geo, i, j) => geo.adj[i].some(e => e[0] === j), paceOf = (geo, a) => byLand(geo, a.prov, a.path[0]) ? marchSpeed(a) : RULES.armySpeed; // an army rests at night (armySpeed is a day with its night's rest)
 // what an army costs a month, in treasury
@@ -540,7 +543,9 @@ const volleyOf = (k, full) => RULES.dry + (full - RULES.dry) * k;
 export const fuelUse = (st, a) => Object.entries(a.units).reduce((m, [u, v]) => m + v * (unitOf(st, u).fuel || 0), 0);
 export const fuelOf = (st, id = st.player) => st.countries[id]?.stock?.fuel || 0;
 const burn = (st, a, ev) => { const use = fuelUse(st, a), S = st.countries[a.owner]?.stock; if (!use || !(S?.fuel > 0)) return; S.fuel = Math.max(0, S.fuel - use); if (!S.fuel) ev.push({ t: 'dry', what: 'fuel', by: a.owner, prov: a.prov }); };
-const fire = (st, a, u, K) => { const U = unitOf(st, u); return (U.tech < 3 ? 1 : volleyOf(K[roleOf(U)], RULES.volley)) * (U.fuel && fuelOf(st, a.owner) <= 0 ? RULES.stall : 1); };
+const fire = (st, a, u, K) => { const U = unitOf(st, u); return (U.tech < 3 ? 1 : volleyOf(K[roleOf(U)], RULES.volley)) * (U.fuel && fuelOf(st, a.owner) <= 0 ? RULES.stall : U.might || 1); };
+// how much less a side of machines suffers
+export const armour = (st, l) => { let n = 0, m = 0; for (const a of l) for (const [u, v] of Object.entries(a.units)) { n += v; m += v * (fuelOf(st, a.owner) > 0 && unitOf(st, u).might || 1); } return n ? n / m : 1; };
 // a general's nature (the user's rule: the player gives no orders in battle, the outcome is the tech and the general): hit = how hard his army strikes, take = how much it suffers.
 // He gains a skill level every RULES.genXp battle days up to RULES.genMax. A general from an old save has no trait and fights as before. Numbers are starting values
 export const NATURE = { bold: { name: 'ใจร้อน', hit: 1.2, take: 1.15, say: 'สั่งบุกทันทีไม่รอดูเชิง' }, calm: { name: 'สุขุม', hit: 1, take: .85, say: 'ตั้งแนวมั่นแล้วค่อยขยับ' }, wary: { name: 'ระวังตัว', hit: .9, take: .75, say: 'สั่งรักษาแนว ไม่ยอมเสียคนโดยไม่จำเป็น' } };
@@ -829,7 +834,7 @@ export function command(st, geo, c) {
     }
     case 'recruit': { // { by, prov, unit, men }
       const co = st.countries[c.by], u = unitOf(st, c.unit), p = st.provinces[c.prov], men = Math.round(c.men);
-      if (!co || !u || !p) return no('คำสั่งเกณฑ์ไม่ครบ');
+      if (!co || !u || !p) return no('คำสั่งเกณฑ์ไม่ครบ'); if (FUTURE[c.unit] === u) return no('ของจากอนาคต ยุคนี้สร้างเพิ่มไม่ได้');
       if (u.by && u.by !== c.by) return no('ยูนิตนี้เป็นของฝ่ายอื่น');
       if (p.controller !== c.by) return no('เกณฑ์ได้เฉพาะในจังหวัดที่เราควบคุม'); if (p.siege) return no('เมืองถูกล้อมอยู่ เกณฑ์คนไม่ได้');
       if (!(men >= 100)) return no('เกณฑ์ขั้นต่ำ 100 นาย');
@@ -1117,7 +1122,7 @@ function battles(st, geo, ev) {
     const def = here.filter(a => a.owner === d), att = here.filter(a => atWar(st, d, a.owner));
     const fortMul = d === p.controller ? 1 / (1 + RULES.fortDefense * p.fort) / (landOf(geo, prov).def ?? 1) : 1, ra = Math.floor(rnd(st) * 10), rd = Math.floor(rnd(st) * 10);
     // a day never takes more than landDay of a side; both sides are slowed by the same factor (as at sea), so who beats whom still shows when both have modern guns
-    const raw = [[att, def, luck(rd) * shoreGuns(st, def, prov) * nightK(st, def, d !== p.controller)], [def, att, luck(ra) * fortMul * shoreGuns(st, att, prov) * nightK(st, att, true)]].map(([l, foe, k]) => { const at = blows(st, foe, l); return { l, at, hit: sumOf(at) * k * RULES.killRate * takeOf(l) * meOf(st.countries[l[0].owner], 'take') }; }), slow = Math.min(1, RULES.landDay / Math.max(...raw.map(x => x.hit / (x.l.reduce((n, a) => n + armyMen(a), 0) || 1))));
+    const raw = [[att, def, luck(rd) * shoreGuns(st, def, prov) * nightK(st, def, d !== p.controller)], [def, att, luck(ra) * fortMul * shoreGuns(st, att, prov) * nightK(st, att, true)]].map(([l, foe, k]) => { const at = blows(st, foe, l); return { l, at, hit: sumOf(at) * k * RULES.killRate * takeOf(l) * armour(st, l) * meOf(st.countries[l[0].owner], 'take') }; }), slow = Math.min(1, RULES.landDay / Math.max(...raw.map(x => x.hit / (x.l.reduce((n, a) => n + armyMen(a), 0) || 1))));
     const lost = raw.map(x => wound(st, x.l, Math.round(x.hit * slow), x.at)); let ammo = 0;
     // ทัพปราบเป็นทัพเดียวที่ยกมาครั้งเดียว: คนที่ตายในศึกหักจากโควตา ไม่มีชุดใหม่มาแทนไม่รู้จบ (hero.js ตั้ง quota และเลิกศึกเมื่อเหลือน้อย)
     for (const [side, foe, n] of [[att, def, lost[0]], [def, att, lost[1]]]) { const q = st.countries[side[0].owner]?.quota, f = foe[0].owner; if (q?.[f]) q[f] = Math.max(1, q[f] - n); }
