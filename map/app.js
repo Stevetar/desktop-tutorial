@@ -278,11 +278,11 @@ let mapPick = null;
 function order(c) { const r = command(sim, geo, { by: sim.player, ...c }); toast([r.ok ? `✓ สั่งแล้ว${r.days ? ` เสร็จใน ${r.days} วัน` : ''}${r.cost ? ` (คลัง -${r.cost})` : ''}${r.ferry ? ` · ต้องลงเรือข้ามแม่น้ำ ${r.ferry} ครั้ง (ช้าลงครั้งละ ${SR.ferryKm / SR.armySpeed} วัน และขึ้นฝั่งแล้วแรงเหลือ ${SR.wetHit * 100}% จนได้พัก ${SR.wetDays} วัน)` : ''}` : '✗ ' + r.reason, ...(r.note ? [r.note] : [])]); if (r.ok) { saveSim(); commitSim(false); } return r; }
 // the drawn coast is finer than the rule map: a tap the rule map calls sea, on the drawn beach or just off it, moves to the nearest land of the rule map (within 0.24°), so towns can stand on the shore
 const shore = (lon, lat) => { if (geo.provAt(lon, lat) >= 0) return [lon, lat]; for (let r = .04; r <= .24; r += .04) for (let k = 0; k < 16; k++) { const x = lon + Math.cos(k * Math.PI / 8) * r, y = lat + Math.sin(k * Math.PI / 8) * r; if (geo.provAt(x, y) >= 0) return [x, y]; } return [lon, lat]; };
-const pickMap = (hint, fn) => { mapPick = fn; setRunning(false); $('info').hidden = true; toast([hint + ' (แตะปุ่มเมนูเพื่อยกเลิก)']); };
+const pickMap = (hint, fn, free) => { mapPick = fn; fn.free = free; setRunning(false); $('info').hidden = true; toast([hint + ' (แตะปุ่มเมนูเพื่อยกเลิก)']); };
 $('bCamp').onclick = () => pickMap('⛺ แตะแผนที่ตรงที่จะย้ายค่ายไป', (lon, lat) => { const r = command(sim, geo, { type: 'camp', by: sim.player, lon, lat }); toast([r.ok ? `⛺ รื้อค่ายออกเดินทาง ถึงใน ${r.days} วัน` : '✗ ' + r.reason, ...(r.note ? [r.note] : [])]); if (r.ok) { saveSim(); commitSim(false); } });
 function pickTap(x, y) {
   const fn = mapPick, lon = cam.lon + (x - W / 2) / cam.s, lat = cam.lat - (y - H / 2) / cam.s; mapPick = null;
-  if (fogged(lon, lat)) return toast(['✗ ตรงนั้นยังอยู่ในหมอก']); fn(+lon.toFixed(3), +lat.toFixed(3));
+  if (!fn.free && fogged(lon, lat)) return toast(['✗ ตรงนั้นยังอยู่ในหมอก']); fn(+lon.toFixed(3), +lat.toFixed(3));
 }
 // diplomacy on another realm's town card (war stays a chat order: it asks for confirmation when we are weaker)
 function talkActs(id) {
@@ -473,7 +473,7 @@ function renderHero() {
     const cap = sim.settlements.find(t => t.prov === co.capital && t.seat), way = (k, label, cls) => btn(label, () => { const r = foundTown(sim, geo, h, k); if (r.ok) { heroFound = false; toast(['🏘 ' + r.text]); } heroSay(r); }, cls);
     town = el('details'); town.open = true; town.append(el('summary', `🏕 ค่าย${T.name} · คน ${fmt(cap?.pop || 0)} · แรงงาน ${fmt(co.manpower)} · 🪵 ${Math.floor(co.stock?.wood || 0)} 🪨 ${Math.floor(co.stock?.stone || 0)} · สุขภาพ ${h.hp ?? 100}`),
       el('small', 'ยังเป็นค่าย ไม่มีข้าราชการ คุณต้องหาเลี้ยงตัวและสั่งสร้างเองทุกหลัง หิวหรือป่วยหนักถึงตายได้', 'dim'),
-      (() => { const d = campDen(sim, geo, h); return d ? el('small', `⚔ ซ่องโจรใกล้${simName(d.i)} ${d.n} คน ห่าง ${d.km} กม.${d.at != null ? ` จะมาอีกราว ${Math.max(0, d.at - sim.day)} วัน` : ''} · คนเฝ้าค่ายตอนนี้ ${d.guard} คน (แรงงานที่ไม่ได้ไปก่อสร้าง ทหาร และป้อม)`, d.guard >= d.n ? 'adv' : 'dis') : el('small', 'ไม่มีซ่องโจรในระยะที่มาถึงค่ายได้', 'dim'); })(),
+      (() => { const d = campDen(sim, geo, h); return d ? el('small', `⚔ ซ่องโจรใกล้${simName(d.i)} ${d.n} คน ห่าง ${d.km} กม.${d.at != null ? ` จะมาอีกราว ${Math.max(0, d.at - sim.day)} วัน` : ''} · กำลังเฝ้าค่ายตอนนี้ ${d.guard} (ชาวค่าย คนคุ้มกัน ทหาร และป้อม หุ่นแรงงานสู้ไม่เป็น)`, d.guard >= d.n ? 'adv' : 'dis') : el('small', 'ไม่มีซ่องโจรในระยะที่มาถึงค่ายได้', 'dim'); })(),
       row(btn('🔨 สร้างในค่าย', () => openWorks()), btn('🏘 สถาปนาเป็นเมือง', () => { heroFound = !heroFound; renderHero(); }, 'gold')),
       ...(heroFound ? [way('self', 'ตั้งเอง อิสระเต็มที่ แต่กรุงศรีจะมาทวงส่วยในหนึ่งฤดู'), way('recog', `ขอให้กรุงศรีรับรอง ถวายของกำนัล ${TOWN.recogGift} บาท ไม่ถูกทวงส่วย`, h.money < TOWN.recogGift ? 'far' : null), way('vassal', `ขอขึ้นกับกรุงศรี ส่งส่วย ${TOWN.tribute * 100}% ได้การคุ้มครอง`)] : []));
   }
@@ -497,6 +497,7 @@ function renderHero() {
   // the town and the realm: who holds an office (only their matters reach the audience), and the step up to a realm
   if (co && !camp(h) && town?.append) { const P = T.posts;
     if (P) town.append(row(el('small', `🎖 ข้าราชการ ${P.length}/${postCap(h)} (เรื่องของตำแหน่งที่ว่างไม่มีใครนำมาเสนอ):`), ...JOBS.filter(w => w !== 'wang' || T.stage === 'realm').map(w => btn(P.includes(w) ? `✓ ${officer(sim, h, w)} (${moodOf(h, w).name} · ใจ ${Math.round(loyalOf(h, w))})` : postName(h, w).trim(), () => heroSay(appoint(sim, h, w)), 'hrel' + (P.includes(w) ? ' on' : '')))));
+    if (T.stage !== 'realm' && co.overlord) town.append(row(btn(`👑 ขอให้${cname(co.overlord)}ยกขึ้นเป็นอาณาจักรประเทศราช ถวายของกำนัล ${TOWN.rajGift} บาท (ยังส่งส่วยต่อ)`, () => heroSay(crown(sim, geo, h, 'raj')), h.money < TOWN.rajGift ? 'far' : 'gold')));
     if (T.stage !== 'realm' && !co.overlord) town.append(row(btn('👑 สถาปนาเป็นอาณาจักร', () => { heroFound = !heroFound; renderHero(); }, 'gold'), ...(heroFound ? [btn('ประกาศเอง กรุงศรีจะถือเป็นกบฏและยกทัพมาในหนึ่งฤดู', () => { const r = crown(sim, geo, h, 'self'); if (r.ok) heroFound = false; heroSay(r); }), btn(`ขอให้กรุงศรีรับรอง ถวายของกำนัล ${TOWN.crownGift} บาท`, () => { const r = crown(sim, geo, h, 'recog'); if (r.ok) heroFound = false; heroSay(r); }, h.money < TOWN.crownGift ? 'far' : null)] : [])));
     else if (T.stage === 'realm') { const vs = vassals(sim); town.append(el('small', `👑 อาณาจักร${T.name} · คุณเป็นกษัตริย์ · ${vs.length ? `เมืองขึ้น: ${vs.map(k => cname(k).replace(/\s*\(.*\)/, '')).join(' ')} (ส่งส่วยทุกเดือน)` : 'ยังไม่มีเมืองขึ้น แตะเมืองของแคว้นอื่นแล้วส่งคณะทูตให้เขามาขึ้นกับเรา (ต้องแข็งกว่าเขา 3 เท่า หรือชนะศึก)'}${vs.length && !P?.includes('wang') && P ? ' · ยังไม่มีเสนาบดีกรมวังคอยดูเมืองขึ้น' : ''}`, 'adv')); } }
   // people (befriend + talk) fold away by default so the panel leaves the map visible on a phone
@@ -901,9 +902,9 @@ function tickSim(dt) {
   if (SIM) {
     if (!sim.player && !sim.hero || sim.hero?.event || sim.hero?.aud?.open) return setRunning(false);
     simDay += dt * speed / daySec(); anT += dt * 1000 * speed;
-    let moved = false, big = null; for (let k = 0; k < 10 && sim.day < Math.floor(simDay) && !(war && war.end != null); k++) { step(sim, geo); big = chronicle(sim, geo).find(e => e.id) || big; moved = true; campDay(); if (heroDay()) break; }
+    const mail0 = sim.mail?.length || 0; let moved = false, big = null; for (let k = 0; k < 10 && sim.day < Math.floor(simDay) && !(war && war.end != null); k++) { step(sim, geo); big = chronicle(sim, geo).find(e => e.id) || big; moved = true; campDay(); if (heroDay()) break; }
     if (sim.hero) big = sim.hero.event;
-    if (big || sim.log.at(-1)?.day === sim.day && ['offer', 'envoy', 'mail'].includes(sim.log.at(-1).t) && sim.log.at(-1).target === sim.player) { setRunning(false); if (sim.envoy || sim.mail?.length) openEnvoy(true); } // history and peace offers stop the clock so the player can answer
+    if (big || (sim.mail?.length || 0) > mail0 || sim.log.at(-1)?.day === sim.day && ['offer', 'envoy', 'mail'].includes(sim.log.at(-1).t) && sim.log.at(-1).target === sim.player) { setRunning(false); if (sim.envoy || sim.mail?.length) openEnvoy(true); } // history and peace offers stop the clock so the player can answer
     simDay = Math.min(simDay, sim.day + 1);
     if (moved) { commitSim(true); if (sim.day - simSaved >= SR.monthDays) saveSim(); warWatch(); }
     return;
@@ -1039,9 +1040,9 @@ function worksLines() { const co = sim.countries[sim.player], out = []; if (!co)
   const fu = mine.reduce((n, a) => n + fuelUse(sim, a), 0); if (fu) line(`🛢 เชื้อเพลิง ${fmt(Math.floor(fuelOf(sim)))} ยานเกราะใช้วันละ ${fmt(fu)} ตอนเดินทัพหรือรบ พอได้อีก ${Math.floor(fuelOf(sim) / fu)} วัน`, fuelOf(sim) > 0 ? 'adv' : 'dis'); return out; }
 function openWorks() { const box = $('envoySheet'); if (!sim.countries[sim.player]) return; box.hidden = false; $('goodsSheet').hidden = $('powerSheet').hidden = $('logSheet').hidden = true; const inCamp = camp(sim.hero || {}), co = sim.countries[sim.player], t = inCamp && sim.settlements.find(x => x.prov === co.capital && x.seat); $('envoyTitle').textContent = inCamp ? 'ค่าย: สั่งสร้างและคลัง' : 'โรงงานและคลัง (ดูอย่างเดียว)'; box.style.background = '#10151f'; $('toasts').replaceChildren();
   // in the camp the player orders every building himself (no officers yet): the same build order and prices as the town card
-  const builds = t ? Object.entries(BLD).filter(([k, B]) => (B.tech || 0) <= co.tech.land && (t.b[k] || 0) < maxLv(co, k)).map(([k, B]) => { const b = el('button', `🏗 ${B.name}${t.b[k] ? ' ' + (t.b[k] + 1) : ''} (👷 ${PRICE.work(co, t, k)}${Object.entries(PRICE.mats(co, t, k)).map(([g, n]) => ` ${MAT_ICON[g]} ${n}`).join('')} · ${B.days} วัน)`, 'hrel'); b.onclick = () => { box.hidden = true; heroMin = true; renderHero(); Object.assign(cam, { fly: null, lon: t.lon, lat: t.lat, s: Math.max(cam.s, CAMP_ZOOM) });
+  const builds = t ? Object.entries(BLD).filter(([k, B]) => (B.tech || 0) <= co.tech.land && (t.b[k] || 0) < maxLv(co, k)).map(([k, B]) => { const b = el('button', `🏗 ${B.name}${t.b[k] ? ' ' + (t.b[k] + 1) : ''} (👷 ${PRICE.work(co, t, k)}${Object.entries(PRICE.mats(co, t, k)).map(([g, n]) => ` ${MAT_ICON[g]} ${n}`).join('')} · ${B.days} วัน)`, 'hrel'); b.disabled = PRICE.work(co, t, k) > co.manpower || Object.entries(PRICE.mats(co, t, k)).some(([g, n]) => (co.stock?.[g] || 0) < n); b.onclick = () => { box.hidden = true; heroMin = true; renderHero(); Object.assign(cam, { fly: null, lon: t.lon, lat: t.lat, s: Math.max(cam.s, CAMP_ZOOM) });
       pickMap(`แตะที่ว่างในค่ายเพื่อวาง${B.name}`, (lon, lat) => { const far = Math.hypot((lon - t.lon) * Math.cos(t.lat * Math.PI / 180), lat - t.lat) * 111;
-        if (far > CAMP_KM || !dryAt(lon, lat)) { toast([far > CAMP_KM ? `✗ ไกลจากค่ายเกินไป (ไม่เกิน ${CAMP_KM} กม.)` : '✗ ตรงนั้นเป็นน้ำ']); return openWorks(); } order({ type: 'build', settlement: t.id, building: k, at: [lon, lat] }); }); }; return b; }) : [];
+        if (far > CAMP_KM || !dryAt(lon, lat)) { toast([far > CAMP_KM ? `✗ ไกลจากค่ายเกินไป (ไม่เกิน ${CAMP_KM} กม.)` : '✗ ตรงนั้นเป็นน้ำ']); return openWorks(); } order({ type: 'build', settlement: t.id, building: k, at: [lon, lat] }); }, true); }; return b; }) : [];
   $('envoyBody').replaceChildren(...worksLines(), ...builds); }
 function openTree() { const box = $('envoySheet'), co = sim.countries[sim.player]; if (!co) return; box.hidden = false; $('goodsSheet').hidden = $('powerSheet').hidden = $('logSheet').hidden = true; $('envoyTitle').textContent = `วิชาการ · เทค ${co.tech.land}`; box.style.background = '#10151f'; $('toasts').replaceChildren();
   const doing = sim.queue.find(q => q.kind === 'study' && q.by === sim.player), out = [el('small', `🪵 ไม้ ${Math.floor(co.stock?.wood || 0)} · 🪨 หิน ${Math.floor(co.stock?.stone || 0)} · ศึกษาได้ทีละวิชา`)];
