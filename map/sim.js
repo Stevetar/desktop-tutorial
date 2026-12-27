@@ -276,6 +276,11 @@ export function studyBlock(st, by, id) { const co = st.countries[by], T = TREE[i
   for (const [k, lv] of Object.entries(T.need)) if (!st.settlements.some(s => (s.b[k] || 0) >= lv && st.provinces[s.prov].controller === by)) return `ต้องมี${BUILDINGS[k].name}ระดับ ${lv}`;
   if (id === 'era') { const lack = lacks(co, co.tech.land + 1); if (lack.length) return `ยุคถัดไปต้องมี${lack.join(' และ ')}ก่อน (ยึดหรือค้าขาย)`; }
   const need = studyMats(co, id), short = Object.keys(need).filter(g => (co.stock?.[g] || 0) < need[g]); return short.length ? `วัตถุดิบไม่พอ: ${short.map(g => `${STOCK[g]} ${need[g]}`).join(' ')}` : null; }
+// what to do about a missing material, from what the realm really has: its maker works already (wait), is being built (wait), or is not there yet (build it)
+const MAKER = { wood: 'sawmill', stone: 'quarry' };
+export function getMat(st, by, g) { const k = MAKER[g], B = BUILDINGS[k], own = st.settlements.filter(s => st.provinces[s.prov].controller === by), lv = own.reduce((n, s) => n + (s.b[k] || 0), 0), q = st.queue.find(q => q.kind === 'build' && q.by === by && q.building === k && q.due > st.day);
+  if (lv) return `รอ${B.name}ส่ง${STOCK[g]} เดือนละ ${B.out[1] * lv * (st.countries[by].know?.[{ wood: 'forestry', stone: 'masonry' }[g]] ? 1.5 : 1)}`;
+  return q ? `รอ${B.name}สร้างเสร็จในอีก ${Math.ceil(q.due - st.day)} วัน` : `ต้องสร้าง${B.name}ก่อน`; }
 export const STOCK = { wood: 'ไม้', stone: 'หิน', ammo: 'กระสุน', fuel: 'เชื้อเพลิง' };
 export const BUILDINGS = {
   farm: { name: 'ไร่นา', cost: 15, days: 60, cap: 5000, growth: 1 },
@@ -786,7 +791,7 @@ export function command(st, geo, c) {
       if (st.queue.some(q => q.kind === 'build' && q.settlement === s.id)) return no('เมืองนี้กำลังก่อสร้างอยู่');
       const hands = c.by === st.player, cost = hands ? 0 : PRICE.build(co, s, c.building), men = hands ? PRICE.work(co, s, c.building) : 0;
       const need = hands ? PRICE.mats(co, s, c.building) : {}, have = co.stock ??= {}, short = Object.keys(need).filter(g => (have[g] || 0) < need[g]);
-      if (short.length) return no(`วัตถุดิบไม่พอ: ${short.map(g => `${STOCK[g]} ${need[g]} (มี ${Math.floor(have[g] || 0)})`).join(' ')} · ${short.includes('wood') ? 'สร้างโรงเลื่อยก่อน' : 'สร้างบ่อหินก่อน'}`);
+      if (short.length) return no(`${B.name}ระดับ ${(s.b[c.building] || 0) + 1} วัตถุดิบไม่พอ: ${short.map(g => `${STOCK[g]} ${need[g]} (มี ${Math.floor(have[g] || 0)})`).join(' ')} · ${short.map(g => getMat(st, c.by, g)).join(' · ')}`);
       if (c.building && B.hand && !hands) return no('สร้างได้เฉพาะฝ่ายผู้เล่น'); if (B.good && co.goods && !co.goods.includes(B.good)) return no(`${B.name}ต้องมี${GOODS[B.good][0]}ก่อน (คุมแหล่ง หรือซื้อผ่านเรือค้าหรือคาราวาน)`);
       if (hands ? co.manpower < men : co.treasury < cost) return no(hands ? `แรงงานไม่พอ (ต้องใช้ ${men} คน มี ${Math.floor(co.manpower)})` : `เงินไม่พอ (ต้องใช้ ${cost})`);
       const days = Math.round(B.days * fast(co) / (1 + RULES.techBuild * Math.max(0, co.tech.land - 2)) * (co.know?.rig ? .7 : 1)); co.treasury -= cost; co.manpower -= men; for (const g in need) have[g] -= need[g]; if (Array.isArray(c.at)) (s.spot ??= {})[c.building] = [+c.at[0], +c.at[1]]; st.queue.push({ kind: 'build', by: c.by, settlement: s.id, building: c.building, start: st.day, due: st.day + days, ...(men ? { men } : {}) });
