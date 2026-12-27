@@ -184,19 +184,21 @@ export const scenePrompt = (h, scene, said, out) => `คุณเป็นผู
 
 เล่าให้สิ่งที่ผู้เล่นทำนำไปสู่ผลนี้อย่างสมเหตุสมผล ห้ามเพิ่มของ รางวัล ความเสียหาย หรือตัวละครสำคัญที่ผลไม่ได้บอก ไม่ต้องบอกตัวเลข ตอบเป็นข้อความล้วน ไม่มีหัวข้อ`;
 // edge = โอกาสที่บวกให้ทางเลือกนี้ (จากการพิมพ์เอง) มีผลกับทุกสูตรโอกาสระหว่างการตัดสินครั้งนี้เท่านั้น
+// ทีละเรื่อง (ผู้ใช้แจ้งบั๊ก 27 ธ.ค.: เรื่องใหม่ขึ้นทับเรื่องที่กำลังอ่าน): ทุกที่ที่จะเปิดเหตุการณ์ใช้ ask ถ้ามีเรื่องเปิดอยู่เรื่องใหม่ไปต่อคิวใน h.wait (อยู่ในเซฟ) แล้ว choose0 หยิบเรื่องถัดไปเมื่อตอบเรื่องที่เปิดอยู่
+export const ask = (h, id) => h.event ? ((h.wait ??= []).includes(id) || h.event === id || h.wait.push(id), false) : (h.event = id, true);
 export function choose(h, k, day = 0, st = null, geo = null, edge = 0) { h.edge = edge; try { return choose0(h, k, day, st, geo); } finally { delete h.edge; } }
 function choose0(h, k, day, st, geo) {
   const E = EVENTS[h.event], c = E?.choices[k]; if (!c) return { ok: false, reason: 'ไม่มีตัวเลือกนี้' };
   const no = c.need?.(h, st); if (no) return { ok: false, reason: no };
   const [text, e] = c.odds ? c.odds[rnd(h) < c.odds[0] + (h.edge || 0) ? 1 : 2] : typeof c.e === 'function' ? c.e(st, geo, h) : c.e, id = h.event;
   h.event = null; c.run?.(st, geo, h); if (c.harsh) trust(h, KIT.harsh); if (e.bend && st) bend(st, h, e.bend); h.done.push(id); if (h.done.length > 60) h.done.shift();
-  const d = apply(h, e); return { ok: true, title: E.title, said: text, changes: d ? d.split(' · ') : [], text: note(h, day, `${E.title}: ${text}${d ? ` (${d})` : ''}`) };
+  const d = apply(h, e); h.event ||= !h.dead && h.wait?.shift() || null; return { ok: true, title: E.title, said: text, changes: d ? d.split(' · ') : [], text: note(h, day, `${E.title}: ${text}${d ? ` (${d})` : ''}`) };
 }
 
 // ---------- เมืองของตัวเองและเมืองอิสระ (เอกสารออกแบบหัวข้อเดียวกัน) ตัวเลขเป็นค่าตั้งต้น ยังไม่ได้จูน ----------
 // ทาง 2ก เมืองขึ้น · 2ข อิสระตั้งแต่แรก · ทาง 3 ฉวยจังหวะตอนกรุงศรีอ่อนแอ (ตั้งแบบ 2ข โดยไม่ถูกเรียกส่วย)
 // ponytail: ทาง 1 (เจ้าเมืองแยกตัว) รอระบบยศ · เมืองขึ้นประกาศอิสระทีหลังได้ด้วยสงครามกู้เอกราชของ sim (declare ใส่เจ้าเหนือหัว)
-export const TOWN = { self: { days: 90, bots: 90, house: 5, fame: 2, arm: .1, call: .2, gold: 5 }, money: 1000, folk: 200, rice: 6, days: 180, bribe: 300, favor: 20, nearDays: 15, spot: .05, protect: 40, tribute: .2, fall: 3, parley: 12, force: 1.5, forceMin: 300, season: 90, fine: 50, recogGift: 100, crownGift: 500, rajGift: 200, crownFame: 50, equal: 80, post: 50, postGold: 2, envoy: 50, envoyGain: 5, chest: 100, chestGold: 10, lord: 'ayutthaya', id: 'hero' };
+export const TOWN = { self: { days: 90, bots: 90, house: 5, fame: 2, arm: .1, call: .2, gold: 5 }, money: 1000, folk: 200, rice: 6, days: 180, bribe: 300, favor: 20, nearDays: 15, spot: .05, protect: 40, tribute: .2, fall: 3, parley: 12, force: 1.5, forceMin: 300, season: 90, fine: 50, recogGift: 100, heads: 30, crownGift: 500, rajGift: 200, crownFame: 50, equal: 80, post: 50, postGold: 2, envoy: 50, envoyGain: 5, chest: 100, chestGold: 10, lord: 'ayutthaya', id: 'hero' };
 export const FOREIGN = ['dutch', 'france', 'britain', 'portugal'];
 export const TAX = { low: [.7, 'เบา', .005], mid: [1, 'ปกติ', 0], high: [1.3, 'หนัก', -.01] }, LEVY = { 4: [4, .0025], 6: [6, 0], 8: [8, -.005] };
 // กรุงศรีอ่อนแอ = ไม่มีฝ่ายนี้แล้ว หรือเมืองหลวงตกอยู่ในมือคนอื่น
@@ -368,14 +370,14 @@ export function townMonth(st, geo, h) {
   if (st.countries[TOWN.lord]) (st.countries[TOWN.lord].quota ??= {})[TOWN.id] = Math.max(TOWN.forceMin, Math.round(TOWN.force * st.armies.reduce((n, a) => n + (a.owner === TOWN.id ? armyMen(a) : 0), 0)));
   const war = atWar(st, TOWN.id, TOWN.lord);
   if (T.punish && st.day >= T.punish) { delete T.punish; if (!war && st.countries[TOWN.lord] && !weak(st) && co.overlord !== TOWN.lord) { command(st, geo, { type: 'declare', by: TOWN.lord, target: TOWN.id }); return note(h, st.day, `กรุงศรีประกาศว่า${h.name}เป็นกบฏ และยกทัพมาปราบ${T.name}`); } }
-  if (war) { T.war = (T.war || 0) + 1; if (T.war === TOWN.parley && !h.event) h.event = 'parley'; }
+  if (war) { T.war = (T.war || 0) + 1; if (T.war === TOWN.parley) ask(h, 'parley'); }
   else if (T.war) { T.war = 0; if (T.rebel && !co.overlord) { delete T.rebel; return note(h, st.day, `${T.name}ยืนหยัดต้านทัพปราบของกรุงศรีได้ (${apply(h, { fame: 100 })})`); } }
   if (T.stage === 'camp') { const r = campRaid(st, geo, h); if (r) return r; }
   const lord = st.countries[TOWN.lord]; if (T.stage === 'camp' || T.mode !== 'free' || T.asked || !lord || weak(st) || atWar(st, TOWN.id, TOWN.lord)) return; // a camp is beneath the crown's notice: tribute is asked of towns
   if (recog(st, TOWN.lord) >= TOWN.equal - Math.max(0, legit(h))) { T.asked = true; return note(h, st.day, `กรุงศรียอมรับ${T.name}เป็นบ้านเมืองที่ปกครองตัวเอง`); }
   if (h.rel.voc >= TOWN.protect) return; // ฮอลันดาคุ้มครอง: กรุงศรีลังเลเพราะกระทบการค้า (ponytail: ผู้คุ้มครองยังไม่ขอสิทธิ์เพิ่มรายปี)
   if (!T.known) { const see = (T.near ? 1 : TOWN.spot) * (landOf(geo, co.capital).hide ?? 1); if (see < 1 && rnd(h) >= see) return; T.known = true; T.demand = st.day + 30 * int(h, 1, 3); return note(h, st.day, `ข่าวเรื่อง${T.name}ไปถึงกรุงศรีแล้ว`); }
-  if (st.day >= T.demand && !h.event) { T.asked = true; h.event = 'tribute'; }
+  if (st.day >= T.demand && (st.settlements.find(t => t.prov === co.capital && t.seat)?.pop || 0) >= TOWN.heads) { T.asked = true; ask(h, 'tribute'); } // ponytail: เมืองที่คนยังไม่ถึง TOWN.heads ไม่มีอะไรให้เก็บส่วย ข้าหลวงยังไม่มา
 }
 EVENTS.parley = { auto: true, title: 'กรุงศรีเปิดเจรจา', text: 'ศึกยืดเยื้อมาครบปี ราชทูตจากกรุงศรีมาถึงพร้อมข้อเสนอ: ยอมเป็นเมืองขึ้นที่ปกครองตัวเอง ส่งส่วยตามธรรมเนียม แล้วเลิกแล้วต่อกัน',
   choices: [
@@ -448,7 +450,7 @@ export function serviceMonth(st, geo, h) {
 // ภาษีหนักและเกณฑ์แรงงานมากได้เงินและคนเร็ว แต่ความสงบตก ไพร่หนี ข้าวได้น้อย · ตัวเลขเป็นค่าตั้งต้น
 // ponytail: มีเฉพาะเมืองของผู้เล่น (เก็บใน h.town) เมืองอื่นในโลกไม่มีค่าเหล่านี้ · ไพร่หนี = กำลังพลสำรองรั่วเดือนละ (อัตรา ÷ 12) · ยังไม่มีขุดคลอง ตลาด กรมการ ส่วยแทนแรง
 // work = แรงงานจากกำลังคนของเมืองที่งานก่อสร้างใช้ไป (ผู้ใช้สั่ง: สร้างด้วยมือตัวเอง ไม่ใช้เงิน) · cost = เงิน เหลือเฉพาะการซื้อ (ข้าว)
-export const CARE = { calm0: 60, rice0: 6, riceMax: 24, crop: 13.5, rain: [.6, 1.2], cropLevy: { 4: 1.1, 6: 1, 8: .85 }, hungry: -5, leave: .98, fleeNear: 10, fleeFar: 25, fleeCap: 60, fleeBad: 30,
+export const CARE = { calm0: 60, mend: 1, rice0: 6, riceMax: 24, crop: 13.5, rain: [.6, 1.2], cropLevy: { 4: 1.1, 6: 1, 8: .85 }, hungry: -5, leave: .98, fleeNear: 10, fleeFar: 25, fleeCap: 60, fleeBad: 30,
   levyFlee: { 4: -.5, 6: 0, 8: .5 }, levyCalm: { 4: 2, 6: 0, 8: -1 }, taxCalm: { low: 1, mid: 0, high: -2 }, unrest: 40, unrestFlee: 1, rainWar: 2, warCalm: -1, warRice: .5,
   bandit: 30, banditLoss: .1, revolt: 15, revoltOdds: .2, revoltPop: .9, revoltFame: -10, revoltCalm: 40,
   census: { name: 'สำรวจสักเลกไพร่ ได้ไพร่เข้าบัญชีเพิ่ม แต่ชาวบ้านไม่พอใจ', men: .02, calm: -5, wait: 360 }, patrol: { name: 'ส่งทหารออกปราบโจร บ้านเมืองสงบขึ้น', men: 100, calm: 10, wait: 30 },
@@ -467,7 +469,7 @@ function townCare(st, geo, h, co) {
   if (T.office && T.rice < 3 && co.treasury >= C.grain.cost / 2) { co.treasury -= C.grain.cost / 2; T.rice += C.grain.rice; } // the officials buy grain from the town chest before it runs dry
   if (T.suai) { co.treasury += C.suai.gold * Math.max(1, (cap?.pop || 0) / 1000); co.manpower = Math.round(co.manpower * C.suai.men); }
   if (hungry && !T.starve) note(h, st.day, `ข้าวในยุ้งของ${T.name}หมด ผู้คนอดอยากและเริ่มทิ้งเมือง`); T.starve = hungry;
-  T.calm = clamp(T.calm + C.taxCalm[tax] + C.levyCalm[levy] + (T.office ? C.office.calm : 0) + (T.suai ? C.suai.calm : 0) + (war ? C.warCalm : 0) + (hungry ? C.hungry : 0), 0, 100);
+  T.calm = clamp(T.calm + C.taxCalm[tax] + C.levyCalm[levy] + (T.office ? C.office.calm : 0) + (T.suai ? C.suai.calm : 0) + (war ? C.warCalm : 0) + (hungry ? C.hungry : 0) + (!war && !hungry && T.calm < C.calm0 ? C.mend : 0), 0, 100); // a quiet month mends a little, up to the starting calm
   T.flee = clamp(T.flee + (T.suai ? C.suai.flee : C.levyFlee[levy]) + (T.calm < C.unrest ? C.unrestFlee : 0) + (war && monsoon(st, geo.seats[co.capital]) ? C.rainWar : 0), 0, C.fleeCap);
   co.manpower = Math.round(co.manpower * (1 - T.flee / 1200));
   if (cap && (hungry || T.flee >= C.fleeBad)) cap.pop = Math.max(1, Math.round(cap.pop * C.leave));
@@ -500,7 +502,7 @@ function kin(h, day, force = false) {
   const age = ageOf(h, day); if (!force && rnd(h) >= KIN.sick + Math.max(0, age - KIN.old) * KIN.oldRate - (h.gen ? 0 : KIN.clean)) return false;
   // ผู้บุกเบิกรุ่นแรกที่ยังหนุ่มและไม่มีทายาท: ถ้าสุขภาพเกิน 60 ไข้ประจำปีไม่ฆ่า แต่เหลือ 30 (ตายจริงผ่านสุขภาพหมด) เกมจึงไม่จบเพราะทอยเต๋าครั้งเดียว
   if (!force && !h.gen && age < KIN.old && !h.kids?.length && (h.hp ?? 100) > 60) { h.hp = 30; note(h, day, 'ไข้ป่าเล่นงานหนักจนเกือบไม่รอด ร่างกายทรุดลงมาก พักและกินให้อิ่ม'); return false; }
-  const heir = heirOf(h), old = h.name; elder(h, day, heir); if (!heir) { h.dead = true; h.event = null; h.acts = 0; note(h, day, `${old}ล้มป่วยและสิ้นใจเมื่ออายุ ${age} ปี โดยไม่มีทายาท ตระกูลสิ้นสุดลงเพียงเท่านี้`); return true; }
+  const heir = heirOf(h), old = h.name; elder(h, day, heir); if (!heir) { h.dead = true; h.event = null; h.wait = []; h.acts = 0; note(h, day, `${old}ล้มป่วยและสิ้นใจเมื่ออายุ ${age} ปี โดยไม่มีทายาท ตระกูลสิ้นสุดลงเพียงเท่านี้`); return true; }
   const noble = (h.rank || 0) >= KIN.noble; for (const k of Object.keys(h.rel)) if (h.rel[k] > 0) h.rel[k] = Math.round(h.rel[k] * KIN.rel); for (const k of Object.keys(h.trust || {})) if (h.trust[k] > 0) h.trust[k] = Math.round(h.trust[k] * KIN.rel);
   Object.assign(h, { name: heir.name, born: Math.min(heir.born, day - KIN.adult * 360), money: Math.round(h.money * estate(h)), fame: Math.round(h.fame * (KIN.fame + (heir.school ? HOME.school : 0))) + (noble ? KIN.nobleFame : 0), hands: 0, will: null, kept: false, told: (h.told || 0) + (heir.told ? 1 : 0), rank: 0, patron: null, men: 0, post: null, wife: false, kids: [], gen: (h.gen || 0) + 1, event: null, acts: ACTS, blood: !!heir.royal, merit: 0 });
   note(h, day, `${old}ล้มป่วยและสิ้นใจเมื่ออายุ ${age} ปี ${h.name}${heir.pupil ? 'ศิษย์เอก' : 'ผู้เป็นลูก'}รับช่วงต่อ (เงินเหลือ ${h.money} ชื่อเสียง ${h.fame}${noble ? ' รวมบารมีลูกขุนนาง' : ''})`); return true;
@@ -645,7 +647,7 @@ function courtMonth(st, h) {
     if (co && st.provinces.some(p => p.owner === h.throne)) Object.assign(co, { ruler: h.name, name: `กรุงศรีอยุธยา (${h.name})` });
     else { if (st.player === h.throne) st.player = null; delete h.throne; h.rank = 0; note(h, st.day, 'แผ่นดินสิ้นไปแล้ว คุณหนีออกมาได้ในชุดชาวบ้าน'); } return; }
   if (!co) return;
-  if (st.day % 360 === 90 && !h.event && (h.rank || 0) >= COURT.seat && legit(h) >= THRONE.legit && !h.done.slice(-3).includes('throne')) { h.event = 'throne'; return; }
+  if (st.day % 360 === 90 && (h.rank || 0) >= COURT.seat && legit(h) >= THRONE.legit && !h.done.slice(-3).includes('throne')) { ask(h, 'throne'); return; }
   if (st.day % 360 === 0 && h.bent?.includes('revolution') && !h.coup && (h.court || 0) >= COURT.coup && /นารายณ์/.test(co.ruler || '') && rnd(h) < COURT.coupOdds) {
     Object.assign(co, { name: 'กรุงศรีอยุธยา (สมเด็จพระเพทราชา)', ruler: 'สมเด็จพระเพทราชา', born: 1632 }); h.coup = true; note(h, st.day, 'ขุนนางที่ไม่พอใจมานานหนุนพระเพทราชายึดอำนาจ ประวัติศาสตร์วกกลับมาทางเดิมช้าไปไม่กี่ปี'); }
   if (st.day % 360 === 180 && !h.event && (h.rank || 0) >= COURT.seat && /นารายณ์/.test(co.ruler || '')) { const ids = Object.keys(MOTIONS).filter(id => 'council_' + id !== h.last); h.event = h.last = 'council_' + ids[int(h, 0, ids.length - 1)]; }
@@ -810,7 +812,7 @@ const HOME_ORDER = ['path', 'wed', 'secret', 'will', 'guest', 'rite'];
 function homeYear(h, day) {
   h.now = day; if (h.dead || !(h.wife || h.kids?.length)) return;
   const n = hands(h, day); if (n) note(h, day, `คนในบ้านช่วยกันหาเงินได้ทั้งปี (${apply(h, { money: n * HOME.help })})`);
-  if (h.event) return; const id = HOME_ORDER.find(id => id !== h.lastHome && HOUSE[id].when(h, day)); h.lastHome = id; if (id) { if (id === 'rite') h.riteDay = day; h.event = 'home_' + id; }
+  const id = HOME_ORDER.find(id => id !== h.lastHome && HOUSE[id].when(h, day)); h.lastHome = id; if (id) { if (id === 'rite') h.riteDay = day; ask(h, 'home_' + id); }
 }
 
 // ---------- เล่าเรื่องทีละฉาก (Tell a Story) ----------
@@ -875,7 +877,7 @@ export function cues(st, h) {
   return Object.keys(CUES).filter(id => st.day - (seen[id] ?? -1e9) >= STORY.again && !(camp(h) && /^(a_|s_(office|canal|census|temple|flee)$)/.test(id))).map(id => ({ id, why: CUES[id](h, st) })).filter(c => c.why);
 }
 // ยกเรื่องหนึ่งขึ้นมาให้ตัดสินใจ (id ต้องมาจาก cues) เก็บสภาพจริงไว้ใน h.why ให้หน้าจอและ AI ใช้
-export function raise(st, h, id) { const c = cues(st, h).find(c => c.id === id); if (!c) return null; h.seen[id] = h.beat = st.day; h.why = c.why; return h.event = h.last = id; }
+export function raise(st, h, id) { const c = cues(st, h).find(c => c.id === id); if (!c || h.event) return null; h.seen[id] = h.beat = st.day; h.why = c.why; return h.event = h.last = id; }
 // ไม่มี AI: เรื่องเร่งด่วนที่สุดก่อน
 export const scene = (st, h) => { const c = cues(st, h)[0]; return c ? raise(st, h, c.id) : null; };
 // AI วิเคราะห์สถานการณ์: เลือกเรื่องจากรายการที่เกมยืนยันว่าเป็นจริง แล้วเขียนบทเปิดฉาก ห้ามแต่งเรื่องนอกรายการ
@@ -899,7 +901,7 @@ export const tellPrompt = (h, st) => { const E = EVENTS[h.event]; return `คุ
 เรื่องที่ผ่านมา (เก่าไปใหม่):
 ${h.log.slice(-5).map(l => '- ' + l.text).join('\n') || '- เพิ่งมาถึงยุคนี้'}
 ฉากนี้: ${sceneOf(h, E, st)}
-ทางเลือกที่ผู้เล่นจะได้เห็น: ${E.choices.map(c => c.label).join(' / ')}
+${h.town?.live && st?.countries[TOWN.id] ? `บ้านเมืองของผู้เล่น: ${h.town.name} มีคนอยู่ ${st.settlements.find(t => t.prov === st.countries[TOWN.id].capital && t.seat)?.pop || 1} คน (ห้ามเขียนถึงชาวบ้าน คลอง ท่าน้ำ หรือสิ่งก่อสร้างที่ไม่มีในข้อมูลนี้)\n` : ''}ทางเลือกที่ผู้เล่นจะได้เห็น: ${E.choices.map(c => c.label).join(' / ')}
 
 ห้ามเปลี่ยนข้อเท็จจริงของฉาก ห้ามตัดสินใจแทนผู้เล่น ห้ามบอกผลของทางเลือก จบตรงที่ผู้เล่นต้องตัดสินใจ ตอบเป็นข้อความล้วน ไม่มีหัวข้อ`; };
 
@@ -908,7 +910,7 @@ ${h.log.slice(-5).map(l => '- ' + l.text).join('\n') || '- เพิ่งมา
 // ผู้เล่นรับเรื่องได้ AUD.orders เรื่อง เรื่องที่เหลือถูกเมิน: ความสงบของเมือง −AUD.calm ต่อเรื่อง ใจของคนนั้น −AUD.snub และครั้งหน้าเขามาก่อนพร้อมทวง (สภาพจริงของเรื่องก็ยังแย่ลงเองในโลก)
 // ponytail: ใจของขุนนาง (h.aud.loyal) ตอนนี้แค่จำและแสดง ยังไม่มีผลอื่น ต่อเมื่อทำระบบขุนนาง · ไม่มีการสุ่ม ไม่มีปุ่มจบตา · ตัวเลขเป็นค่าตั้งต้น
 // quit = ใจต่ำกว่านี้ลาออก (แม่ทัพทิ้งทัพ) เมืองเสียความสงบ quitCalm · ammoDays = กระสุนเหลือน้อยกว่ารบกี่วันจึงมาทูล · gift/cheer = เงินรางวัลหลังชนะ/ปลอบขวัญหลังแพ้
-export const AUD = { every: 90, orders: 2, seats: 4, snub: 10, thank: 5, calm: 3, loyal0: 60, army: 200, quit: 30, quitCalm: 10, ammoDays: 10, gift: 30, cheer: 20, glad: 15, devoted: 85 };
+export const AUD = { every: 90, orders: 2, seats: 4, snub: 10, thank: 5, calm: 3, loyal0: 60, army: 200, quit: 30, quitCalm: 10, ammoDays: 10, gift: 30, cheer: 20, glad: 15, devoted: 85, calmSmall: 1 };
 const FIRST = ['a_lost', 'a_won', 'a_strike', 'a_vassal', 'a_ammo', 'a_fuel', 'a_arsenal', 'a_fief', 'a_envoy', 'a_levy', 'a_join', 'a_found'], STAY = ['ai', 'kin', 'folk'], NAMES = ['ทองอิน', 'บุญเรือง', 'มั่น', 'สา', 'คำ', 'จันดี', 'เพิ่ม', 'อ่ำ', 'ศรี', 'แก้ว', 'ทิม', 'ปาน'];
 export const OFFICERS = { general: 'นายกอง', granary: 'นายยุ้ง', clerk: 'สมุห์บัญชี', abbot: 'หลวงพ่อ', mason: 'นายช่าง', elder: 'ขุน', wang: 'ขุนวัง', folk: 'ผู้ใหญ่บ้าน', kin: 'คนในเรือน', ai: 'สหาย AI' };
 const SEAT = { calling: 'ai', s_war: 'general', s_grain: 'granary', s_flee: 'clerk', s_temple: 'abbot', s_office: 'elder', s_canal: 'mason', s_census: 'clerk', s_rally: 'folk', s_rice: 'granary', s_marry: 'kin', s_pupil: 'kin', a_arsenal: 'general', a_ammo: 'general', a_strike: 'general', a_won: 'general', a_lost: 'general', a_saw: 'mason', a_quarry: 'mason', a_smithy: 'mason', a_study: 'ai', a_general: 'general', a_fuel: 'mason', a_need: 'mason', a_vassal: 'wang', a_envoy: 'wang', a_levy: 'general', a_join: 'wang', a_fief: 'wang', a_found: 'wang' };
@@ -951,22 +953,22 @@ function strike(st, geo, h) {
 }
 // เมืองขึ้นของเราเอง: ได้มาทางการทูตเดิม (sim.js คำสั่ง mission ask 'vassal': ต้องแข็งกว่า 3 เท่า หรือชนะศึก) ส่งส่วยให้เราทุกเดือนตามกติกาเดิม
 // แข็งเมืองตามสภาพจริง: เมืองขึ้นที่ความสัมพันธ์ต่ำกว่า VASSAL.sour หรือกำลังเกิน VASSAL.strong ของเรา จะถูกกรมวังนำมาเสนอ ถูกเมินครบ VASSAL.snubs ครั้ง (หรือขู่ทั้งที่เราอ่อนกว่า) เขาเลิกขึ้นกับเรา
-export const VASSAL = { sour: 0, strong: .7, snubs: 2, gift: 80, warm: 25, cow: 2, over: 4, levy: .05 };
+export const VASSAL = { sour: 0, strong: .7, snubs: 2, gift: 80, warm: 25, cow: 2, over: 4, levy: .05, km: 1200, woo: 120, warmTo: 80 };
 let GEO = null; // ponytail: the matters below need the map but cues only get (h, st); townMonth leaves the map here every month, so nothing is offered in the first days after a reload
 // a realm weaker than a quarter of our army, inside the map, that we could ask to come under us: first a greeting, then the ask once the mission would pass with a gift we can afford
-const envoyPick = (h, st) => { const co = st.countries[TOWN.id], me = might(st, TOWN.id); if (!GEO || h.town.stage !== 'realm' || !me || st.queue.some(q => q.kind === 'mission' && q.by === TOWN.id)) return null; const gift = Math.min(VASSAL.gift, Math.floor(h.money / 2));
-  return Object.keys(st.countries).filter(k => k !== TOWN.id && !st.countries[k].overlord && co.overlord !== k && !atWar(st, k, TOWN.id) && might(st, k) * VASSAL.over <= me && st.provinces.some((p, i) => p.owner === k && provIn(GEO, i)))
-    .map(k => ({ k, r: me / Math.max(1, might(st, k)), known: !!(co.known?.includes(k) || allies(st, TOWN.id).includes(k)), sc: missionScore(st, GEO, TOWN.id, k, 'vassal', { gift }) })).sort((a, b) => b.sc.score - a.sc.score)
-    .map(c => c.known ? c.sc.ok && { ...c, ask: 'vassal', gift } : h.money >= RULES.missionGift * 2 && { ...c, ask: 'greet', gift: RULES.missionGift }).find(Boolean) || null; };
+const envoyPick = (h, st) => { const co = st.countries[TOWN.id], me = might(st, TOWN.id); if (!GEO || h.town.stage !== 'realm' || !me || st.queue.some(q => q.kind === 'mission' && q.by === TOWN.id)) return null; const gift = Math.min(VASSAL.gift, Math.floor(h.money / 2)), cap = GEO.seats[co.capital];
+  return Object.keys(st.countries).filter(k => k !== TOWN.id && !st.countries[k].overlord && co.overlord !== k && !atWar(st, k, TOWN.id) && might(st, k) * VASSAL.over <= me && dist(cap, GEO.seats[st.countries[k].capital]) <= VASSAL.km && st.provinces.some((p, i) => p.owner === k && provIn(GEO, i)))
+    .map(k => ({ k, km: dist(cap, GEO.seats[st.countries[k].capital]), r: me / Math.max(1, might(st, k)), o: opinion(st, k, TOWN.id), known: !!(co.known?.includes(k) || allies(st, TOWN.id).includes(k)), sc: missionScore(st, GEO, TOWN.id, k, 'vassal', { gift }) })).sort((a, b) => a.km - b.km)
+    .map(c => !c.known ? h.money >= RULES.missionGift * 2 && { ...c, ask: 'greet', gift: RULES.missionGift } : c.sc.ok ? { ...c, ask: 'vassal', gift } : c.o < VASSAL.warmTo && h.money >= VASSAL.woo * 2 && { ...c, ask: 'gift', gift: VASSAL.woo }).find(Boolean) || null; };
 // the kingdom grows two ways (the user's choice, 27 Dec): governors of small towns next to us come over (and their hearts must be kept), and we send settlers to found daughter villages. Starting values.
-export const FIEF = { gift: 150, fame: 80, anger: 30, loyal0: 60, low: 40, sour: 3, heal: 1, snub: 20, pop: 800, calm: 30, villages: 4, km: [18, 26, 34, 44] };
+export const FIEF = { gift: 50, watch: -50, fame: 80, anger: 30, loyal0: 60, low: 40, sour: 3, heal: 1, snub: 20, pop: 800, calm: 30, villages: 4, km: [18, 26, 34, 44] };
 export const people = st => st.provinces.reduce((n, p) => n + (p.owner === TOWN.id ? p.pop : 0), 0) + st.settlements.reduce((n, t) => n + (st.provinces[t.prov].owner === TOWN.id ? t.pop : 0), 0);
 // a town next to our land, smaller than all the people we rule, not its owner's capital, not our overlord's, its owner not at war with us: its governor would come over for a gift when our name is known and our own town is calm
-const joinPick = (h, st) => { const co = st.countries[TOWN.id], T = h.town; if (!GEO || T.stage !== 'realm' || h.fame < FIEF.fame || h.money < FIEF.gift || (T.calm ?? CARE.calm0) < FIEF.calm || T.starve) return null; const all = people(st);
+const joinPick = (h, st) => { const co = st.countries[TOWN.id], T = h.town; if (!GEO || T.stage !== 'realm' || h.fame < FIEF.fame || (T.calm ?? CARE.calm0) < FIEF.calm || T.starve) return null; const all = people(st);
   return [...new Set(st.provinces.flatMap((p, i) => p.owner === TOWN.id ? GEO.adj[i].map(e => e[0]) : []))].map(i => ({ i, p: st.provinces[i], t: st.settlements.find(t => t.prov === i && t.seat) }))
-    .filter(c => c.t && c.p.owner && c.p.owner !== TOWN.id && c.p.controller === c.p.owner && c.p.owner !== co.overlord && st.countries[c.p.owner]?.capital !== c.i && !atWar(st, TOWN.id, c.p.owner) && !c.p.siege && c.t.pop < all).sort((a, b) => a.t.pop - b.t.pop)[0] || null; };
+    .filter(c => c.t && c.p.owner && c.p.owner !== TOWN.id && c.p.controller === c.p.owner && c.p.owner !== co.overlord && st.countries[c.p.owner]?.capital !== c.i && !atWar(st, TOWN.id, c.p.owner) && !c.p.siege && c.t.pop < all && opinion(st, c.p.owner, TOWN.id) > FIEF.watch).map(c => ({ ...c, gift: Math.ceil(c.t.pop / 1000) * FIEF.gift })).filter(c => h.money >= c.gift).sort((a, b) => a.t.pop - b.t.pop)[0] || null; };
 const join = (st, geo, h) => { const c = joinPick(h, st); if (!c) return ['เจ้าเมืองเปลี่ยนใจเสียแล้ว', {}]; const old = c.p.owner, name = 'พระยา' + NAMES[(c.i + st.day) % NAMES.length]; c.p.owner = c.p.controller = TOWN.id; like(st, TOWN.id, old, -FIEF.anger);
-  (h.town.fiefs ??= {})[c.i] = { name, from: old, town: c.t.name, loyal: FIEF.loyal0 }; return [`${name} เจ้าเมือง${c.t.name}พาผู้คน ${Math.round(c.t.pop)} คนมาขึ้นกับ${h.town.name} ${st.countries[old].name}ขุ่นเคืองมาก`, { money: -FIEF.gift, fame: 10 }]; };
+  (h.town.fiefs ??= {})[c.i] = { name, from: old, town: c.t.name, loyal: FIEF.loyal0 }; return [`${name} เจ้าเมือง${c.t.name}พาผู้คน ${Math.round(c.t.pop)} คนมาขึ้นกับ${h.town.name} ${st.countries[old].name}ขุ่นเคืองมาก`, { money: -c.gift, fame: 10 }]; };
 // a governor's heart: it mends while our town is calm, fed and at peace, and sours otherwise; at zero he takes his town back to where it came from
 function fiefMonth(st, h) { const T = h.town, F = T.fiefs; if (!F) return; const bad = (T.calm ?? CARE.calm0) < FIEF.calm || T.starve || foesOf(st).length;
   for (const [i, f] of Object.entries(F)) { const p = st.provinces[i]; if (p.owner !== TOWN.id) { delete F[i]; continue; } f.loyal = clamp(f.loyal + (bad ? -FIEF.sour : FIEF.heal), 0, 100);
@@ -986,8 +988,8 @@ const pay = (n, who, text) => (st, geo, h) => h.money < n ? [`ต้องมี
 Object.assign(EVENTS, {
   a_need: viaCmd('วิชาต่อไปยังเรียนไม่ได้', 'นายช่างกางแบบร่างบนพื้น ช่างของเมืองพร้อมเรียนวิชาต่อไปแล้ว แต่ยังขาดสิ่งก่อสร้างที่จะใช้ฝึกมือ เขาขอคนกับวัตถุดิบไปสร้างมัน', 'สั่งสร้างตามที่นายช่างขอ', st => ({ type: 'build', settlement: seatOf(st).id, building: needOf(st).b }), 'นายช่างปักหมุดวางแนว คนงานเริ่มขนไม้เข้าที่'),
   a_levy: viaCmd('อาณาจักรไม่มีทหารพอรักษาเมือง', 'นายกองนับคนถือหอกที่ประตูเมืองให้ดู นับได้ไม่ถึงที่อาณาจักรหนึ่งควรมี ถ้ามีศึกวันนี้จะไม่มีใครออกรับ เขาขอเกณฑ์ไพร่ขึ้นทะเบียนเป็นทหารประจำการ', 'ให้เกณฑ์ตามที่นายกองขอ', (st, h) => ({ type: 'recruit', prov: st.countries[TOWN.id].capital, unit: 'levy', men: levyMen(h, st) }), 'กลองเกณฑ์ดังขึ้นที่ลานเมือง ไพร่มาขึ้นทะเบียนรับหอก'),
-  a_envoy: viaCmd('มีแคว้นที่น่าจะมาขึ้นกับเรา', 'เสนาบดีกรมวังกางแผนที่ ชี้แคว้นที่อ่อนกว่าเรามาก เขาขอส่งคณะทูตพร้อมของกำนัลไปผูกไมตรี และเมื่อคุ้นกันแล้วจะชวนให้มาขึ้นกับเรา', 'ส่งคณะทูตตามที่กรมวังเสนอ', (st, h) => { const c = envoyPick(h, st); return { type: 'mission', target: c.k, ask: c.ask, gift: c.gift }; }, 'คณะทูตออกเดินทางพร้อมของกำนัล'),
-  a_join: { auto: true, title: 'เจ้าเมืองข้างเคียงอยากมาขึ้นกับเรา', text: 'เสนาบดีกรมวังนำคนถือสาส์นลับเข้ามา เจ้าเมืองเล็กที่ติดแดนเราเห็นว่าบ้านเมืองเราสงบและชื่อของท่านไปถึงเขา เขาจะพาเมืองมาขึ้นกับเราถ้าเรารับรองตำแหน่งและส่งของกำนัลไป แต่เจ้านายเดิมของเขาจะไม่พอใจ', choices: [{ label: `รับเข้ามา ส่งของกำนัล ${FIEF.gift} บาท`, e: join }, { label: 'ยังก่อน', e: later }] },
+  a_envoy: viaCmd('มีแคว้นที่น่าจะมาขึ้นกับเรา', 'เสนาบดีกรมวังกางแผนที่ ชี้แคว้นที่อ่อนกว่าเรามาก เขาขอส่งคณะทูตพร้อมของกำนัลไปผูกไมตรี และเมื่อคุ้นกันแล้วจะชวนให้มาขึ้นกับเรา', 'ส่งคณะทูตตามที่กรมวังเสนอ', (st, h) => { const c = envoyPick(h, st); return c.ask === 'gift' ? { type: 'gift', target: c.k, gold: c.gift } : { type: 'mission', target: c.k, ask: c.ask, gift: c.gift }; }, 'คณะทูตออกเดินทางพร้อมของกำนัล'),
+  a_join: { auto: true, title: 'เจ้าเมืองข้างเคียงอยากมาขึ้นกับเรา', text: 'เสนาบดีกรมวังนำคนถือสาส์นลับเข้ามา เจ้าเมืองเล็กที่ติดแดนเราเห็นว่าบ้านเมืองเราสงบและชื่อของท่านไปถึงเขา เขาจะพาเมืองมาขึ้นกับเราถ้าเรารับรองตำแหน่งและส่งของกำนัลไป แต่เจ้านายเดิมของเขาจะไม่พอใจ', choices: [{ label: `รับเข้ามา ส่งของกำนัล ${FIEF.gift} บาทต่อคนพันคน`, e: join }, { label: 'ยังก่อน', e: later }] },
   a_fief: { auto: true, title: 'เจ้าเมืองในอาณาจักรเริ่มเอาใจออกห่าง', text: 'เสนาบดีกรมวังรายงานว่าเจ้าเมืองที่มาขึ้นกับเราไม่มาเข้าเฝ้าตามนัด และเริ่มรับแขกจากเจ้านายเก่า ถ้าใจเขาหมด เขาจะพาเมืองกลับไป', choices: [
     { label: `ส่งของกำนัลและเชิญมาเลี้ยง (${VASSAL.gift} บาท)`, need: h => h.money >= VASSAL.gift, e: (st, geo, h) => { const f = sourFief(h); if (!f) return ['เรื่องคลี่คลายไปเองแล้ว', {}]; h.town.fiefs[f.i].loyal = clamp(f.loyal + VASSAL.warm, 0, 100); return [`${f.name}รับของและกลับมาเข้าเฝ้า ใจกลับมาเป็น ${h.town.fiefs[f.i].loyal}`, { money: -VASSAL.gift }]; } }, { label: 'ยังก่อน', e: later }] },
   a_found: viaCmd('เมืองหลวงแน่นเกินไป', 'เสนาบดีกรมวังว่าเรือนในเมืองหลวงเบียดกันจนไม่มีที่ทำกิน เขาขอคนสองร้อยครัวออกไปตั้งบ้านใหม่ในแดนของเรา เมืองแม่จะเสียแรงงานไปช่วงหนึ่ง แต่อาณาจักรจะมีคนและทหารมากขึ้นในวันหน้า', `ส่งคนไปตั้งเมืองลูก (แรงงาน ${RULES.settlers} คน ${RULES.foundCost} บาท)`, st => ({ type: 'found', ...foundSpot(st) }), 'ขบวนเกวียนออกจากประตูเมือง ไปถางที่ตั้งบ้านใหม่'),
@@ -1010,8 +1012,8 @@ Object.assign(CUES, {
   a_vassal: (h, st) => { const v = myTown(h, st) && restive(st); return v && `${st.countries[v.k].name} ความสัมพันธ์กับเรา ${Math.round(v.o)} กำลังของเขา ${v.r.toFixed(1)} เท่าของเรา`; },
   a_ammo: (h, st) => { const s = myTown(h, st) && seatOf(st); return idle(st, s) && s.b.arsenal && ammoDays(st) < AUD.ammoDays && `กระสุนในคลัง ${Math.floor(ammoOf(st))} พอรบ ${ammoDays(st)} วัน สำหรับคนถือปืน ${Math.round(guns(st))} นาย`; },
   a_levy: (h, st) => { const n = myTown(h, st) && levyMen(h, st); return n && `ทหารประจำการน้อยกว่า 1 ใน ${Math.round(1 / VASSAL.levy)} ของพลเมือง เกณฑ์ได้ ${n} นาย จากกำลังคน ${Math.round(st.countries[TOWN.id].manpower)}`; },
-  a_envoy: (h, st) => { const c = myTown(h, st) && envoyPick(h, st); return c && `${st.countries[c.k].name} กำลังทัพเรามากกว่าเขา ${c.r > 99 ? 'หลายสิบ' : c.r.toFixed(1)} เท่า ${c.ask === 'vassal' ? `ความสัมพันธ์ ${Math.round(opinion(st, c.k, TOWN.id))} น่าจะยอมขึ้นกับเรา (ของกำนัล ${c.gift} บาท)` : `ยังไม่เคยติดต่อกัน (ของกำนัล ${c.gift} บาท)`}`; },
-  a_join: (h, st) => { const c = myTown(h, st) && joinPick(h, st); return c && `เจ้าเมือง${c.t.name} (${Math.round(c.t.pop)} คน ของ${st.countries[c.p.owner].name}) ติดแดนเรา เรามีคน ${Math.round(people(st))} ชื่อเสียงของท่าน ${h.fame}`; },
+  a_envoy: (h, st) => { const c = myTown(h, st) && envoyPick(h, st); return c && `${st.countries[c.k].name} กำลังทัพเรามากกว่าเขา ${c.r > 99 ? 'หลายสิบ' : c.r.toFixed(1)} เท่า ${c.ask === 'vassal' ? `ความสัมพันธ์ ${Math.round(opinion(st, c.k, TOWN.id))} น่าจะยอมขึ้นกับเรา (ของกำนัล ${c.gift} บาท)` : c.ask === 'gift' ? `ความสัมพันธ์ ${Math.round(c.o)} ยังไม่พอให้เขายอม ควรส่งบรรณาการผูกใจก่อน (${c.gift} บาท)` : `ยังไม่เคยติดต่อกัน (ของกำนัล ${c.gift} บาท)`}`; },
+  a_join: (h, st) => { const c = myTown(h, st) && joinPick(h, st); return c && `เจ้าเมือง${c.t.name} (${Math.round(c.t.pop)} คน ของ${st.countries[c.p.owner].name}) ติดแดนเรา ของกำนัล ${c.gift} บาท เรามีคน ${Math.round(people(st))} ชื่อเสียงของท่าน ${h.fame}`; },
   a_fief: (h, st) => { const f = myTown(h, st) && sourFief(h); return f && `${f.name} เจ้าเมือง${f.town} ใจเหลือ ${Math.round(f.loyal)}`; },
   a_found: (h, st) => myTown(h, st) && canFound(h, st) && `เมืองหลวงมี ${Math.round(seatOf(st).pop)} คน มีแรงงานว่าง ${Math.round(st.countries[TOWN.id].manpower)} และยังมีที่ว่างในแดนเรา`,
   a_need: (h, st) => { const s = myTown(h, st) && seatOf(st), n = idle(st, s) && s.b.smithy && needOf(st); return n && `ช่างพร้อมเรียน${TREE[n.id].name} แต่เมืองยังมี${BUILDINGS[n.b].name}ไม่พอ`; },
@@ -1038,8 +1040,9 @@ export function adjourn(st, h) {
   const A = h.aud, T = h.town; if (!A?.open) return null; const n = A.open.length;
   for (const c of A.open) if (c.id === 'a_fief') { const f = sourFief(h); if (f) T.fiefs[f.i].loyal = clamp(f.loyal - FIEF.snub, 0, 100); }
   for (const c of A.open) if (c.id === 'a_vassal' && (A.snubs.a_vassal || 0) + 1 >= VASSAL.snubs) { const v = restive(st); if (v) breakAway(st, h, v.k); delete A.snubs.a_vassal; }
-  for (const c of A.open) { A.snubs[c.id] = (A.snubs[c.id] || 0) + 1; A.loyal[c.who] = clamp(loyalOf(h, c.who) - AUD.snub * (moodOf(h, c.who)?.snub ?? 1), 0, 100); T.calm = clamp((T.calm ?? CARE.calm0) - AUD.calm, 0, 100); }
+  const lost = A.open.reduce((n, c) => n + (STAY.includes(c.who) ? AUD.calmSmall : AUD.calm), 0);
+  for (const c of A.open) { A.snubs[c.id] = (A.snubs[c.id] || 0) + 1; A.loyal[c.who] = clamp(loyalOf(h, c.who) - AUD.snub * (moodOf(h, c.who)?.snub ?? 1), 0, 100); T.calm = clamp((T.calm ?? CARE.calm0) - (STAY.includes(c.who) ? AUD.calmSmall : AUD.calm), 0, 100); } // household and townsfolk matters weigh less than an officer's
   // ใจต่ำกว่า AUD.quit: แม่ทัพทิ้งทัพ (ทัพว่างแม่ทัพ) คนอื่นลาออก เมืองวุ่นวาย แล้วคนใหม่มารับตำแหน่ง
   const gone = [...new Set(A.open.map(c => c.who))].filter(w => !STAY.includes(w) && !moodOf(h, w)?.stay && A.loyal[w] < AUD.quit).map(w => { const who = officer(st, h, w), a = w === 'general' && st.armies.find(a => a.owner === TOWN.id && a.general); if (a) delete a.general; delete A.men?.[w]; delete A.mood?.[w]; A.loyal[w] = AUD.loyal0; T.calm = clamp(T.calm - AUD.quitCalm, 0, 100); return who; });
-  A.open = null; return n ? note(h, st.day, `เลิกว่าราชการ มี ${n} เรื่องที่ไม่ได้รับ ผู้ถูกเมินกลับไปด้วยความขุ่นใจ ความสงบของเมือง −${n * AUD.calm}${gone.length ? ` · ${gone.join(' และ ')}ทิ้งตำแหน่งไปแล้ว ความสงบ −${gone.length * AUD.quitCalm}` : ''}`) : null;
+  A.open = null; return n ? note(h, st.day, `เลิกว่าราชการ มี ${n} เรื่องที่ไม่ได้รับ ผู้ถูกเมินกลับไปด้วยความขุ่นใจ ความสงบของเมือง −${lost}${gone.length ? ` · ${gone.join(' และ ')}ทิ้งตำแหน่งไปแล้ว ความสงบ −${gone.length * AUD.quitCalm}` : ''}`) : null;
 }
