@@ -789,7 +789,7 @@ export function command(st, geo, c) {
       if (short.length) return no(`วัตถุดิบไม่พอ: ${short.map(g => `${STOCK[g]} ${need[g]} (มี ${Math.floor(have[g] || 0)})`).join(' ')} · ${short.includes('wood') ? 'สร้างโรงเลื่อยก่อน' : 'สร้างบ่อหินก่อน'}`);
       if (c.building && B.hand && !hands) return no('สร้างได้เฉพาะฝ่ายผู้เล่น'); if (B.good && co.goods && !co.goods.includes(B.good)) return no(`${B.name}ต้องมี${GOODS[B.good][0]}ก่อน (คุมแหล่ง หรือซื้อผ่านเรือค้าหรือคาราวาน)`);
       if (hands ? co.manpower < men : co.treasury < cost) return no(hands ? `แรงงานไม่พอ (ต้องใช้ ${men} คน มี ${Math.floor(co.manpower)})` : `เงินไม่พอ (ต้องใช้ ${cost})`);
-      const days = Math.round(B.days * fast(co) / (1 + RULES.techBuild * Math.max(0, co.tech.land - 2)) * (co.know?.rig ? .7 : 1)); co.treasury -= cost; co.manpower -= men; for (const g in need) have[g] -= need[g]; st.queue.push({ kind: 'build', by: c.by, settlement: s.id, building: c.building, start: st.day, due: st.day + days, ...(men ? { men } : {}) });
+      const days = Math.round(B.days * fast(co) / (1 + RULES.techBuild * Math.max(0, co.tech.land - 2)) * (co.know?.rig ? .7 : 1)); co.treasury -= cost; co.manpower -= men; for (const g in need) have[g] -= need[g]; if (Array.isArray(c.at)) (s.spot ??= {})[c.building] = [+c.at[0], +c.at[1]]; st.queue.push({ kind: 'build', by: c.by, settlement: s.id, building: c.building, start: st.day, due: st.day + days, ...(men ? { men } : {}) });
       return { ok: true, days, cost, men };
     }
     default: return no('ไม่รู้จักคำสั่ง');

@@ -297,6 +297,21 @@ EVENTS.tribute = { auto: true, title: 'ข้าหลวงจากกรุ�
 // self = ตั้งเอง อิสระ แต่กรุงศรีรู้ทันทีและจะมาทวงส่วยในหนึ่งฤดู · recog = ถวายของกำนัล TOWN.recogGift ให้กรุงศรีรับรอง ไม่ถูกทวงส่วย · vassal = ขอขึ้น ส่งส่วย ได้การคุ้มครอง
 // เซฟเก่าและเมืองแบบอื่นไม่มี T.stage = เป็นเมืองแล้ว. ponytail: ขั้นอาณาจักร (เสนาบดีสี่กรม เมืองขึ้น) ยังไม่ทำ ข้าราชการยังเป็นชุดเดิมของว่าราชการ ไม่ได้จำกัด 3 ตำแหน่ง
 export const camp = h => !!h.town?.live && h.town.stage === 'camp';
+// โจรปล้นค่าย: โจรมาจากซ่องจริงบนแผนที่ (trek.js lairOf ของเมืองที่ตั้งค่ายหรือเมืองติดกัน ที่ยังไม่ถูกปราบ และห่างไม่เกิน RAID.km) จำนวนคนคือของซ่องนั้นเสมอ (denMen) ไม่มีซ่องก็ไม่มีโจร
+// มาครั้งแรกหลังรู้ตัว RAID.first วัน แล้วทุก RAID.every วัน. คนเฝ้าค่าย = แรงงานที่ว่างอยู่ (หุ่นและคนที่ไม่ได้ถูกส่งไปก่อสร้าง) + ทหาร + ป้อมระดับละ RAID.fort: ไม่น้อยกว่าโจรก็ไล่ได้
+// เฝ้าไม่พอ: เสียเงินและไม้หิน RAID.take และตัวเอกเจ็บ RAID.hurt (ถึง 0 ตายจริง ทายาทรับช่วงถ้ามี). ponytail: โจรไม่เผาอาคาร และซ่องไม่โตตามของที่ปล้นได้
+export const DEN = {}; // trek.js fills this with lairOf, denMen, razed when it loads (it imports this file, so this file cannot import it)
+export const RAID = { km: 80, first: 120, every: 180, take: .5, hurt: 30, fort: 15 };
+export function campDen(st, geo, h) { const co = st.countries[TOWN.id], T = h.town; if (!co || !camp(h) || !DEN.lairOf) return null; const { lairOf, denMen, razed } = DEN, cl = Math.cos(T.lat * Math.PI / 180);
+  const l = [co.capital, ...geo.adj[co.capital].map(e => e[0])].map(i => { const p = lairOf(geo, i); return p && !razed(h, i, st.day) && { i, n: denMen(i), km: Math.round(Math.hypot((p[0] - T.lon) * cl, p[1] - T.lat) * 111) }; }).filter(d => d && d.km <= RAID.km).sort((a, b) => a.km - b.km)[0];
+  return l ? { ...l, guard: Math.floor(co.manpower + st.armies.reduce((n, a) => n + (a.owner === TOWN.id ? armyMen(a) : 0), 0) + (st.provinces[co.capital].fort || 0) * RAID.fort), at: T.raidAt } : null; }
+function campRaid(st, geo, h) { const T = h.town, d = campDen(st, geo, h), co = st.countries[TOWN.id]; if (!d) { delete T.raidAt; return null; }
+  if (T.raidAt == null) { T.raidAt = st.day + RAID.first; return note(h, st.day, `พบรอยเท้าคนแปลกหน้ารอบค่าย ซ่องโจรใกล้${geo.seats[d.i].name}มีราว ${d.n} คน อยู่ห่าง ${d.km} กม. คงมาเยือนในราว ${RAID.first} วัน`); }
+  if (st.day < T.raidAt) return null; T.raidAt = st.day + RAID.every;
+  if (d.guard >= d.n) return note(h, st.day, `โจร ${d.n} คนจากซ่องใกล้${geo.seats[d.i].name}มาถึงค่าย เห็นคนเฝ้า ${d.guard} คนก็ถอยกลับเข้าป่า (${apply(h, { fame: 2 })})`);
+  const S = co.stock ??= {}, lost = ['wood', 'stone'].map(g => { const n = Math.floor((S[g] || 0) * RAID.take); S[g] = (S[g] || 0) - n; return n; }), money = Math.floor(Math.max(0, h.money) * RAID.take);
+  const text = note(h, st.day, `โจร ${d.n} คนจากซ่องใกล้${geo.seats[d.i].name}บุกปล้นค่าย คนเฝ้ามีแค่ ${d.guard} คน เสียไม้ ${lost[0]} หิน ${lost[1]} (${apply(h, { money: -money })}) และคุณถูกทำร้าย`);
+  if ((h.hp ?? 100) <= RAID.hurt) { h.hp = 60; kin(h, st.day, true); } else h.hp = (h.hp ?? 100) - RAID.hurt; return text; }
 export function foundTown(st, geo, h, way) {
   const T = h.town, lord = st.countries[TOWN.lord], no = reason => ({ ok: false, reason }); if (!camp(h)) return no('ไม่ได้เป็นค่าย');
   if (way !== 'self' && (!lord || atWar(st, TOWN.id, TOWN.lord))) return no('ไม่มีกรุงศรีให้ไปขอ หรือกำลังรบกันอยู่');
@@ -328,6 +343,7 @@ export function townMonth(st, geo, h) {
   if (T.punish && st.day >= T.punish) { delete T.punish; if (!war && st.countries[TOWN.lord] && !weak(st) && co.overlord !== TOWN.lord) { command(st, geo, { type: 'declare', by: TOWN.lord, target: TOWN.id }); return note(h, st.day, `กรุงศรีประกาศว่า${h.name}เป็นกบฏ และยกทัพมาปราบ${T.name}`); } }
   if (war) { T.war = (T.war || 0) + 1; if (T.war === TOWN.parley && !h.event) h.event = 'parley'; }
   else if (T.war) { T.war = 0; if (T.rebel && !co.overlord) { delete T.rebel; return note(h, st.day, `${T.name}ยืนหยัดต้านทัพปราบของกรุงศรีได้ (${apply(h, { fame: 100 })})`); } }
+  if (T.stage === 'camp') { const r = campRaid(st, geo, h); if (r) return r; }
   const lord = st.countries[TOWN.lord]; if (T.stage === 'camp' || T.mode !== 'free' || T.asked || !lord || weak(st) || atWar(st, TOWN.id, TOWN.lord)) return; // a camp is beneath the crown's notice: tribute is asked of towns
   if (recog(st, TOWN.lord) >= TOWN.equal - Math.max(0, legit(h))) { T.asked = true; return note(h, st.day, `กรุงศรียอมรับ${T.name}เป็นบ้านเมืองที่ปกครองตัวเอง`); }
   if (h.rel.voc >= TOWN.protect) return; // ฮอลันดาคุ้มครอง: กรุงศรีลังเลเพราะกระทบการค้า (ponytail: ผู้คุ้มครองยังไม่ขอสิทธิ์เพิ่มรายปี)
@@ -829,7 +845,7 @@ const CUES = {
 // เรื่องที่สภาพตอนนี้เรียกร้อง (เรียงตามความเร่งด่วน) ว่างถ้ายังไม่ถึงรอบ ไม่ได้อยู่ในเมือง หรือไม่มีอะไรต้องตัดสินใจ
 export function cues(st, h) {
   if (h.dead || h.event || h.inTown == null || st.day - (h.beat ?? -1e9) < STORY.gap) return []; const seen = h.seen ??= {};
-  return Object.keys(CUES).filter(id => st.day - (seen[id] ?? -1e9) >= STORY.again && !(camp(h) && /^a_/.test(id))).map(id => ({ id, why: CUES[id](h, st) })).filter(c => c.why);
+  return Object.keys(CUES).filter(id => st.day - (seen[id] ?? -1e9) >= STORY.again && !(camp(h) && /^(a_|s_(office|canal|census|temple|flee)$)/.test(id))).map(id => ({ id, why: CUES[id](h, st) })).filter(c => c.why);
 }
 // ยกเรื่องหนึ่งขึ้นมาให้ตัดสินใจ (id ต้องมาจาก cues) เก็บสภาพจริงไว้ใน h.why ให้หน้าจอและ AI ใช้
 export function raise(st, h, id) { const c = cues(st, h).find(c => c.id === id); if (!c) return null; h.seen[id] = h.beat = st.day; h.why = c.why; return h.event = h.last = id; }

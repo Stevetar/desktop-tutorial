@@ -3,7 +3,7 @@
 // ทุกกองมีที่ไป: คาราวาน ทหารลาดตระเวน ชาวบ้าน พระธุดงค์ ขุนนาง เดินระหว่างเมืองจริง (b.way, b.to) โจรซุ่มในป่า ไล่กองที่อ่อนกว่า หนีกองที่แข็งกว่า ทหารไล่โจร
 // h.seek = กองที่เรากำลังตามไปหา · h.ride = กองที่เราเดินไปด้วย {id, pay} · id เป็นเลข = กองใน h.bands, 'a12' = กองทัพ 12 ของ sim
 // กติกาทั้งหมดเป็นสูตร ไม่มี AI ตัดสิน · ponytail: มีเฉพาะกองรอบตัวผู้เล่น (TREK.max กอง) ไม่ได้จำลองทั้งโลก
-import { EVENTS, ACTIONS, KIT, TOWN, kitNeed, kitChoice, gearUp, note, rnd, int, REST, ACTS } from './hero.js';
+import { DEN, EVENTS, ACTIONS, KIT, TOWN, kitNeed, kitChoice, gearUp, note, rnd, int, REST, ACTS } from './hero.js';
 import { dist, landWay, seaWay, inRegion, RULES, armyMen, walkAt, load, TERRAIN, ORE, GOODS } from './sim.js';
 import { terrainAt, wallAt } from './terrain.js';
 export const TREK = { speed: 30, free: 10, hear: 1200, food: .3, steps: 6, sail: 110, fare: 5, farePer: 100, // กม. ต่อวัน · เกิน free คนเริ่มช้า (สูตร load ใน sim.js ใช้ร่วมกับกองทัพ) · hear = ได้ยินข่าวศึกในรัศมีนี้ · food = ค่าเสบียงคนคุ้มกันต่อคนต่อเดือนที่อยู่บนทาง · ค่าเรือ 5 + 1 ต่อ 100 กม.
@@ -61,8 +61,9 @@ export function lairOf(geo, i) { let m = lairs.get(geo); if (!m) lairs.set(geo, 
   for (let k = 0; k < 24 && !best; k++) { const a = k * 2.4 + i, d = (TREK.wild + 8 + k * 2) / 111, p = [s.lon + Math.cos(a) * d / Math.cos(s.lat * Math.PI / 180), s.lat + Math.sin(a) * d], t = terrainAt(...p); if (walkAt(geo, ...p) && (t === 'forest' || t === 'valley' || k > 15 && t !== 'plain') && !geo.seats.some(x => !x.filler && km(p, [x.lon, x.lat]) < TREK.wild)) best = p; }
   m.set(i, best); return best; }
 // ซ่องที่ถูกปราบแล้วร้างไป TREK.regrow วัน · คนในซ่อง: จำนวนเดิมเสมอของซ่องนั้น
-const razed = (h, i, day) => day - (h.razed?.[i] ?? -1e9) < TREK.regrow;
+export const razed = (h, i, day) => day - (h.razed?.[i] ?? -1e9) < TREK.regrow;
 export const denMen = i => TREK.den[0] + (i * 7) % (TREK.den[1] - TREK.den[0] + 1);
+Object.assign(DEN, { lairOf, denMen, razed }); // hero.js campDen: the bandits that raid a camp come out of these same dens
 // ซ่องที่เรารู้จัก (เคยเข้ามาในระยะมองเห็น) พร้อมตำแหน่ง สำหรับวาดและแตะ
 export const dens = (st, geo, h) => (h.dens || []).map(i => ({ i, pos: lairOf(geo, i), n: denMen(i), razed: razed(h, i, st.day), near: geo.seats[i]?.name })).filter(d => d.pos);
 // เดินไปบุกซ่อง: ถึงแล้วเปิดเหตุการณ์ raid
