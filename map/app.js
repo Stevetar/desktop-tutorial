@@ -11,7 +11,8 @@ import { command, strength, PRICE, TREE, studyBlock, studyMats, maxLv, seaWay, l
 import { TREK, BANDS, bandSpeed, seek, target, fightOdds, place, goTo, halt, trekDay, goHome, heroSpeed, wages, claimOre, dens, raid, might as trekMight } from './trek.js';
 import { sprite, kitOf, cultureOf, landmarks, ERA, REALM, UNIT } from './sprites.js';
 import { h2, fbm, terrainAt } from './terrain.js';
-import { IR, WR, inInset, landAt, dryAt, makeTile, PT, LODS } from './ground.js';
+import { IR, WR, inInset, landAt, dryAt, riverGap, makeTile, strokeRivers, setWorld, spread, lodAt, PT, LODS } from './ground.js';
+import { drawIsle, isleBank, isleLife, isleLots, ISLE_DEG } from './isle.js';
 const landTxt = k => TERRAIN[k] ? `${TERRAIN[k].icon} ${TERRAIN[k].name}: ${TERRAIN[k].note}` : '';
 let PLAYER = P0; // the sim mode plays whichever realm the save chose
 
@@ -158,12 +159,12 @@ function wayCut(pts, f) { const d = pts.slice(1).map((q, i) => Math.hypot(q[0] -
 function simStacks() {
   return sim.armies.map(a => {
     const s = geo.seats[a.prov], nx = a.path && geo.seats[a.path[0]], leg = nx && edge(geo, a.prov, a.path[0]), f = leg ? Math.min(1, a.km / leg[1]) : 0;
-    const [[lon, lat], ahead] = nx ? wayCut(legWay(a.prov, a.path[0]), f) : [[s.lon, s.lat], []], men = armyMen(a);
+    const leg0 = nx ? legWay(a.prov, a.path[0]) : [], [[lon, lat], ahead] = nx ? wayCut(leg0, f) : [[s.lon, s.lat], []], men = armyMen(a);
     const units = Object.entries(a.units).map(([u, c]) => { const t = unitOf(sim, u); return { label: t?.name || u, count: c, tech: t?.tech || 2, power: Math.round(c * 1.3 ** ((t?.tech || 2) - 2)) }; });
     const tech = Math.max(2, ...units.map(u => u.tech));
     return { id: a.id, owner: a.owner, label: `กองทัพ ${a.id}${a.retreat ? ' (กำลังถอย)' : ''}`, general: a.general, lon, lat, men, tech, stars: tech >= 8 ? 3 : tech >= 5 ? 2 : tech >= 3 ? 1 : 0, morale: Math.round(a.morale * 100),
       power: units.reduce((n, u) => n + u.power, 0), units, battle: !a.retreat && sim.armies.some(o => o.prov === a.prov && !o.retreat && atWar(sim, a.owner, o.owner)),
-      ...(a.path ? { via: [...new Set([a.prov, ...a.path].map(i => TERRAIN[geo.seats[i].terrain]).filter(t => t?.march > 1).map(t => t.icon + ' ' + t.name))], path: [[lon, lat], ...ahead, ...a.path.slice(1).flatMap((v, i) => legWay(a.path[i], v).slice(1))], dep: sim.day, days: Math.max(1, pathDays(geo, a, a.path) - a.km / marchSpeed(a)) } : {}) };
+      ...(a.path ? { via: [...new Set([a.prov, ...a.path].map(i => TERRAIN[geo.seats[i].terrain]).filter(t => t?.march > 1).map(t => t.icon + ' ' + t.name))], trail: leg0.slice(0, leg0.length - ahead.length), path: [[lon, lat], ...ahead, ...a.path.slice(1).flatMap((v, i) => legWay(a.path[i], v).slice(1))], dep: sim.day, days: Math.max(1, pathDays(geo, a, a.path) - a.km / marchSpeed(a)) } : {}) };
   });
 }
 // a realm at a glance from where we stand: ruler, strength against ours, relations
@@ -559,15 +560,18 @@ function drawTrek() {
   if (h.way) { const pts = [[x, y], ...h.way.map(p => [X(p[0]), Y(p[1])])], [ex, ey] = pts.at(-1); ctx.setLineDash([5, 5]); for (const [c, w] of [['rgba(0,0,0,.6)', 5], ['#fff3c4', 2.5]]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); pts.forEach(([a, b], i) => i ? ctx.lineTo(a, b) : ctx.moveTo(a, b)); ctx.stroke(); } ctx.setLineDash([]); ctx.font = '18px sans-serif'; ctx.fillText('🚩', ex + 5, ey - 8); }
   // u: sprite scale. Units keep a readable size at every zoom and grow a little up close; they bob while the clock runs and face where they go
   const u = clamp(cam.s / 900, 1.6, 2.8), named = cam.s >= 130, tags = [[x, y + 12]]; bandHits = []; // tags: names already written; a name that would cover another is left out (the card still tells)
-  const unit = (px, py, dx, icon, col, text, walks, id) => { const c = sprite(UNIT[icon]), w = c.width * u / c.k, hh = c.height * u / c.k, bob = walks && running && !RM.matches ? Math.abs(Math.sin(now / 110 + (id || 0))) * u : 0;
-    ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(px, py, w * .5, w * .14 + 1, 0, 0, 7); ctx.fill(); if (col) { ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke(); }
-    ctx.save(); ctx.imageSmoothingEnabled = false; ctx.translate(Math.round(px), Math.round(py - bob)); if (dx < 0) ctx.scale(-1, 1); ctx.drawImage(c, -w / 2, -hh, w, hh); ctx.restore();
+  const CREW = { trader: ['porter', 'man', 'porter', 'woman'], folk: ['man', 'woman', 'kid', 'porter'], farmer: ['man'], peddler: ['porter'], monk: ['monk'], noble: ['guard', 'official', 'guard'], hero: ['official', 'guard'], patrol: 0, bandit: 0, army: 0 };
+  const unit = (px, py, [dx, dy], icon, col, text, walks, id, men = 1) => { const c = sprite(UNIT[icon]), w = c.width * u / c.k, hh = c.height * u / c.k, bob = walks && running && !RM.matches ? Math.abs(Math.sin(now / 110 + (id || 0))) * u : 0;
+    // กองเดินเป็นขบวนหลายคนตามจำนวนจริง (2 คนต่อแถว ไม่เกิน 8) โจรม้ายังใช้รูปเดิม
+    if (icon in CREW) { const l = Math.hypot(dx, dy) || 1, ex = dx || dy ? dx / l : 1, ey = -dy / l, wide = men > 3 ? 2 : 1; TN.column(ctx, [[px, py], [px - ex * 150, py - ey * 150]], { h: 11.5 * u, wide, rows: wide > 1 ? clamp(Math.ceil(men / 5) + 1, 2, 4) : Math.min(men, 3), crew: CREW[icon] || undefined, col: icon === 'bandit' ? '#8a5a4a' : icon === 'patrol' ? '#c94a3a' : '#f2b31b', lead: icon === 'noble', run: walks && running && !RM.matches, t: now / 1000 + (id || 0) * .3, dpr: DPR }); }
+    else { ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(px, py, w * .5, w * .14 + 1, 0, 0, 7); ctx.fill(); if (col) { ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke(); }
+    ctx.save(); ctx.imageSmoothingEnabled = false; ctx.translate(Math.round(px), Math.round(py - bob)); if (dx < 0) ctx.scale(-1, 1); ctx.drawImage(c, -w / 2, -hh, w, hh); ctx.restore(); }
     ctx.font = '600 12px Sarabun, sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.fillStyle = col || '#fff'; if (id == null || named && !tags.some(q => Math.abs(q[0] - px) < 95 && Math.abs(q[1] - py - 12) < 14) && tags.push([px, py + 12])) { ctx.strokeText(text, px, py + 12); ctx.fillText(text, px, py + 12); } if (id != null) bandHits.push([id, px, py - hh / 2, Math.max(22, w / 2)]); };
   denHits = []; if (cam.s > 45) for (const d of dens(sim, geo, h)) { const dx = X(d.pos[0]), dy = Y(d.pos[1]); if (!onScreen(dx, dy, 40)) continue; ctx.font = `${Math.round(11 * u)}px sans-serif`; ctx.globalAlpha = d.razed ? .45 : 1; ctx.fillText(d.razed ? '🪵' : '🏕', dx, dy - 6 * u); ctx.globalAlpha = 1;
     if (named) { ctx.font = '600 12px Sarabun, sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.fillStyle = d.razed ? '#bbb' : '#f0a860'; const t = d.razed ? 'ซ่องร้าง' : `ซ่องโจร ${d.n}`; ctx.strokeText(t, dx, dy + 12); ctx.fillText(t, dx, dy + 12); tags.push([dx, dy + 12]); } denHits.push([d, dx, dy - 6 * u, 24]); }
   for (const b of cam.s > 45 ? h.bands || [] : []) { if (b.camp) continue; const bx = X(lerp(b.was[0], b.pos[0], k)), by = Y(lerp(b.was[1], b.pos[1], k)), B = BANDS[b.k]; if (Math.hypot(bx - x, by - y) > R || !onScreen(bx, by, 60) || B.local && cam.s < 700) continue; // local people only show up close, or they would crowd the town
-    unit(bx, by, (b.way?.[0]?.[0] ?? b.pos[0] + b.pos[0] - b.was[0]) - b.pos[0], B.icon, b.hunt ? '#ff6a5a' : B.foe ? '#f0a860' : '#b9ecb0', `${B.name} ${b.n}`, b.way || B.foe, b.id); if (b.fight) { ctx.font = '20px sans-serif'; ctx.fillText('⚔', bx, by - 34 * u / 1.3 - Math.abs(Math.sin(now / 200)) * 4); } }
-  unit(x, y, (h.way?.[0]?.[0] ?? h.pos[0]) - lo, 'hero', '#ffe08a', h.name + (h.guards ? ` +${h.guards}` : ''), h.way || h.ride); if (h.sail) { ctx.font = '22px sans-serif'; ctx.fillText('⛵', x, y - 34 * u / 1.3); } ctx.restore();
+    unit(bx, by, [0, 1].map(i => (b.way?.[0]?.[i] ?? b.pos[i] * 2 - b.was[i]) - b.pos[i]), B.icon, b.hunt ? '#ff6a5a' : B.foe ? '#f0a860' : '#b9ecb0', `${B.name} ${b.n}`, b.way || B.foe, b.id, b.n); if (b.fight) { ctx.font = '20px sans-serif'; ctx.fillText('⚔', bx, by - 34 * u / 1.3 - Math.abs(Math.sin(now / 200)) * 4); } }
+  unit(x, y, [(h.way?.[0]?.[0] ?? h.pos[0]) - lo, (h.way?.[0]?.[1] ?? h.pos[1]) - la], 'hero', '#ffe08a', h.name + (h.guards ? ` +${h.guards}` : ''), h.way || h.ride, undefined, 1 + (h.guards || 0)); if (h.sail) { ctx.font = '22px sans-serif'; ctx.fillText('⛵', x, y - 34 * u / 1.3); } ctx.restore();
 }
 function drawHero() {
   const h = SIM && sim.hero; if (!h) return; const c = hprov(), near = sstep(700, 1300, cam.s), t = sim.settlements.find(x => x.prov === h.prov && x.seat), R = cityR(anim.sites['s' + t?.id]?.n || 1) * cam.s;
@@ -795,7 +799,7 @@ function commit(prev, next, animate) {
   }
   const had = new Set((prev?.explored || []).map(e => e.join(',')));
   if (animate && prev) for (const [lon, lat, r] of next.explored || []) if (!had.has([lon, lat, r].join(','))) fogAnim.push({ lon, lat, r, t0: now, key: lon + ',' + lat + ',' + r });
-  buildPolitical(); buildFog(); buildRoads(); stacksCache = null;
+  buildPolitical(); buildFog(); buildRoads(); stacksCache = null; baseV = [polSig, JSON.stringify(state.explored), ...state.sites.map(s => [s.id, s.lon, s.lat, townSize(s), s.status, s.owner, houseCount(s) >> 3])].join(';'); // สิ่งที่เปลี่ยนภาพพื้น
   simDay = Math.max(simDay, next.clock?.day ?? 0); renderClock(); renderPower();
 }
 
@@ -889,7 +893,7 @@ function drawTaskRings() { // progress arc around the site each visible task bel
   for (const t of state.tasks || []) {
     if (t.hidden || !t.at) continue; const a = anim.sites[t.at]; if (!a) continue;
     const [lon, lat] = sitePos(a), x = X(lon), y = Y(lat); if (!onScreen(x, y) || fogged(lon, lat)) continue;
-    const r = cam.s > 700 ? cityR(a.n) * cam.s + 14 : 15, p = clamp((simDay - t.start) / t.days);
+    const r = townR(state.sites.find(q => anim.sites[q.id] === a) || {}, a) + 14, p = clamp((simDay - t.start) / t.days);
     ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke();
     ctx.strokeStyle = t.major ? '#e0574a' : '#d9b24a'; ctx.beginPath(); ctx.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + p * Math.PI * 2); ctx.stroke();
   }
@@ -1152,7 +1156,7 @@ function tap(x, y) {
     info.hidden = false; return;
   }
   const info = $('info'); let best = null, bd = 22;
-  for (const s of state.sites) { const a = anim.sites[s.id]; if (!a) continue; const [lo, la] = sitePos(a); if (fogged(lo, la)) continue; const d = Math.hypot(X(lo) - x, Y(la) - y) - (cam.s > 700 ? cityR(a.n) * cam.s : 0); if (d < bd) { bd = d; best = ['s', s]; } }
+  for (const s of state.sites) { const a = anim.sites[s.id]; if (!a) continue; const [lo, la] = sitePos(a); if (fogged(lo, la)) continue; const d = Math.hypot(X(lo) - x, Y(la) - y) - (cam.s < 100 ? 0 : townR(s, a) * .8); if (d < bd) { bd = d; best = ['s', s]; } }
   for (const f of state.fleets) { const fa = anim.fleets[f.id]; if (!fa) continue; const [lo, la] = fleetPos(f, fa); if (f.owner !== PLAYER && fogged(lo, la)) continue; const d = Math.hypot(X(lo) - x, Y(la) - y); if (d < bd) { bd = d; best = ['f', f]; } }
   if (!best) { const open = !info.hidden; info.hidden = true; if (WALK && SIM && sim.hero && !open) heroGo(cam.lon + (x - W / 2) / cam.s, cam.lat - (y - H / 2) / cam.s); return; }
   placeInfo(...best);
@@ -1203,18 +1207,15 @@ function settleTown(a, s) {
     h.mid = Math.hypot(h.dx, h.dy / .8) < R1 * .45; return far = Math.max(far, Math.hypot(h.dx, h.dy / .8) + BURG.side); });
 }
 // four finenesses by zoom; tiles are painted for at most a few ms a frame, nearest the middle first, and until one is ready the coarser tiles or the raster show through
-let stillAt = '';
+const span = l => { const s = cam.s, T = PT * LODS[l]; return [T, Math.floor((cam.lon - W / 2 / s) / T), Math.floor((cam.lon + W / 2 / s) / T), Math.floor(-(cam.lat + H / 2 / s) / T), Math.floor(-(cam.lat - H / 2 / s) / T)]; };
+// ลงสีแผ่นที่ยังขาดในกรอบ w×h รอบกลางจอ จนหมดเวลาต่อภาพ คืนจำนวนที่ยังขาด
+function makeTiles(w, h) { const w0 = W, h0 = H, lod = lodAt(cam.s); W = w; H = h; const [T, x0, x1, y0, y1] = span(lod); W = w0; H = h0; const miss = []; for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) { const key = lod + ',' + tx + ',' + ty; if (!TILES.has(key)) miss.push([Math.hypot(tx + .5 - cam.lon / T, ty + .5 + cam.lat / T), tx, ty, key]); }
+  const t0 = performance.now(); let n = 0; miss.sort((a, b) => a[0] - b[0]); for (const [, tx, ty, key] of miss) { TILES.set(key, makeTile(lod, tx, ty)); n++; if (performance.now() - t0 > (lite ? 6 : 9)) break; }
+  const cap = 30 + (x1 - x0 + 1) * (y1 - y0 + 1) * 1.4; for (const k of TILES.keys()) { if (TILES.size <= cap) break; TILES.delete(k); } return miss.length - n; }
 function drawGround(alpha) {
-  if (alpha <= .01) return; const s = cam.s, lod = s < 130 ? 0 : s < 280 ? 1 : s < 640 ? 2 : s < 1400 ? 3 : s < 3000 ? 4 : 5, span = l => { const T = PT * LODS[l]; return [T, Math.floor((cam.lon - W / 2 / s) / T), Math.floor((cam.lon + W / 2 / s) / T), Math.floor(-(cam.lat + H / 2 / s) / T), Math.floor(-(cam.lat - H / 2 / s) / T)]; };
-  const paint = (t, T, tx, ty) => { const x = Math.floor(X(tx * T)), y = Math.floor(Y(-ty * T)); ctx.drawImage(t, x, y, Math.ceil(X((tx + 1) * T)) - x, Math.ceil(Y(-(ty + 1) * T)) - y); };
-  const [T, x0, x1, y0, y1] = span(lod), miss = [], got = []; for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) { const key = lod + ',' + tx + ',' + ty, t = TILES.get(key); if (t) got.push([t, tx, ty]); else miss.push([Math.hypot(tx + .5 - cam.lon / T, ty + .5 + cam.lat / T), tx, ty, key]); }
-  const t0 = performance.now(); miss.sort((a, b) => a[0] - b[0]);
-  for (const [, tx, ty, key] of miss) { const t = makeTile(lod, tx, ty); TILES.set(key, t); got.push([t, tx, ty]); if (performance.now() - t0 > (lite ? 3 : 7)) break; }
-  const cap = 160 + (x1 - x0 + 1) * (y1 - y0 + 1) * 1.5; for (const k of TILES.keys()) { if (TILES.size <= cap) break; TILES.delete(k); }
-  const at = cam.lon + ',' + cam.lat + ',' + s; ctx.globalAlpha = alpha; ctx.imageSmoothingEnabled = at === stillAt; stillAt = at; // ลงสีเนียนเมื่อจอนิ่ง ตอนเลื่อนใช้แบบเบา
-  if (miss.length) for (let l = 0; l < LODS.length; l++) if (l !== lod) { const [T, a, b, c, d] = span(l); if ((b - a) * (d - c) < 400) for (let ty = c; ty <= d; ty++) for (let tx = a; tx <= b; tx++) { const t = TILES.get(l + ',' + tx + ',' + ty); if (t) paint(t, T, tx, ty); } }
-  for (const [t, tx, ty] of got) paint(t, T, tx, ty);
-  ctx.globalAlpha = 1;
+  if (alpha <= .01) return; const lod = lodAt(cam.s), got = (l, max) => { const [T, x0, x1, y0, y1] = span(l), o = []; if ((x1 - x0) * (y1 - y0) < max) for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) { const t = TILES.get(l + ',' + tx + ',' + ty); if (t) o.push([t, T, tx, ty]); } o.all = o.length === (x1 - x0 + 1) * (y1 - y0 + 1); return o; };
+  const paint = ([t, T, tx, ty]) => { const x = Math.floor(X(tx * T)), y = Math.floor(Y(-ty * T)); ctx.drawImage(t, x, y, Math.ceil(X((tx + 1) * T)) - x, Math.ceil(Y(-(ty + 1) * T)) - y); };
+  ctx.globalAlpha = alpha; ctx.imageSmoothingEnabled = true; const cur = got(lod, 1e9); if (!cur.all) for (let l = 0; l < LODS.length; l++) if (l !== lod) got(l, 400).forEach(paint); cur.forEach(paint); ctx.globalAlpha = 1;
 }
 function drawRaster(R, img, alpha, smooth = false) {
   if (alpha <= .01) return;
@@ -1240,7 +1241,12 @@ const SPR_MIN = 640, yearNow = () => SIM ? eraOf().year + sim.day / 365.25 : 177
 let lite = false, frameEma = .016;
 // u = screen px per sprite pixel; (x, y) is the sprite's foot. Whole pixels keep the edges crisp
 function spr(name, x, y, u) { if (TN.spr(ctx, name, x, y, u, DPR)) return; const c = sprite(name), w = Math.round(c.width * u / c.k), h = Math.round(c.height * u / c.k); ctx.imageSmoothingEnabled = false; ctx.drawImage(c, Math.round(x - w / 2), Math.round(y - h), w, h); }
-const BAKED = [];
+const BAKED = [], ISLE_DX = -.022; // ISLE_DX: เลื่อนเกาะเมืองไปชิดแม่น้ำเจ้าพระยาของแผนที่ แม่น้ำล้อมเมืองจึงต่อกับสายใหญ่
+// กรุงศรีอยุธยาระยะใกล้: เกาะเมืองทั้งเกาะ เก็บเป็นภาพเดียว ขนาดไม่เกิน 8 ล้านจุด วาดใหม่เมื่อซูมหยุดหรือเมืองโตขึ้น
+function drawIsleTown(s, a, x0, y0, wl) { const key = [DPR, a.n >> 2, wl > 0].join(), want = Math.min(cam.s, Math.sqrt(8e6 / (88 * 66)) / DPR / ISLE_DEG), still = a.zs === cam.s; a.zs = cam.s; let c = a.isle;
+  if (!c || c.key !== key || still && Math.abs(c.s / want - 1) > .02 && !ptrs.size) { const k = want * ISLE_DEG, bx = 44 * k, by = 33 * k, lo0 = a.lon + ISLE_DX; c = document.createElement('canvas'); c.width = bx * 2 * DPR; c.height = by * 2 * DPR; const g = c.getContext('2d'); g.setTransform(DPR, 0, 0, DPR, bx * DPR, by * DPR); const lod = lodAt(want);
+    drawIsle(g, 0, 0, k, { full: Math.min(1, a.n / 110), wall: wl > 0, dpr: DPR, river: g => { g.save(); g.clip(isleBank(0, 0, k)); strokeRivers(g, lo => (lo - lo0) * want, la => (a.lat - la) * want, [lo0 - .2, lo0 + .2, a.lat - .2, a.lat + .2], lod, LODS[lod] * want, 2); g.restore(); } }); Object.assign(c, { key, s: want, half: [bx, by] }); a.isle = c; }
+  const q = cam.s / c.s, [w, h] = c.half; ctx.imageSmoothingEnabled = true; ctx.drawImage(c, x0 - w * q, y0 - h * q, w * 2 * q, h * 2 * q); if (!lite) isleLife(ctx, x0, y0, ISLE_DEG * cam.s, RM.matches ? 0 : now / 1000, DPR); }
 function drawCity(s, a, alpha) {
   const [lon, lat] = sitePos(a), x0 = X(lon), y0 = Y(lat), sc = cam.s, R = cityR(a.n) * sc;
   if (!onScreen(x0, y0, R + 80) || fogged(lon, lat)) return;
@@ -1253,7 +1259,7 @@ function drawCity(s, a, alpha) {
     const an = k / 28 * 6.283, rr = R + Math.max(10, .02 * sc), x = x0 + Math.cos(an) * rr, y = y0 + Math.sin(an) * rr * .8;
     ctx.fillStyle = k % 4 ? '#d8c9a3' : '#a33'; ctx.beginPath(); ctx.moveTo(x - hs * .6, y + hs * .4); ctx.lineTo(x, y - hs * .5); ctx.lineTo(x + hs * .6, y + hs * .4); ctx.fill();
   }
-  if (s.pop >= 500 && s.status !== 'ruined') for (let k = 0; k < 9; k++) { // farmland ring, only where there is land
+  if (s.pop >= 500 && s.status !== 'ruined' && !(sc >= SPR_MIN && isIsle(s))) for (let k = 0; k < 9; k++) { // farmland ring, only where there is land
     const an = k * .7 + (hashStr(s.id) % 7), rr = cityR(a.n) * (1.5 + (k % 3) * .28), fl = lon + Math.cos(an) * rr, fa2 = lat + Math.sin(an) * rr * .8; if (landAt(fl, fa2) !== 1) continue;
     const fx = X(fl), fy = Y(fa2), fw = hs * 3.2, fh = hs * 2;
     if (sc >= SPR_MIN && s.status === 'ok') { if (k < 5 + 2 * (s.blv?.farm || 0) && dryAt(fl, fa2)) spr(kitOf(yearNow(), lon, lat, s.owner).b.farm, fx, fy + hs, hs * .2); continue; }
@@ -1264,13 +1270,14 @@ function drawCity(s, a, alpha) {
   // houses, back to front
   const ig = a.houses[a.ign];
   // sprite scene: only for a town at peace or under siege; fire, ruins and rebuilding keep the flat marks that animate them
-  const SP = sc >= SPR_MIN && (s.status === 'ok' || s.status === 'siege') && s.kind !== 'ruin', kit = SP && kitOf(yearNow(), lon, lat, s.owner), u = hs * .12, Rw = SP ? Math.max(R, a.far[Math.max(0, a.n - 1)] * sc) : R, own = SP ? [...new Set([...landmarks(s.name), ...(REALM[s.realm] ? [REALM[s.realm]] : []), ...(a.n > 40 ? [kit.landmark] : [])])] : [];
+  const SP = sc >= SPR_MIN && (s.status === 'ok' || s.status === 'siege') && s.kind !== 'ruin', kit = SP && kitOf(yearNow(), lon, lat, s.owner), u = hs * .12, Rw = SP ? Math.max(R, a.far[Math.max(0, a.n - 1)] * sc) : R, isle = SP && isIsle(s), own = SP ? [...new Set([...landmarks(s.name), ...(REALM[s.realm] ? [REALM[s.realm]] : []), ...(a.n > 40 ? [kit.landmark] : [])])] : [];
   const ring = front => { const nm = kit.walls[Math.min(3, wl)]; if (!nm) return; const n = clamp(Math.round(Rw * 5.7 / (u * 8)), 12, 220), key = n + ',' + Math.round(Rw / sc * 1e4);
     // the wall goes around the outermost house and stops at the water; a tower stands on each bank as the water gate. Cached per post count and town size
     if (a.wet?.key !== key) { a.wet = Array.from({ length: n }, (_, j) => !dryAt(lon + Math.cos(j / n * 6.283) * (Rw + 4) / sc, lat - Math.sin(j / n * 6.283) * (Rw + 4) * .82 / sc)); a.wet.key = key; a.gates = []; a.river = a.wet.includes(true);
       for (const rd of a.roads) if (rd.gate) { const q = rd.pts.find(q => q[3] > Rw / sc); if (q && q[2]) (a.gates ??= []).push(Math.atan2(-(q[1] - lat) / .82, q[0] - lon)), a.wet[((Math.round(Math.atan2(-(q[1] - lat) / .82, q[0] - lon) / 6.283 * n) % n) + n) % n] = true; } } // a road leaving town opens a gate: the gap gets a tower on each side like a water gate
     if (!wl || front === null) return; if (nm[0] !== 'm' && nm[0] !== 'f') return TN.ring(ctx, x0, y0 + u * 4, Rw + 4, (Rw + 4) * .82, u, Math.min(3, wl), a.wet, front, DPR); // กำแพงยุคใหม่และอนาคตยังใช้รูปเดิม
     for (let j = 0; j < n; j++) { if (a.wet[j]) continue; const t = j / n * 6.283, sn = Math.sin(t), gate = a.wet[(j + 1) % n] || a.wet[(j + n - 1) % n]; if (sn >= 0 === front) spr(wl > 1 && (gate || j % Math.round(n / 8) === 0) ? kit.b.fort : nm, x0 + Math.cos(t) * (Rw + 4), y0 + sn * (Rw + 4) * .82 + u * 4, u); } };
+  if (isle) a.blots = isleLots(lon + ISLE_DX, lat);
   const body = () => {
   if (SP) ring(null); if (SP && wl > 2 && !a.river && !/^[mf]/.test(kit.walls[3])) { TN.moat(ctx, x0, y0 + u * 4, Rw + 4, (Rw + 4) * .82, u, a.gates || []); }
   if (s.status !== 'ruined') { ctx.globalAlpha = alpha * (a.river ? .4 : 1); dirt(wl ? Rw + 4 : Rw * .96); ctx.globalAlpha = alpha; }
@@ -1311,11 +1318,11 @@ function drawCity(s, a, alpha) {
   ctx.globalAlpha = alpha; TN.S.k = 0; for (const q of late) spr(...q); };
   // เมืองที่นิ่งแล้ว (ไม่ได้ซูม) วาดครั้งเดียวเก็บเป็นภาพ เลื่อนจอจึงเบา
   const kids = a.houses.slice(0, a.n).some(h => now - h.born < 600) || a.houses.some(h => h.died !== null && now - h.died < 600), bx = Math.ceil(Rw + u * 34), by = Math.ceil(Rw * .82 + u * 46), bk = [DPR, a.n, wl, s.status, lite, s.owner, JSON.stringify(s.blv || 0), kit.house].join();
-  if (!SP || kids || alpha < .99 || bx * by * DPR * DPR * 4 > 7e6) body(); else if (a.bake?.key === bk && (a.bake.s === cam.s || a.zs !== cam.s && cam.s / a.bake.s > .55 && cam.s / a.bake.s < 1.8)) { a.zs = cam.s; const q = cam.s / a.bake.s, [w, h] = a.bake.half; ctx.drawImage(a.bake, x0 - w * q, y0 - h * q, w * 2 * q, h * 2 * q); } else if (a.zs !== cam.s) { a.zs = cam.s; body(); } else { const c = document.createElement('canvas'); c.width = bx * 2 * DPR; c.height = by * 2 * DPR; const live = ctx; ctx = c.getContext('2d'); ctx.setTransform(DPR, 0, 0, DPR, (bx - x0) * DPR, (by - y0) * DPR); body(); ctx = live; c.key = bk; c.s = cam.s; c.half = [bx, by]; if (BAKED.push(a) > 6) { const o = BAKED.shift(); if (!BAKED.includes(o)) o.bake = null; } a.bake = c; ctx.drawImage(c, x0 - bx, y0 - by, bx * 2, by * 2); }
-  if (SP && !lite) for (let k = 0; k < 5; k++) { // boats on the water around the town
+  if (isle) drawIsleTown(s, a, x0 + ISLE_DX * sc, y0, wl); else if (!SP || kids || alpha < .99 || bx * by * DPR * DPR * 4 > 7e6) body(); else if (a.bake?.key === bk && (a.bake.s === cam.s || a.zs !== cam.s && cam.s / a.bake.s > .55 && cam.s / a.bake.s < 1.8)) { a.zs = cam.s; const q = cam.s / a.bake.s, [w, h] = a.bake.half; ctx.drawImage(a.bake, x0 - w * q, y0 - h * q, w * 2 * q, h * 2 * q); } else if (a.zs !== cam.s) { a.zs = cam.s; body(); } else { const c = document.createElement('canvas'); c.width = bx * 2 * DPR; c.height = by * 2 * DPR; const live = ctx; ctx = c.getContext('2d'); ctx.setTransform(DPR, 0, 0, DPR, (bx - x0) * DPR, (by - y0) * DPR); body(); ctx = live; c.key = bk; c.s = cam.s; c.half = [bx, by]; if (BAKED.push(a) > 6) { const o = BAKED.shift(); if (!BAKED.includes(o)) o.bake = null; } a.bake = c; ctx.drawImage(c, x0 - bx, y0 - by, bx * 2, by * 2); }
+  if (SP && !lite && !isle) for (let k = 0; k < 5; k++) { // boats on the water around the town
     const an = k * 1.26 + hashStr(s.id) % 6, rr = cityR(a.n) * (.5 + k * .22), bl = lon + Math.cos(an) * rr, ba = lat + Math.sin(an) * rr * .8; if (dryAt(bl, ba) || landAt(bl, ba) === 1) continue;
     spr('boat', X(bl) + (RM.matches ? 0 : Math.sin(now / 1400 + k) * u * 6), Y(ba), u * .9); }
-  if (a.n > 3 && s.status !== 'ruined' && !RM.matches && !lite) for (let k = 0, np = Math.min(14, a.n >> 2); k < np; k++) { // townsfolk walking between houses
+  if (a.n > 3 && s.status !== 'ruined' && !RM.matches && !lite && !isle) for (let k = 0, np = Math.min(14, a.n >> 2); k < np; k++) { // townsfolk walking between houses
     const A = a.houses[(k * 7) % a.n], Bh = a.houses[(k * 13 + 5) % a.n], t = (now / (5000 + k * 700) + k * .37) % 2, u = t < 1 ? t : 2 - t;
     if (!dryAt(lon + lerp(A.dx, Bh.dx, u), lat + lerp(A.dy, Bh.dy, u))) continue; // nobody walks on the river
     const px = x0 + lerp(A.dx, Bh.dx, u) * sc, py = y0 - lerp(A.dy, Bh.dy, u) * sc + hs * .5, ps = Math.max(1.5, hs * .22);
@@ -1336,7 +1343,7 @@ function drawCity(s, a, alpha) {
     }
     ctx.setLineDash([]);
   };
-  if (SP) ring(true); else drawWall(wl, 1); if (a.target > a.walls) drawWall(a.target, prog);
+  if (isle) ; else if (SP) ring(true); else drawWall(wl, 1); if (a.target > a.walls) drawWall(a.target, prog);
   // industry / kind props
   for (let k = 0; k < s.industry; k++) {
     const h = a.houses[1 + k * 2], x = x0 + h.dx * sc + hs, y = y0 - h.dy * sc;
@@ -1356,14 +1363,14 @@ function drawCity(s, a, alpha) {
     const an = bi++ * 2.2 + .6, rr = R * .72;
     if (SP && e.t === 'farm') continue; // the paddies outside the wall stand for it
     if (SP && kit.b[e.t]) { const q = a.blots[(bi - 1) % a.blots.length] || [lon, lat]; // what the player built stands on a lot kept for it, one sprite per level (3 at most)
-      for (let j = 0, L = Math.min(3, s.blv?.[e.t] || 1); j < L; j++) spr(kit.b[e.t], X(q[0]) + (j - (L - 1) / 2) * u * 12, Y(q[1]) + u * 4 + j * u * 2, u * k); continue; }
+      for (let j = 0, L = Math.min(3, s.blv?.[e.t] || 1); j < L; j++) spr(kit.b[e.t], X(q[0]) + (j - (L - 1) / 2) * u * 12, Y(q[1]) + u * 4 + j * u * 2, u * k * (isle ? .7 : 1)); continue; }
     drawBuilding(e.t, x0 + Math.cos(an) * rr, y0 + Math.sin(an) * rr * .8, hs, k, lon + Math.cos(an) * rr / sc, lat - Math.sin(an) * rr * .8 / sc);
   }
   if (s.kind === 'fort' && s.owner === 'fort' && s.pop > 1000) drawShip(x0 + R * .3, y0 + R + hs * 4, 0, 'destroyer', clamp(.035 * sc, 16, 140), 1);
   if (s.status === 'closed') { const x = x0, y = y0 + R + hs * 3; ctx.strokeStyle = '#333'; ctx.lineWidth = 2; ctx.setLineDash([4, 2]); ctx.beginPath(); ctx.moveTo(x - R * .6, y); ctx.lineTo(x + R * .6, y); ctx.stroke(); ctx.setLineDash([]); xMark(x, y, Math.max(5, hs * 1.5)); }
   // flag
   const fc = state.factions[s.owner]?.color || '#999', fh = Math.max(8, hs * 3);
-  const [fx, fy] = sc >= SPR_MIN && a.core ? [X(a.core[0]) - a.pw * sc * .9, Y(a.core[1]) + a.ph * sc * .5] : [x0, y0]; // in the sprite scene the flag flies at the corner of the square, not over the buildings
+  const [fx, fy] = isle ? [x0 + (ISLE_DX - 10 * ISLE_DEG) * sc, y0 - 14 * ISLE_DEG * sc] : sc >= SPR_MIN && a.core ? [X(a.core[0]) - a.pw * sc * .9, Y(a.core[1]) + a.ph * sc * .5] : [x0, y0]; // in the sprite scene the flag flies at the corner of the square, not over the buildings
   ctx.fillStyle = '#3a2a1a'; ctx.fillRect(fx - 1, fy - fh, 2, fh); ctx.fillStyle = fc; ctx.fillRect(fx + 1, fy - fh, fh * .7, fh * .45);
   ctx.globalAlpha = 1;
 }
@@ -1392,6 +1399,30 @@ function drawBuilding(t, x, y, u, k, lon, lat) {
 }
 function xMark(x, y, r) { ctx.strokeStyle = '#e0574a'; ctx.lineWidth = Math.max(2, r * .35); ctx.beginPath(); ctx.moveTo(x - r, y - r); ctx.lineTo(x + r, y + r); ctx.moveTo(x + r, y - r); ctx.lineTo(x - r, y + r); ctx.stroke(); }
 
+// ---------- เมืองระยะกลาง: กลุ่มเรือนรอบวัดหรือวัง แทนหมุด ----------
+const NEAR_CITY = [1000, 1180]; // ช่วงซูมที่ภาพย่อเปลี่ยนเป็นเมืองจริง
+const isCap = s => sim?.countries?.[s.owner] && geo.seats[sim.countries[s.owner].capital]?.name === s.name;
+const townSize = s => Math.max(isCap(s) ? 34 : 0, s.pop >= 40000 ? 46 : s.pop >= 10000 ? 36 : s.pop >= 2000 ? 27 : 19); // รัศมีเป็นจุดจอที่ซูม 300
+const isIsle = s => SIM && s.kind !== 'ruin' && s.name.includes('อยุธยา') && kitOf(yearNow(), s.lon, s.lat, s.owner).house === 'house';
+const midAlpha = () => sstep(92, 108, cam.s) * (1 - sstep(...NEAR_CITY, cam.s)), midable = s => s.pop > 0 && s.kind !== 'ruin' && s.status !== 'ruined';
+const townR = (s, a) => cam.s > 1090 ? isIsle(s) ? 34 * ISLE_DEG * cam.s : cityR(a?.n || 20) * cam.s : cam.s < 100 || !midable(s) ? 12 : townSize(s) * spread(cam.s); // รัศมีที่เห็นบนจอ
+function bakeTown(s, a, R, q) { const isle = isIsle(s), bx = R * 1.6, up = R * (isle ? 1.3 : 2.1), dn = R * 1.25, c = document.createElement('canvas'); c.width = bx * 2 * q; c.height = (up + dn) * q; Object.assign(c, { bx, up, dn, R }); const live = ctx; ctx = c.getContext('2d'); ctx.setTransform(q, 0, 0, q, bx * q, up * q);
+  if (isle) drawIsle(ctx, 0, 0, R / 29, { full: Math.min(1, a.n / 110), big: true, dpr: q }); else { const kit = kitOf(yearNow(), s.lon, s.lat, s.owner), rnd = rng(hashStr(s.id) + 3), small = R < 24, hero = [...new Set([...landmarks(s.name), ...(REALM[s.realm] ? [REALM[s.realm]] : []), ...(!small || rnd() < .6 ? [kit.landmark] : [])])].slice(0, 3), L = hero.map((n, i) => [[.12, -.02, .02][i] * R, [0, -.62, .6][i] * R, n, R * (small ? .034 : i ? .02 : .026)]), hw = (7.5 + R * .14) / 32;
+    for (let i = 0, k = 0, n = small ? 6 : R < 32 ? 11 : R < 40 ? 18 : 26; k < 300 && i < n; k++) { const an = rnd() * 6.283, d = Math.sqrt(.1 + rnd() * .9) * R, x = Math.cos(an) * d * 1.08, y = Math.sin(an) * d * .8; if (L.some((o, j) => Math.abs(o[1] - x) < hw * 27 && Math.abs(o[0] - y) < hw * 15 || j < hero.length && y > o[0] && y - o[0] < hw * 22 && Math.abs(o[1] - x) < R * .4) || riverGap(s.lon + x / cam.s, s.lat - y / cam.s) < 4 / cam.s) continue; L.push([y, x, rnd() < .25 ? kit.house2 : kit.house, hw * (.92 + rnd() * .2)]); i++; }
+    L.sort((p, q) => p[0] - q[0]); L.forEach(([y, x, n, u], i) => { TN.S.k = i; spr(n, x, y, u * (TN.has(n) ? 1 : 1.45)); }); TN.S.k = 0; }
+  ctx = live; return c; }
+function drawTowns(alpha) { if (alpha <= .01) return; const s = cam.s, k = spread(s), box = [cam.lon - W / 2 / s, cam.lon + W / 2 / s, cam.lat - H / 2 / s, cam.lat + H / 2 / s], lod = lodAt(s), hi = s < 260 ? 1 : s < 560 ? 1.6 : 2.3;
+  const L = state.sites.map(t => [t, anim.sites[t.id]]).filter(([t, a]) => a && midable(t)).map(([t, a]) => { const p = sitePos(a); return [t, a, X(p[0]), Y(p[1]), townSize(t) * k, p]; }).filter(([, , x, y, R, p]) => onScreen(x, y, R * 2) && !fogged(...p)).sort((p, q) => p[3] - q[3]); if (!L.length) return;
+  ctx.save(); ctx.globalAlpha = alpha; ctx.lineJoin = 'round'; const pads = new Path2D(), rings = new Path2D();
+  for (const [t, , x, y, R] of L) { if (isIsle(t)) { const p = isleBank(x, y, R / 29); ctx.strokeStyle = 'rgba(42,20,32,.72)'; ctx.lineWidth = 2; ctx.stroke(p); ctx.fillStyle = '#c79a58'; ctx.fill(p); rings.addPath(p); continue; }
+    const big = R / k > 33, f = hashStr(t.id) % 9, p = new Path2D(); for (let i = 0; i < 24; i++) { const an = i / 24 * 6.283, q = R * 1.24 * (1 + .06 * Math.sin(an * 3 + f)); p.lineTo(x + Math.cos(an) * q, y + Math.sin(an) * q * .78); } p.closePath();
+    if (big) for (const [c, w] of [['rgba(42,20,32,.8)', 7], ['#c56a42', 5], ['#fff1da', 1.6]]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.stroke(p); } ctx.fillStyle = '#dfc07e'; ctx.fill(p); if (!big) { ctx.strokeStyle = 'rgba(110,70,40,.45)'; ctx.lineWidth = 1.2; ctx.stroke(p); } pads.addPath(p); }
+  for (const [p, n] of [[pads, 4], [rings, 2]]) { ctx.save(); ctx.clip(p); strokeRivers(ctx, X, Y, box, lod, LODS[lod] * s, n); ctx.restore(); }
+  for (const [t, a, x, y, R, p] of L) { const key = [townSize(t), hi, DPR, t.owner, a.n >> 3, lod, kitOf(yearNow(), t.lon, t.lat, t.owner).house].join(); if (a.mid?.key !== key) { a.mid = bakeTown(t, a, townSize(t) * hi, DPR); a.mid.key = key; }
+    const c = a.mid, q = R / c.R; ctx.imageSmoothingEnabled = true; ctx.drawImage(c, x - c.bx * q, y - c.up * q, c.bx * 2 * q, (c.up + c.dn) * q);
+    const fc = state.factions[t.owner]?.color || '#999', fx = x - R * .9, fy = y - R * .55; ctx.fillStyle = '#3a2a1a'; ctx.fillRect(fx - 1, fy - 15, 2, 15); ctx.fillStyle = fc; ctx.fillRect(fx + 1, fy - 15, 11, 7);
+    if (t.status === 'siege') { ctx.strokeStyle = '#e0574a'; ctx.setLineDash([6, 5]); ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(x, y, R * 1.45, R * 1.15, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); } if (t.status === 'closed') xMark(x + R, y - R * .6, 5); }
+  ctx.restore(); }
 function drawPin(s, a, alpha) {
   const [lon, lat] = sitePos(a), x = X(lon), y = Y(lat); if (!onScreen(x, y) || alpha <= .01 || fogged(lon, lat)) return;
   ctx.globalAlpha = alpha;
@@ -1401,7 +1432,7 @@ function drawPin(s, a, alpha) {
   if (s.status === 'ruined' || s.kind === 'ruin') fill = '#9a9590';
   if (s.status === 'burning') fill = RM.matches || (now / 150) % 2 < 1 ? '#ff8c2a' : '#ffd27a';
   ctx.fillStyle = fill; ctx.strokeStyle = fc; ctx.lineWidth = 2.5;
-  { const cap = sim?.countries?.[s.owner] && geo.seats[sim.countries[s.owner].capital]?.name === s.name, k = cap ? 3 : s.pop < 2000 ? 0 : s.pop < 10000 || !s.walls ? 1 : 2; TN.pin(ctx, x, y + 6, (cap ? 40 : 18 + r * 1.7) * clamp(.5 + cam.s / 160, .55, 1.25), k, fc, DPR); }
+  { const cap = isCap(s), k = cap ? 3 : s.pop < 2000 ? 0 : s.pop < 10000 || !s.walls ? 1 : 2; TN.pin(ctx, x, y + 6, (cap ? 40 : 18 + r * 1.7) * clamp(.5 + cam.s / 160, .55, 1.25), k, fc, DPR); }
   if (s.status === 'siege') { ctx.strokeStyle = '#e0574a'; ctx.setLineDash([3, 3]); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, r + 6, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
   if (s.status === 'closed') xMark(x + r + 5, y - r - 3, 4);
   if (BUILDINGS.includes(s.kind)) drawBuilding(s.kind, x + r + 10, y + 2, 2.2, 1);
@@ -1411,11 +1442,11 @@ function drawPin(s, a, alpha) {
 
 function drawLabels(alpha) {
   if (alpha <= .01) return;
-  const boxes = [], near = sstep(420, 640, cam.s);
-  ctx.font = '600 12px Sarabun, sans-serif'; ctx.textAlign = 'center'; ctx.lineJoin = 'round';
+  const boxes = [];
+  ctx.font = `600 ${cam.s < 130 ? 12 : 14}px Sarabun, sans-serif`; ctx.textAlign = 'center'; ctx.lineJoin = 'round';
   for (const s of [...state.sites].sort((a, b) => (b.owner === PLAYER) - (a.owner === PLAYER) || b.pop - a.pop)) { // our own towns claim label space first
     const a = anim.sites[s.id]; if (!a) continue;
-    const [lon, lat] = sitePos(a), x = X(lon), y = Y(lat) - (near > .5 ? cityR(a.n) * cam.s + 16 : 10), txt = s.good && cam.s > 40 ? GOODS[s.good][1] + (s.deep ? GOODS[s.deep][1] : '') + ' ' + s.name : s.name, w = ctx.measureText(txt).width + 6;
+    const [lon, lat] = sitePos(a), x = X(lon), y = Y(lat) + (cam.s < 100 ? -10 : townR(s, a) * .95 + 16), txt = s.good && cam.s > 40 ? GOODS[s.good][1] + (s.deep ? GOODS[s.deep][1] : '') + ' ' + s.name : s.name, w = ctx.measureText(txt).width + 6;
     if (!onScreen(x, y) || fogged(lon, lat)) continue;
     const b = [x - w / 2, y - 12, x + w / 2, y + 3];
     if (boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) continue;
@@ -1577,26 +1608,18 @@ function drawFx(dt) {
 }
 
 const clouds = Array.from({ length: 90 }, (_, i) => ({ lon: WB.lon0 + h2(i, 1) * 360, lat: WB.lat0 + 5 + h2(i, 2) * 130, r: .8 + h2(i, 3) * 2.5 }));
-let roads = [];
+let worldSig = '';
+// ถนนโค้งตามทาง ใช้ทั้งวาดพื้นและให้ป่า นา ภูเขาเว้นที่
+const bend = (a, b) => { const dx = b.lon - a.lon, dy = b.lat - a.lat, d = Math.hypot(dx, dy) || 1, n = Math.max(3, Math.ceil(d / .07)), q = hashStr(a.id + b.id) % 7 - 3; return Array.from({ length: n + 1 }, (_, i) => { const t = i / n, o = Math.sin(t * Math.PI) * d * (.07 * Math.sign(q + .5) + .035 * Math.sin(t * 9 + q)); return [a.lon + dx * t - dy / d * o, a.lat + dy * t + dx / d * o]; }); };
 function buildRoads() { // each settlement links to its nearest neighbour within 2.5° when the straight line stays on land
-  roads = []; const ss = state.sites.filter(s => s.pop > 0), seen = new Set();
+  const ss = state.sites.filter(s => s.pop > 0), sig = ss.map(s => s.id + ',' + s.lon + ',' + s.lat + townSize(s)).join(); if (sig === worldSig) return; worldSig = sig; const roads = [], seen = new Set();
   for (const a of ss) {
     let best = null, bd = 2.5; for (const b of ss) { if (b === a) continue; const d = Math.hypot(a.lon - b.lon, a.lat - b.lat); if (d < bd) { bd = d; best = b; } }
     if (!best) continue; const key = [a.id, best.id].sort().join('|'); if (seen.has(key)) continue; seen.add(key);
     let sea = 0; const n = Math.max(4, Math.ceil(bd / .05)); for (let k = 1; k < n; k++) if (!landAt(lerp(a.lon, best.lon, k / n), lerp(a.lat, best.lat, k / n))) sea++;
-    if (sea / n < .15) roads.push([a, best]);
+    if (sea / n < .15) roads.push(bend(a, best));
   }
-}
-function drawRoads(alpha) {
-  if (alpha <= .01) return;
-  ctx.globalAlpha = alpha; ctx.lineWidth = clamp(cam.s / 500, 1, 3); ctx.setLineDash([clamp(cam.s / 60, 3, 12), clamp(cam.s / 90, 2, 8)]);
-  for (const [a, b] of roads) {
-    const x0 = X(a.lon), y0 = Y(a.lat), x1 = X(b.lon), y1 = Y(b.lat);
-    if ((x0 < 0 && x1 < 0) || (x0 > W && x1 > W) || (y0 < 0 && y1 < 0) || (y0 > H && y1 > H) || fogged(a.lon, a.lat) || fogged(b.lon, b.lat)) continue;
-    const mx = (x0 + x1) / 2 + (y1 - y0) * .08, my = (y0 + y1) / 2 - (x1 - x0) * .08;
-    ctx.strokeStyle = 'rgba(70,50,28,.55)'; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(mx, my, x1, y1); ctx.stroke();
-  }
-  ctx.setLineDash([]); ctx.globalAlpha = 1;
+  setWorld(roads, ss.map(s => [s.lon, s.lat, townSize(s) * 1.3, isIsle(s) ? .115 : cityR(houseCount(s)) * 1.3])); TILES.clear();
 }
 const SEAS = [['อ่าวไทย', 101.6, 10.2, 22, 400], ['ทะเลอันดามัน', 95.5, 11, 14, 300], ['ทะเลจีนใต้', 113, 13.5, 6, 200], ['อ่าวเบงกอล', 88, 14, 5, 150], ['ช่องแคบมะละกา', 99.9, 3.6, 40, 500],
   ['อ่าวเมาะตะมะ', 96.6, 15.6, 40, 600], ['ทะเลชวา', 111, -4.8, 12, 250], ['ทะเลซูลู', 120, 8.5, 20, 300], ['มหาสมุทรอินเดีย', 78, -12, 1, 40], ['มหาสมุทรแปซิฟิก', -150, 8, 1, 30],
@@ -1650,16 +1673,17 @@ function counter(x, y, o, naval) { // (x, y) = left edge, vertical centre
   ctx.textBaseline = 'alphabetic';
   return [sx - 4, y - h / 2 - 10, bx + bw + 4, y + h / 2 + 4];
 }
-function drawMarch(a, lon, lat) { // dashed route from where the army is now to its destination, arrowhead at the end
+// ขบวนทัพ: ช้างนำ (ทัพสยามและเพื่อนบ้านก่อนยุคใหม่ ตั้งแต่ 1,000 นาย) ทหารแถวละ 3 เดินบนแถบลูกศร ยิ่งคนมากแถวยิ่งยาว
+const soft = P => P.length < 3 ? P : P.map((p, i) => i && i < P.length - 1 ? [(P[i - 1][0] + p[0] * 2 + P[i + 1][0]) / 4, (P[i - 1][1] + p[1] * 2 + P[i + 1][1]) / 4] : p); // ทางเดินทัพเป็นช่อง ๆ ลบมุมให้โค้ง
+function drawMarch(a, lon, lat) {
   const k = clamp((simDay - a.dep) / a.days), pts = a.path, L = pts.length; let i = 1, acc = 0, tot = 0;
   for (let j = 1; j < L; j++) tot += Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]);
   for (; i < L; i++) { acc += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); if (acc >= k * tot) break; }
-  const route = [[lon, lat], ...pts.slice(Math.min(i, L - 1))].map(([x, y]) => [X(x), Y(y)]), col = a.owner === PLAYER ? '#f0d27a' : state.factions[a.owner]?.color || '#ccc';
-  ctx.lineWidth = 3; ctx.setLineDash([8, 6]); ctx.lineDashOffset = RM.matches ? 0 : -anT / 60;
-  for (const [c, w] of [['rgba(0,0,0,.5)', 5], [col, 3]]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); route.forEach(([x, y], j) => j ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); }
-  ctx.setLineDash([]);
-  const [bx, by] = route.at(-1), [px, py] = route.at(-2) || [bx - 1, by], an = Math.atan2(by - py, bx - px);
-  ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx - 12 * Math.cos(an - .45), by - 12 * Math.sin(an - .45)); ctx.lineTo(bx - 12 * Math.cos(an + .45), by - 12 * Math.sin(an + .45)); ctx.fill();
+  const px = P => P.map(([x, y]) => [X(x), Y(y)]), all = soft(soft(soft([...(a.trail || []), ...pts]))), at = (a.trail?.length || 0) + Math.min(i, L - 1), head = [lon, lat], ahead = px([head, ...all.slice(at)]), back = px([...all.slice(0, at), head]), raw = state.factions[a.owner]?.color || '#cccccc', col = a.owner === PLAYER ? '#f2b31b' : raw, w = clamp(3 + cam.s / 90, 4, 11), sea = !landAt(lon, lat);
+  ctx.save(); ctx.lineCap = 'round'; ctx.setLineDash([w * .2, w * 1.9]); ctx.lineDashOffset = RM.matches ? 0 : -anT / 60; for (const [c, q] of [['rgba(42,20,32,.8)', w * .9], [col, w * .55]]) { ctx.strokeStyle = c; ctx.lineWidth = q; ctx.beginPath(); ahead.forEach(p => ctx.lineTo(...p)); ctx.stroke(); } ctx.restore();
+  const [ex, ey] = ahead.at(-1); ctx.beginPath(); ctx.arc(ex, ey, w * .8, 0, 7); ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = 'rgba(42,20,32,.9)'; ctx.lineWidth = 2; ctx.stroke();
+  if (cam.s >= 60) TN.band(ctx, back, col, w); if (cam.s < 100 || sea) return;
+  const h = clamp(15 + cam.s / 45, 17, 44), siam = cultureOf(a.lon, a.lat, a.owner) === 'sea' && a.tech < 5; TN.column(ctx, back.reverse(), { h, rows: clamp(Math.round(2 + a.men / 700), 3, 9), col, gun: a.tech >= 5 ? 3 : a.tech >= 3 ? 2 : 0, lead: siam && a.men >= 1000, run: running && !RM.matches, t: now / 1000, dpr: DPR });
 }
 // ---------- the battle screen: the player does not steer a battle, they watch it. Before it: who leads, how many, the odds, fight or fall back. During it: battalions of both sides on a field
 // (one figure = WAR.per men, more per figure for huge hosts so never over WAR.max figures a side), falling as the sim's daily rounds kill them. After it: the bill. ponytail: a picture of the sim's own numbers, no rules of its own
@@ -1726,9 +1750,9 @@ function drawCounters() {
     if (a.owner !== PLAYER && fogged(lon, lat)) continue;
     if (a.path) drawMarch(a, lon, lat);
     const x = X(lon), y = Y(lat); if (!onScreen(x, y, 80)) continue;
-    const off = cam.s > 700 ? cityR(anim.sites[state.sites.find(s => s.lon === a.lon && s.lat === a.lat)?.id]?.n || 20) * cam.s + 10 : 14;
-    const cy = place(x - 30, y + off, false); if (SIM && sim.hero && cam.s > 90) { const c = sprite(UNIT.army), u = clamp(cam.s / 900, 1, 2.2) / c.k; ctx.imageSmoothingEnabled = false; ctx.drawImage(c, Math.round(x + 34), Math.round(cy + 10 - c.height * u), c.width * u, c.height * u); }
-    counterHits.push(['army', [a], counter(x - 30, cy, a, false)]);
+    const home = !a.path && state.sites.find(s => s.lon === a.lon && s.lat === a.lat), off = home ? cam.s < 100 ? 14 : townR(home, anim.sites[home.id]) * .95 + 34 : 16;
+    const [dx, dy] = a.path ? [clamp(26 + cam.s / 60, 28, 60), -14] : [-30, off], cy = place(x + dx, y + dy, false);
+    counterHits.push(['army', [a], counter(x + dx, cy, a, false)]);
   }
   if (cam.s > 600) return; // up close the ship sprites speak for themselves
   const groups = []; // one counter per owner per cluster of nearby fleets
@@ -1752,6 +1776,15 @@ function drawClouds(alpha, dt) {
   }
 }
 
+// ---------- ภาพพื้นที่นิ่ง (พื้น แม่น้ำ เมืองระยะกลาง) วาดครั้งเดียวกว้างกว่าจอ แล้วเลื่อนหรือย่อขยายภาพนั้น วาดใหม่เมื่อเลื่อนพ้นขอบ หยุดซูม หรือโลกเปลี่ยน ----------
+const base = { c: document.createElement('canvas'), key: '', s: 0 }; let baseV = '';
+function drawBase(farA, midA) { const b = base, s = cam.s, key = [W, H, DPR, fogAnim.length, state.sites.some(t => anim.sites[t.id]?.move) && now, baseV].join(), q = s / b.s, dx = (b.lon - cam.lon) * s, dy = (cam.lat - b.lat) * s, moving = s !== b.last; b.last = s; const left = s > 55 && !(moving && q > .8 && q < 1.3) ? makeTiles(W * 1.5, H * 1.35) : 0; if (left) b.miss = true;
+  const ok = b.key === key && b.w * q / 2 - Math.abs(dx) >= W / 2 - 1 && b.h * q / 2 - Math.abs(dy) >= H / 2 - 1 && (q === 1 || moving && q > .8 && q < 1.3) && (!b.miss || (left || moving) && now - b.t < 350); // แผ่นพื้นยังลงสีไม่ครบ: เติมภาพทุก 0.35 วินาที
+  if (!ok) { const w0 = W, h0 = H, live = ctx, w = Math.ceil(W * 1.5), h = Math.ceil(H * 1.35), c = b.c; if (c.width !== w * DPR || c.height !== h * DPR) { c.width = w * DPR; c.height = h * DPR; } W = w; H = h; ctx = c.getContext('2d'); ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.globalAlpha = 1; ctx.fillStyle = '#1d2a33'; ctx.fillRect(0, 0, W, H);
+    drawRaster(WR, WR.canvas, 1, s < 85); drawRaster(IR, IR.canvas, 1, s < 85); drawGround(sstep(55, 85, s)); drawRaster(WR, pol, farA * .8); drawTowns(midA);
+    W = w0; H = h0; ctx = live; Object.assign(b, { key, s, lon: cam.lon, lat: cam.lat, w, h, t: now, miss: left > 0 }); }
+  const z = s / b.s, x = W / 2 + (b.lon - cam.lon) * s - b.w * z / 2, y = H / 2 + (cam.lat - b.lat) * s - b.h * z / 2; ctx.imageSmoothingEnabled = z !== 1; ctx.drawImage(b.c, z === 1 ? Math.round(x * DPR) / DPR : x, z === 1 ? Math.round(y * DPR) / DPR : y, b.w * z, b.h * z); ctx.imageSmoothingEnabled = true; }
+
 // ---------- frame loop ----------
 let last = performance.now();
 function frame(t) {
@@ -1764,14 +1797,12 @@ function frame(t) {
   clampCam();
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.fillStyle = '#1d2a33'; ctx.fillRect(0, 0, W, H);
-  const s = cam.s, farA = 1 - sstep(18, 45, s), nearA = sstep(420, 640, s), cloudA = .5 * (1 - sstep(14, 32, s));
-  drawRaster(WR, WR.canvas, 1, s < 85); drawRaster(IR, IR.canvas, 1, s < 85);
-  drawGround(sstep(55, 85, s)); // pixel-art ground over the coarse raster
-  drawRaster(WR, pol, farA * .8);
+  const s = cam.s, farA = 1 - sstep(18, 45, s), nearA = sstep(...NEAR_CITY, s), midA = midAlpha(), cloudA = .5 * (1 - sstep(14, 32, s));
+  drawBase(farA, midA);
   
-  drawWaves(sstep(500, 900, s)); drawRoads(sstep(45, 90, s)); drawSeaLabels();
+  drawWaves(sstep(500, 900, s)); drawSeaLabels();
   drawArrows(1 - sstep(500, 1200, s));
-  for (const st of state.sites) { const a = anim.sites[st.id]; if (!a) continue; if (nearA > .01) drawCity(st, a, nearA); drawPin(st, a, 1 - nearA); }
+  for (const st of state.sites) { const a = anim.sites[st.id]; if (!a) continue; if (midA > .5 && st.status === 'burning' && Math.random() < .3) { const [lo, la] = sitePos(a), j = townR(st, a) / s; emit(lo + (Math.random() - .5) * j, la + (Math.random() - .5) * j, Math.random() < .3 ? 'ember' : 'black'); } if (nearA > .01) drawCity(st, a, nearA); drawPin(st, a, midable(st) ? 1 - sstep(92, 108, s) : 1 - nearA); }
   drawTaskRings(); drawFleets(); drawFx(dt);
   if (fogAnim.length) buildFog();
   if (fogInView()) drawRaster(WR, fog, 1); // ponytail: pixel-edged fog, bilinear scaling a full-screen layer every frame halves fps on tablets
