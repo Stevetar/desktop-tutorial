@@ -501,7 +501,10 @@ export function accepts(st, who, from, kind, n = 0) {
   return yes;
 }
 // map colour: fill by controller, stripe by owner when occupied
-export const mapColor = (st, i) => { const p = st.provinces[i], c = st.countries[p.controller]?.color ?? null, o = st.countries[p.owner]?.color ?? null; return { fill: c, stripe: o !== c ? o : null }; };
+// the player's settlement grows camp > village > town > realm (hero.js setStage keeps co.rank; a realm and every other country has none). A camp or village shows no colour of its own: the land still looks like its first owner's (co.host)
+export const small = co => co?.rank === 'camp' || co?.rank === 'village';
+export const faceOf = (st, id) => small(st.countries[id]) ? st.countries[st.countries[id].host] ? st.countries[id].host : null : id;
+export const mapColor = (st, i) => { const p = st.provinces[i], c = st.countries[faceOf(st, p.controller)]?.color ?? null, o = st.countries[faceOf(st, p.owner)]?.color ?? null; return { fill: c, stripe: o !== c ? o : null }; };
 export const pathDays = (geo, a, path) => Math.ceil(path.reduce((s, v, i) => { const u = i ? path[i - 1] : a.prov; return s + edge(geo, u, v)[1] / (byLand(geo, u, v) ? marchSpeed(a) : RULES.armySpeed); }, 0));
 // retreat to the nearest province we control with no enemy army in it; false = nowhere to go
 function fallBack(st, geo, a) {
@@ -545,8 +548,9 @@ export function command(st, geo, c) {
     case 'declare': { // { by, target } the target's allies, overlord and vassals join it; our vassals join us. Declaring on our overlord is a war of independence
       const co = st.countries[c.by]; if (!co || !st.countries[c.target] || c.by === c.target) return no('ไม่พบฝ่ายคู่สงคราม');
       if (atWar(st, c.by, c.target)) return no('อยู่ในสงครามกันอยู่แล้ว');
+      if (co.rank && co.overlord !== c.target) return no('ยังไม่เป็นอาณาจักร ประกาศศึกกับแคว้นอื่นไม่ได้ (แข็งเมืองต่อเจ้าเหนือหัวได้)');
       if (co.overlord === c.target) delete co.overlord; else if (allies(st, c.by).includes(c.target)) return no('เป็นพันธมิตร/ประเทศราชกันอยู่ ต้องยกเลิก (break) ก่อน');
-      const join = (a, b) => { if (a !== b && !atWar(st, a, b) && !allies(st, a).includes(b)) st.wars.push([a, b, st.day]); };
+      const join = (a, b) => { if (a !== b && !st.countries[a].rank && !atWar(st, a, b) && !allies(st, a).includes(b)) st.wars.push([a, b, st.day]); };
       const broke = !!truce(st, c.by, c.target); if (co.pledge?.[c.target]) { honor(co, -PLEDGE[co.pledge[c.target]][3]); delete co.pledge[c.target]; } if (co.pacts) co.pacts = co.pacts.filter(x => x !== c.target); if (broke) { honor(co, -10); st.truces = st.truces.filter(t => !(t.includes(c.by) && t.includes(c.target))); for (const x of Object.keys(st.countries)) if (x !== c.by) like(st, x, c.by, -30); }
       for (const [h, g] of [[c.by, c.target], [c.target, c.by]]) if (st.countries[h].access) st.countries[h].access = st.countries[h].access.filter(x => x !== g);
       (st.wars ??= []).push([c.by, c.target, st.day]); like(st, c.by, c.target, -50);
@@ -605,7 +609,7 @@ export function command(st, geo, c) {
       return { ok: true, cost: RULES.plotCost, sick, caught, note: (sick ? 'โรคเริ่มระบาดแล้ว' : 'ไม่สำเร็จ โรคไม่ติด') + (caught ? ` · ถูกจับได้! ทุกประเทศเกลียดเรา ${st.countries[victim].name}ประกาศสงคราม` : ' · ไม่มีใครรู้') };
     }
     case 'mission': { // { by, target, ask, gift?, pledge?, tone? } an embassy sets out from our capital; the realm weighs the ask on the day it arrives (missionScore), so the points can move while it travels
-      const co = st.countries[c.by], t = st.countries[c.target], A = ASKS[c.ask], gift = Math.max(0, Math.round(+c.gift || 0)), P = c.pledge ? PLEDGE[c.pledge] : null; if (!co || !t || !A || c.by === c.target || c.pledge && !P) return no('คำสั่งส่งทูตไม่ครบ (target, ask: ' + Object.keys(ASKS).join('|') + ')');
+      const co = st.countries[c.by], t = st.countries[c.target], A = ASKS[c.ask], gift = Math.max(0, Math.round(+c.gift || 0)), P = c.pledge ? PLEDGE[c.pledge] : null; if (!co || !t || !A || c.by === c.target || c.pledge && !P) return no('คำสั่งส่งทูตไม่ครบ (target, ask: ' + Object.keys(ASKS).join('|') + ')'); if (small(co)) return no('แคว้นอื่นยังไม่รับทูตจากหมู่บ้าน ต้องเป็นเมืองก่อน');
       if (atWar(st, c.by, c.target)) return no('กำลังรบกันอยู่ ใช้ peace เพื่อสงบศึก'); if (c.by === st.player && !st.provinces.some((p, i) => (p.owner === c.target || p.controller === c.target) && provIn(geo, i))) return no('อาณาจักรนั้นไม่มีแผ่นดินในโลกที่เรารู้จัก ทูตไปไม่ถึง (รอให้เขามาหาเรา)'); if (st.queue.some(q => q.kind === 'mission' && q.by === c.by && q.target === c.target)) return no('คณะทูตชุดก่อนยังเดินทางอยู่');
       const known = co.known?.includes(c.target) || allies(st, c.by).includes(c.target) || co.tie?.to === c.target; if (A[2] && !known) return no('ยังไม่รู้จักกัน ส่งสาส์นทำความรู้จัก (greet) ก่อน');
       if (!known && gift < RULES.missionGift) return no(`คณะทูตครั้งแรกต้องมีของกำนัลอย่างน้อย ${RULES.missionGift}฿`);
@@ -622,8 +626,8 @@ export function command(st, geo, c) {
       if (m.kind === 'tribute') { const T = (co.trib ??= {})[L] ??= { owed: 0 }, gold = Math.max(1, Math.round(T.owed));
         if (c.pick === 'refuse') return done(revolt(st, c.by, L, 'แข็งเมือง ไม่ส่งส่วย')); const pay = c.pick === 'delay' ? Math.ceil(gold / 2) : gold; if (c.pick === 'delay' && T.late) return no('ผ่อนไปแล้วหนึ่งครั้ง รอบนี้ต้องจ่ายเต็มหรือปฏิเสธ'); if (co.treasury < pay) return no(`เงินไม่พอ (ต้องใช้ ${pay}) ขอผ่อนหรือหาเงินก่อนครบกำหนด`);
         co.treasury -= pay; lord.treasury += pay; T.owed -= pay; if (c.pick === 'delay') { T.late = true; T.due = st.day + 360; like(st, c.by, L, -5); return done(`จ่ายไป ${pay}฿ ที่เหลือต้องส่งภายในหนึ่งปี`); }
-        delete T.late; T.due = st.day + RULES.tributeDays; like(st, c.by, L, 5); honor(co, 1); return done(`ส่งส่วย ${pay}฿ ครบรอบ ${lord.name}พอใจ รอบหน้าอีก ${RULES.tributeDays / 360} ปี`); }
-      if (m.kind === 'levy') { if (c.pick === 'troops') { const n = Math.round(co.manpower * RULES.levyShare); if (n < 100) return no('กำลังพลสำรองน้อยเกินไป ส่งเงินแทนหรืออ้างเหตุขัดข้อง'); co.manpower -= n; lord.manpower += n; like(st, c.by, L, 10); honor(co, 1); return done(`ส่งกำลังพล ${n} นายไปช่วย${lord.name}`); }
+        delete T.late; co.paid = (co.paid || 0) + 1; T.due = st.day + RULES.tributeDays; like(st, c.by, L, 5); honor(co, 1); return done(`ส่งส่วย ${pay}฿ ครบรอบ ${lord.name}พอใจ รอบหน้าอีก ${RULES.tributeDays / 360} ปี`); }
+      if (m.kind === 'levy') { if (c.pick === 'troops') { const n = Math.round(co.manpower * RULES.levyShare); if (n < (co.rank ? 30 : 100)) return no('กำลังพลสำรองน้อยเกินไป ส่งเงินแทนหรืออ้างเหตุขัดข้อง'); co.manpower -= n; co.helped = (co.helped || 0) + 1; lord.manpower += n; like(st, c.by, L, 10); honor(co, 1); return done(`ส่งกำลังพล ${n} นายไปช่วย${lord.name}`); }
         if (c.pick === 'gold') { const g = Math.max(5, Math.round((co.trib?.[L]?.month || 1) * RULES.levyGold)); if (co.treasury < g) return no(`เงินไม่พอ (ต้องใช้ ${g})`); co.treasury -= g; lord.treasury += g; like(st, c.by, L, 3); return done(`ส่งเงิน ${g}฿ แทนกำลังพล`); }
         co.shirk = (co.shirk || 0) + 1; like(st, c.by, L, -15); return done(co.shirk >= 2 ? revolt(st, c.by, L, 'กบฏ เพราะเลี่ยงเกณฑ์ทัพสองครั้ง') : `${lord.name}ไม่พอใจ เลี่ยงอีกครั้งจะถือว่ากบฏ`); }
       if (m.kind === 'side') { const keep = c.pick === 'a' ? m.by : c.pick === 'b' ? m.b : null, drop = [m.by, m.b].filter(x => x !== keep); for (const x of drop) if (st.countries[x]) { like(st, c.by, x, -40); delete co.trib?.[x]; } delete co.lord2; if (keep) co.overlord = keep; else { delete co.overlord; honor(co, -5); } if (keep) for (const x of drop) if (st.countries[x] && !atWar(st, c.by, x)) st.wars.push([c.by, x, st.day]);
@@ -879,7 +883,7 @@ export function step(st, geo) {
       for (const i in chief) for (const [j] of geo.adj[i]) { if (!(j > i) || !chief[j]) continue; const d = life(chief[j]) - life(chief[i]); if (Math.abs(d) <= RULES.migrateGap) continue; const [a, b] = d > 0 ? [chief[i], chief[j]] : [chief[j], chief[i]];
         const room = capOf(b) * (landOf(geo, b.prov).cap ?? 1) - b.pop, n = Math.floor(Math.min(a.pop * RULES.migrate * Math.min(5, Math.abs(d)), a.pop - 100, room > 0 ? room : Math.abs(d) >= 3 ? Infinity : 0)); if (!(n > 0)) continue;
         a.pop -= n; b.pop += n; if (a.flow) a.flow.out += n; if (b.flow) { b.flow.in[a.prov] = (b.flow.in[a.prov] || 0) + n; const from = st.provinces[a.prov].controller;
-          if (me && from && from !== st.player && !atWar(st, st.player, from)) { const took = (me.took ??= {}); took[from] = (took[from] || 0) + n; if (took[from] >= RULES.runaway) { post(st, ev, { kind: 'runaway', by: from, n: took[from], prov: a.prov, town: b.id }); took[from] = 0; } } } }
+          if (me && from && from !== st.player && !atWar(st, st.player, from)) { const took = (me.took ??= {}); took[from] = (took[from] || 0) + n; if (took[from] >= RULES.runaway && !small(me)) { post(st, ev, { kind: 'runaway', by: from, n: took[from], prov: a.prov, town: b.id }); took[from] = 0; } } } }
     }
     const pop = popBy(st), trade = {}; // resources: food adds to the town's tax, trade goods pay gold, and the realm's set of goods is kept for the army bonuses
     for (const c of Object.values(st.countries)) { c.goods = []; delete c.bought; delete c.fx; }
@@ -1004,7 +1008,7 @@ function ai(st, geo, ev) {
       }
       if (!foes().length && !co.overlord && !co.passive && rnd(st) < RULES.warChance) { // vassals leave war to their overlord; friends and their friends are off limits
         const near = new Set(held.flatMap(i => geo.adj[i].map(([j]) => st.provinces[j].controller))), friends = allies(st, id);
-        const prey = [...near].filter(n => n && n !== id && !friends.includes(n) && !(st.countries[n].shield > st.day) && blocMight(st, n) < blocMight(st, id) * .8 && opinion(st, id, n) < 20 && !truce(st, id, n) && !(st.countries[n].tie?.to === id && st.countries[n].tie.k !== 'defied') && st.countries[n].lord2 !== id).sort()[0]; // a lord keeps his word to a tenant or a recognised neighbour
+        const prey = [...near].filter(n => n && n !== id && !st.countries[n].rank && !friends.includes(n) && !(st.countries[n].shield > st.day) && blocMight(st, n) < blocMight(st, id) * .8 && opinion(st, id, n) < 20 && !truce(st, id, n) && !(st.countries[n].tie?.to === id && st.countries[n].tie.k !== 'defied') && st.countries[n].lord2 !== id).sort()[0]; // a lord keeps his word to a tenant or a recognised neighbour
         if (prey === st.player && !st.countries[prey].overlord && blocMight(st, id) >= blocMight(st, prey) * (perksOf(st.countries[prey]).marked ? RULES.threatMight - 1 : RULES.threatMight)) { post(st, ev, { kind: 'threat', by: id }); continue; } // the strong demand submission first; the letter's deadline is the declaration
         if (prey && command(st, geo, { type: 'declare', by: id, target: prey }).ok) ev.push({ t: 'war', by: id, target: prey });
       }
@@ -1033,7 +1037,7 @@ function colonial(st, geo, ev) {
   // the industrial age: the west moves up with the calendar, everybody else follows colonyGap steps behind (the player learns on their own)
   for (const [id, c] of Object.entries(st.countries)) if (id !== st.player) c.tech.land = Math.max(c.tech.land, WEST.has(id) ? lead : lead - RULES.colonyGap);
   if (year < RULES.colonyYear || year > RULES.colonyEnd || rnd(st) > RULES.colonyChance) return;
-  const west = [...WEST].filter(x => st.countries[x]), prey = Object.keys(st.countries).filter(T => { const t = st.countries[T]; return !WEST.has(T) && !WEST.has(t.overlord) && provIn(geo, t.capital) && geo.seats[t.capital] && st.provinces[t.capital].controller === T
+  const west = [...WEST].filter(x => st.countries[x]), prey = Object.keys(st.countries).filter(T => { const t = st.countries[T]; return !t.rank && !WEST.has(T) && !WEST.has(t.overlord) && provIn(geo, t.capital) && geo.seats[t.capital] && st.provinces[t.capital].controller === T
     && !st.wars.some(w => w.includes(T) && w.some(x => WEST.has(x))) && !(T === st.player && (st.mail || []).some(m => m.kind === 'threat' && WEST.has(m.by))) && west.some(x => st.countries[x].tech.land >= t.tech.land + RULES.colonyGap && !allies(st, T).includes(x)); });
   const T = prey[Math.floor(rnd(st) * prey.length)]; if (!T) return; const t = st.countries[T], cap = geo.seats[t.capital];
   const w = west.filter(x => st.countries[x].tech.land >= t.tech.land + RULES.colonyGap && !allies(st, T).includes(x)).map(x => [x, st.provinces.findIndex((p, i) => p.controller === x && provIn(geo, i) && geo.seats[i].coast)]).filter(([, i]) => i >= 0)
@@ -1066,7 +1070,7 @@ function aiDeals(st, geo, id, co, held, ev) {
   const near = Object.keys(st.countries).filter(n => n !== id && n !== st.player && st.countries[n].capital != null && !atWar(st, id, n) && dist(home, geo.seats[st.countries[n].capital]) < RULES.aiDealKm)
     .sort((a, b) => dist(home, geo.seats[st.countries[a].capital]) - dist(home, geo.seats[st.countries[b].capital]));
   // a neighbour of the player's sends its envoy to us with a trade pact
-  const me = st.countries[st.player]; if (me && !me.pacts?.includes(id) && !atWar(st, id, st.player) && opinion(st, id, st.player) >= 0 && provIn(geo, co.capital) && tradeReach(st, geo, id, st.player) && !(st.mail || []).some(m => m.kind === 'offer') && !(st.day - (co.asked ?? -1e9) < 720)) { co.asked = st.day; return post(st, ev, { kind: 'offer', by: id }); }
+  const me = st.countries[st.player]; if (me && !small(me) && !me.pacts?.includes(id) && !atWar(st, id, st.player) && opinion(st, id, st.player) >= 0 && provIn(geo, co.capital) && tradeReach(st, geo, id, st.player) && !(st.mail || []).some(m => m.kind === 'offer') && !(st.day - (co.asked ?? -1e9) < 720)) { co.asked = st.day; return post(st, ev, { kind: 'offer', by: id }); }
   if (!st.queue.some(q => q.kind === 'mission' && q.by === id)) for (const n of near) if (!co.known?.includes(n) && co.treasury > RULES.missionGift * 3 && command(st, geo, { type: 'mission', by: id, target: n, ask: 'greet', gift: RULES.missionGift }).ok) return;
   const rs = co.routes ??= [], partners = near.filter(n => pactWith(st, id, n)); if (!partners.length || rs.length >= 3) return;
   const port = held.find(i => geo.seats[i].coast), free = freeShips(co);
@@ -1141,6 +1145,7 @@ function envoy(st, geo, ev) {
   if (t && (!st.countries[t.to] || t.to !== L && !t.rebel)) { delete co.tie; delete co.seen?.[t.to]; return; } // we moved on, or the lord is gone: the slate is clean
   if (st.envoy) { if (st.day - st.envoy.day >= RULES.envoyWait) defy(L, 15); return; }
   if (t?.k === 'leaving' && st.day >= t.due) { honor(co, -5); return defy(L, 30); }
+  if (co.rank === 'camp' || co.rank === 'village' && t?.k === 'defied') return; // nobody marches on a few huts: the quarrel waits until it calls itself a town
   if (t?.k === 'defied' && st.day >= t.due && !atWar(st, me, t.to)) { if (command(st, geo, { type: 'declare', by: t.to, target: me }).ok) { ev.push({ t: 'war', by: t.to, target: me }); delete co.tie; delete co.seen?.[t.to]; } return; }
   if (st.hero?.town?.live && L === 'ayutthaya') return; // the character's town has its own dealings with Ayutthaya (hero.js townMonth)
   if (t || !L || atWar(st, me, L) || blocMight(st, L) < blocMight(st, me) * RULES.envoyMight) return;
@@ -1153,7 +1158,8 @@ function letters(st, geo, ev) {
   if (co.lord2 && !st.countries[co.lord2]) delete co.lord2; if (co.lord2 && !co.overlord) { co.overlord = co.lord2; delete co.lord2; }
   for (const L of Object.keys(co.trib || {})) if (![co.overlord, co.lord2].includes(L)) delete co.trib[L];
   for (const L of [co.overlord, co.lord2]) { const T = L && co.trib?.[L]; if (!T) continue; if (st.day >= T.due) post(st, ev, { kind: 'tribute', by: L, gold: Math.round(T.owed) });
-    T.called ??= st.day; const w = L === co.overlord && st.wars.filter(x => x.includes(L) && x[2] > T.called).sort((a, b) => b[2] - a[2])[0]; if (w) { T.called = st.day; post(st, ev, { kind: 'levy', by: L, foe: w[0] === L ? w[1] : w[0] }); } }
+    T.called ??= st.day; const w = L === co.overlord && st.wars.filter(x => x.includes(L) && x[2] > T.called).sort((a, b) => b[2] - a[2])[0]; if (w && !small(co)) { T.called = st.day; co.called = (co.called || 0) + 1; post(st, ev, { kind: 'levy', by: L, foe: w[0] === L ? w[1] : w[0] }); } }
+  if (small(co)) return; // other realms do not write to a camp or a village
   if (co.overlord && co.lord2 && atWar(st, co.overlord, co.lord2)) post(st, ev, { kind: 'side', by: co.overlord, b: co.lord2 });
   if (aiPerk(co)) { co.crew ??= RULES.crew; const home = st.settlements.some(x => st.provinces[x.prov].controller === me && x.b.press); if (st.sick?.[co.capital]) co.crew = Math.round(co.crew * (1 - RULES.crewSick));
     if (st.day % 360 === 0 && !home) { co.crew = Math.round(co.crew * (1 - RULES.crewAge)); ev.push({ t: 'mission', by: me, target: me, ok: false, text: `คนดั้งเดิมของเราเหลือ ${co.crew} คน ความรู้หายไปกับคนที่จากไป (โรงพิมพ์ช่วยเก็บความรู้ไว้ได้)` }); }

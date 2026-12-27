@@ -3,11 +3,11 @@ import { warScene } from './warscene.js';
 import { WB, RES_W, WCOLS, WROWS, LAND, SEED, PLAYER as P0, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, marchPos, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
 import { eraWorld, ERAS, LAYOUT } from './era.js';
 import { chronicle } from './history.js';
-import { newHero, act as heroAct, monthEnd, choose, actPrompt, actRead, scenePrompt, tellPrompt, selfPop, purse, cues, raise, cuePrompt, STORY, TYPED, ACTIONS, EVENTS as HEV, KIT, gearUp, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, REST, IN_TOWN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise, camp, foundTown, campDen, RAID, POSTS, JOBS, postCap, appoint, crown, postName, vassals, moodOf, loyalOf, audience, hear, adjourn, AUD, officer } from './hero.js';
+import { newHero, act as heroAct, monthEnd, choose, actPrompt, actRead, scenePrompt, tellPrompt, selfPop, purse, cues, raise, cuePrompt, STORY, TYPED, ACTIONS, EVENTS as HEV, KIT, gearUp, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, REST, IN_TOWN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise, camp, foundTown, STAGES, hamlet, stepNeeds, restage, campDen, RAID, POSTS, JOBS, postCap, appoint, crown, postName, vassals, moodOf, loyalOf, audience, hear, adjourn, AUD, officer } from './hero.js';
 import { STOCK as STK, BUILDINGS as BLD, gunMen, ammoOf, fuelUse, fuelOf, NATURE } from './sim.js';
 // building works take labour (👷 men from the town's manpower), only buying costs money
 const CARE_BTN = { census: '📜 สักเลก', patrol: '🗡 ปราบโจร', temple: `🛕 บูรณะวัด 👷${CARE.temple.work}`, grain: `🌾 ซื้อข้าว ${CARE.grain.cost}฿`, canal: `🚣 ขุดคลอง 👷${CARE.canal.work}`, office: `🏛 ตั้งกรมการ 👷${CARE.office.work}` };
-import { command, strength, wet, PRICE, TREE, studyBlock, studyMats, maxLv, seaWay, landWay, tradeGain, pirateOdds, campOf, UNIT_TYPES, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, addRealm, orderGuide, applyOrders, invariants, armyMen, armyCost, marchSpeed, pathDays, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, goodsBook, envoyScore, ENVOY, REGION, inRegion, missionScore, ASKS, PLEDGE, TRAITS, MAIL, factionBook, pactWith, matsFor, honor as simHonor, migrate, TERRAIN, oreOdds, freeShips, lairOdds } from './sim.js';
+import { command, strength, wet, PRICE, TREE, studyBlock, studyMats, maxLv, seaWay, landWay, tradeGain, pirateOdds, campOf, UNIT_TYPES, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, faceOf, small, addRealm, orderGuide, applyOrders, invariants, armyMen, armyCost, marchSpeed, pathDays, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, goodsBook, envoyScore, ENVOY, REGION, inRegion, missionScore, ASKS, PLEDGE, TRAITS, MAIL, factionBook, pactWith, matsFor, honor as simHonor, migrate, TERRAIN, oreOdds, freeShips, lairOdds } from './sim.js';
 import { TREK, BANDS, bandSpeed, seek, target, fightOdds, place, goTo, halt, trekDay, goHome, heroSpeed, wages, claimOre, dens, raid, might as trekMight } from './trek.js';
 import { sprite, kitOf, cultureOf, landmarks, ERA, REALM, UNIT } from './sprites.js';
 import { h2, fbm, terrainAt } from './terrain.js';
@@ -62,11 +62,14 @@ let polProv = null, polSig = '';
 function buildSimPolitical() {
   const n = WCOLS * WROWS, land = WR.land;
   if (!polProv) { polProv = new Int32Array(n).fill(-1); for (let i = 0; i < n; i++) if (land[i]) polProv[i] = geo.provAt(WB.lon0 + (i % WCOLS + .5) * RES_W, WB.lat1 - ((i / WCOLS | 0) + .5) * RES_W); }
-  const sig = sim.provinces.map(p => p.owner + '/' + p.controller).join() + Object.keys(sim.countries).length; if (sig === polSig) return; polSig = sig;
+  const sig = sim.provinces.map(p => p.owner + '/' + p.controller).join() + Object.keys(sim.countries).length + (sim.countries[sim.player]?.rank || ''); if (sig === polSig) return; polSig = sig;
   const g = pol.getContext('2d'), img = g.createImageData(WCOLS, WROWS), d = img.data, cols = sim.provinces.map((p, i) => { const m = mapColor(sim, i); return [m.fill && rgb(m.fill), m.stripe && rgb(m.stripe)]; }), acc = {};
-  const ctl = i => polProv[i] < 0 ? null : sim.provinces[polProv[i]].controller;
+  // a town (not yet a realm) colours only TOWN_KM around itself, the rest of its province still wears the colour of the land's first owner
+  const me = sim.countries[sim.player], seat = me?.rank === 'town' && geo.seats[me.capital], host = sim.countries[me?.host] ? me.host : null, TOWN_KM = 30;
+  const outside = i => seat && polProv[i] === me.capital && sim.provinces[me.capital].controller === sim.player && Math.hypot((WB.lon0 + (i % WCOLS + .5) * RES_W - seat.lon) * Math.cos(seat.lat * Math.PI / 180), WB.lat1 - ((i / WCOLS | 0) + .5) * RES_W - seat.lat) * 111 > TOWN_KM;
+  const ctl = i => polProv[i] < 0 ? null : outside(i) ? host : faceOf(sim, sim.provinces[polProv[i]].controller);
   for (let i = 0; i < n; i++) {
-    const c = ctl(i); if (!c) continue; const p = polProv[i], x = i % WCOLS, y = i / WCOLS | 0, [fill, stripe] = cols[p];
+    const c = ctl(i); if (!c) continue; const p = polProv[i], x = i % WCOLS, y = i / WCOLS | 0, [fill, stripe] = outside(i) ? [rgb(sim.countries[c].color), null] : cols[p];
     const a = acc[c] ??= [0, 0, 0]; a[0] += WB.lon0 + (x + .5) * RES_W; a[1] += WB.lat1 - (y + .5) * RES_W; a[2]++;
     const border = [i - 1, i + 1, i - WCOLS, i + WCOLS].some(m => m >= 0 && m < n && land[m] && ctl(m) !== c), [r, gg, b] = stripe && (x + y) % 6 < 2 ? stripe : fill, f = border ? .55 : 1;
     d.set([r * f, gg * f, b * f, border ? 255 : 205], i * 4);
@@ -170,7 +173,7 @@ function simStacks() {
 // a realm at a glance from where we stand: ruler, strength against ours, relations
 function realmLines(id) {
   const c = sim.countries[id], me = sim.player; if (!c) return [];
-  const rel = id === me ? 'อาณาจักรของเรา' : atWar(sim, me, id) ? '⚔ อยู่ในสงคราม' : c.overlord === me ? 'ประเทศราชของเรา' : sim.countries[me]?.overlord === id ? 'เจ้าเหนือหัวของเรา' : allies(sim, me).includes(id) ? '🤝 พันธมิตร' : 'เป็นกลาง';
+  const rel = id === me ? `${STAGES[c.rank || 'realm']}ของเรา` : atWar(sim, me, id) ? '⚔ อยู่ในสงคราม' : c.overlord === me ? 'ประเทศราชของเรา' : sim.countries[me]?.overlord === id ? 'เจ้าเหนือหัวของเรา' : allies(sim, me).includes(id) ? '🤝 พันธมิตร' : 'เป็นกลาง';
   return [el('p', `ผู้ปกครอง: ${c.ruler || '-'}${c.overlord ? ' · ประเทศราชของ' + cname(c.overlord) : ''}`),
     el('p', `กำลังทัพ ${fmt(Math.round(might(sim, id)))}${id === me ? '' : ` · ของเรา ${fmt(Math.round(might(sim, me)))} · ความสัมพันธ์ ${opinion(sim, me, id)}`}${allies(sim, id).length ? ' · พันธมิตร ' + allies(sim, id).map(cname).join(', ') : ''}`), el('p', rel, 'dim')];
 }
@@ -286,6 +289,7 @@ function pickTap(x, y) {
 }
 // diplomacy on another realm's town card (war stays a chat order: it asks for confirmation when we are weaker)
 function talkActs(id) {
+  if (small(sim.countries[sim.player])) return el('small', 'แคว้นอื่นยังไม่รับทูตจากค่ายหรือหมู่บ้าน ต้องเป็นเมืองก่อน', 'dim');
   const r = el('div', null, 'acts'), b = (text, c) => { const e = el('button', text, 'hrel'); e.onclick = () => order({ target: id, ...c }); return e; }, war = atWar(sim, sim.player, id);
   r.append(...(war ? [b('🕊 ขอสงบศึก', { type: 'peace' })] : [b('🚪 ขอผ่านแดน', { type: 'access' }), b('🤝 ขอเป็นพันธมิตร', { type: 'alliance' })]), b('💰 ส่งของขวัญ 50฿', { type: 'gift', gold: 50 })); if (!war) { const m = el('button', '✉ ส่งคณะทูต', 'hrel'); m.onclick = () => openMission(id); r.append(m); } return r;
 }
@@ -316,6 +320,8 @@ function heroDay() { const h = sim.hero; if (!h) return false; const gen = h.gen
 // events follow the situation, never a timer over a random pool: once a day hero.js cues() lists what is really the case now (low granary, people fleeing, war …).
 // With the model, it reads the state, picks which of those matters most and opens the scene; without it the most urgent one comes up. Choices and effects stay the game's
 let cueBusy = false, heroFound = false;
+// what the next step still asks for: ✓ met, ✗ not yet (hero.js hamlet, stepNeeds)
+const needLine = (head, list) => el('small', `${head}: ${list.map(n => (n.ok ? '✓ ' : '✗ ') + n.text).join(' · ') || 'ไม่มีเงื่อนไขเพิ่ม'}`, list.every(n => n.ok) ? 'adv' : null);
 const CAMP_KM = 2, CAMP_ZOOM = 6000; // how far from the camp's heart a building may stand, and the zoom the map takes while a spot is picked
 async function heroCue() {
   const h = sim.hero, list = cues(sim, h); if (!list.length || cueBusy) return;
@@ -474,12 +480,14 @@ function renderHero() {
   else if (!T || T.lost) town = row(T?.lost && el('small', `🏚 เสีย${T.name}ไปแล้ว`), btn(T?.lost ? '🏘 ตั้งเมืองใหม่' : '🏘 ตั้งเมืองของตัวเอง', () => { heroAsk = true; renderHero(); }), el('small', `ต้องมี 💰 ${TOWN.money} · 👪 ${TOWN.folk} · 🌾 ${TOWN.rice} หรือสร้างเองฟรีด้วย AI`));
   else if (T.due) town = row(el('small', `🏗 กำลังตั้ง${T.name} เสร็จ ${dTH(T.due)}`));
   else if (co && camp(h)) { // the camp: only the hero and the AI. He builds with his own hands and decides himself when to found a town, and how
-    const cap = sim.settlements.find(t => t.prov === co.capital && t.seat), way = (k, label, cls) => btn(label, () => { const r = foundTown(sim, geo, h, k); if (r.ok) { heroFound = false; toast(['🏘 ' + r.text]); } heroSay(r); }, cls);
-    town = el('details'); town.open = true; town.append(el('summary', `🏕 ค่าย${T.name} · คน ${fmt(cap?.pop || 0)} · แรงงาน ${fmt(co.manpower)} · 🪵 ${Math.floor(co.stock?.wood || 0)} 🪨 ${Math.floor(co.stock?.stone || 0)} · สุขภาพ ${h.hp ?? 100}`),
-      el('small', 'ยังเป็นค่าย ไม่มีข้าราชการ คุณต้องหาเลี้ยงตัวและสั่งสร้างเองทุกหลัง หิวหรือป่วยหนักถึงตายได้', 'dim'),
+    const cap = sim.settlements.find(t => t.prov === co.capital && t.seat), way = (k, label, cls) => btn(label, () => { const r = foundTown(sim, geo, h, k); if (r.ok) { heroFound = false; toast(['🏘 ' + r.text]); } heroSay(r); }, cls), village = T.stage === 'village';
+    const ways = co.overlord ? ['vassal'] : !sim.countries[TOWN.lord] || weak(sim) ? ['self'] : ['self', 'recog', 'vassal'], WAY = { self: 'ตั้งเอง เป็นอิสระ (กรุงศรีจะเตือน ปรับ แล้วยกทัพ)', recog: 'ขอให้กรุงศรีรับรอง ไม่ถูกทวงส่วย', vassal: `ขึ้นกับกรุงศรี ส่งส่วย ${TOWN.tribute * 100}% ได้การคุ้มครอง` };
+    town = el('details'); town.open = true; town.append(el('summary', `${village ? '🛖 หมู่บ้าน' : '🏕 ค่าย'}${T.name} · คน ${fmt(cap?.pop || 0)} · แรงงาน ${fmt(co.manpower)} · 🪵 ${Math.floor(co.stock?.wood || 0)} 🪨 ${Math.floor(co.stock?.stone || 0)} · สุขภาพ ${h.hp ?? 100}`),
+      el('small', village ? `มีผู้ใหญ่บ้านดูแล ยังไม่มีข้าราชการ คุณสั่งสร้างเองทุกหลัง · ${co.overlord ? 'ขึ้นกับกรุงศรี ส่งส่วยอยู่' : 'ยังไม่ขึ้นกับใคร'}` : 'ยังเป็นค่าย ไม่มีข้าราชการ คุณต้องหาเลี้ยงตัวและสั่งสร้างเองทุกหลัง หิวหรือป่วยหนักถึงตายได้', 'dim'),
+      village ? needLine('จะเป็นเมืองได้เมื่อ', stepNeeds(sim, h, ways[0]).filter(n => n.all)) : needLine('จะเป็นหมู่บ้านเองเมื่อ', hamlet(sim)),
       (() => { const d = campDen(sim, geo, h); return d ? el('small', `⚔ ซ่องโจรใกล้${simName(d.i)} ${d.n} คน ห่าง ${d.km} กม.${d.at != null ? ` จะมาอีกราว ${Math.max(0, d.at - sim.day)} วัน` : ''} · กำลังเฝ้าค่ายตอนนี้ ${d.guard} (ชาวค่าย คนคุ้มกัน ทหาร และป้อม หุ่นแรงงานสู้ไม่เป็น)`, d.guard >= d.n ? 'adv' : 'dis') : el('small', 'ไม่มีซ่องโจรในระยะที่มาถึงค่ายได้', 'dim'); })(),
-      row(btn('🔨 สร้างในค่าย', () => openWorks()), btn('🏘 สถาปนาเป็นเมือง', () => { heroFound = !heroFound; renderHero(); }, 'gold')),
-      ...(heroFound ? [way('self', 'ตั้งเอง อิสระเต็มที่ แต่กรุงศรีจะมาทวงส่วยในหนึ่งฤดู'), way('recog', `ขอให้กรุงศรีรับรอง ถวายของกำนัล ${TOWN.recogGift} บาท ไม่ถูกทวงส่วย`, h.money < TOWN.recogGift ? 'far' : null), way('vassal', `ขอขึ้นกับกรุงศรี ส่งส่วย ${TOWN.tribute * 100}% ได้การคุ้มครอง`)] : []));
+      row(btn(village ? '🔨 สร้างในหมู่บ้าน' : '🔨 สร้างในค่าย', () => openWorks()), ...(village ? [btn('⚔ เกณฑ์ทหาร 100', () => heroSay(rule(sim, geo, h, 'recruit', 100))), ...['grain', 'canal'].map(k => btn(CARE_BTN[k], () => heroSay(rule(sim, geo, h, k)))), !co.overlord && sim.countries[TOWN.lord] && btn(`✉ ของกำนัลให้กรุงศรี ${TOWN.envoy}฿`, doAct('envoy', TOWN.lord), h.acts < 1 || ACTIONS.envoy.can(h, TOWN.lord, sim) ? 'far' : null), btn('🏘 สถาปนาเป็นเมือง', () => { heroFound = !heroFound; renderHero(); }, ways.some(k => stepNeeds(sim, h, k).every(n => n.ok)) ? 'gold' : null)] : [])),
+      ...(village && heroFound ? ways.flatMap(k => { const l = stepNeeds(sim, h, k); return [way(k, WAY[k], l.every(n => n.ok) ? 'gold' : 'far'), needLine('ต้องมี', l.filter(n => !n.all))]; }) : []));
   }
   else if (co) { // the ruler's layer: tax, corvée, levy, fort, treasury, recognition
     const cap = sim.settlements.find(t => t.prov === co.capital && t.seat), foes = sim.wars.filter(w => w.includes(TOWN.id)).map(w => w[0] === TOWN.id ? w[1] : w[0]);
@@ -501,9 +509,11 @@ function renderHero() {
   // the town and the realm: who holds an office (only their matters reach the audience), and the step up to a realm
   if (co && !camp(h) && town?.append) { const P = T.posts;
     if (P) town.append(row(el('small', `🎖 ข้าราชการ ${P.length}/${postCap(h)} (เรื่องของตำแหน่งที่ว่างไม่มีใครนำมาเสนอ):`), ...JOBS.filter(w => w !== 'wang' || T.stage === 'realm').map(w => btn(P.includes(w) ? `✓ ${officer(sim, h, w)} (${moodOf(h, w).name} · ใจ ${Math.round(loyalOf(h, w))})` : postName(h, w).trim(), () => heroSay(appoint(sim, h, w)), 'hrel' + (P.includes(w) ? ' on' : '')))));
-    if (T.stage !== 'realm' && co.overlord) town.append(row(btn(`👑 ขอให้${cname(co.overlord)}ยกขึ้นเป็นอาณาจักรประเทศราช ถวายของกำนัล ${TOWN.rajGift} บาท (ยังส่งส่วยต่อ)`, () => heroSay(crown(sim, geo, h, 'raj')), h.money < TOWN.rajGift ? 'far' : 'gold')));
-    if (T.stage !== 'realm' && !co.overlord) town.append(row(btn('👑 สถาปนาเป็นอาณาจักร', () => { heroFound = !heroFound; renderHero(); }, 'gold'), ...(heroFound ? [btn('ประกาศเอง กรุงศรีจะถือเป็นกบฏและยกทัพมาในหนึ่งฤดู', () => { const r = crown(sim, geo, h, 'self'); if (r.ok) heroFound = false; heroSay(r); }), btn(`ขอให้กรุงศรีรับรอง ถวายของกำนัล ${TOWN.crownGift} บาท`, () => { const r = crown(sim, geo, h, 'recog'); if (r.ok) heroFound = false; heroSay(r); }, h.money < TOWN.crownGift ? 'far' : null)] : [])));
-    else if (T.stage === 'realm') { const vs = vassals(sim), fs = Object.values(T.fiefs || {}); if (fs.length) town.append(el('small', `🏯 หัวเมือง: ${fs.map(f => `${f.town} ${f.name} (ใจ ${Math.round(f.loyal)})`).join(' · ')}`, fs.some(f => f.loyal < 40) ? 'dis' : null)); town.append(el('small', `👑 อาณาจักร${T.name} · คุณเป็นกษัตริย์ · ${vs.length ? `เมืองขึ้น: ${vs.map(k => cname(k).replace(/\s*\(.*\)/, '')).join(' ')} (ส่งส่วยทุกเดือน)` : 'ยังไม่มีเมืองขึ้น แตะเมืองของแคว้นอื่นแล้วส่งคณะทูตให้เขามาขึ้นกับเรา (ต้องแข็งกว่าเขา 3 เท่า หรือชนะศึก)'}${vs.length && !P?.includes('wang') && P ? ' · ยังไม่มีเสนาบดีกรมวังคอยดูเมืองขึ้น' : ''}`, 'adv')); } }
+    if (T.stage !== 'realm') { const ways = co.overlord ? ['raj'] : sim.countries[TOWN.lord] && !weak(sim) ? ['self', 'recog'] : ['self'], WAY = { raj: `ขอให้${cname(co.overlord)}ยกขึ้นเป็นประเทศราช (ยังส่งส่วยต่อ)`, self: 'ประกาศเอง เป็นอิสระ', recog: 'ขอให้กรุงศรีรับรอง' };
+      town.append(needLine('👑 จะเป็นอาณาจักรได้เมื่อ', stepNeeds(sim, h, ways[0]).filter(n => n.all)), row(btn('👑 สถาปนาเป็นอาณาจักร', () => { heroFound = !heroFound; renderHero(); }, ways.some(k => stepNeeds(sim, h, k).every(n => n.ok)) ? 'gold' : null)),
+        ...(heroFound ? ways.flatMap(k => { const l = stepNeeds(sim, h, k); return [btn(WAY[k], () => { const r = crown(sim, geo, h, k); if (r.ok) { heroFound = false; toast(['👑 ' + r.text]); } heroSay(r); }, l.every(n => n.ok) ? 'gold' : 'far'), needLine('ต้องมี', l.filter(n => !n.all))]; }) : [])); }
+    { const fs = Object.values(T.fiefs || {}); if (fs.length) town.append(el('small', `🏯 หัวเมือง: ${fs.map(f => `${f.town} ${f.name} (ใจ ${Math.round(f.loyal)})`).join(' · ')}`, fs.some(f => f.loyal < 40) ? 'dis' : null)); }
+    if (T.stage === 'realm') { const vs = vassals(sim); town.append(el('small', `👑 อาณาจักร${T.name} · คุณเป็นกษัตริย์ · ${vs.length ? `เมืองขึ้น: ${vs.map(k => cname(k).replace(/\s*\(.*\)/, '')).join(' ')} (ส่งส่วยทุกเดือน)` : 'ยังไม่มีเมืองขึ้น แตะเมืองของแคว้นอื่นแล้วส่งคณะทูตให้เขามาขึ้นกับเรา (ต้องแข็งกว่าเขา 3 เท่า หรือชนะศึก)'}${vs.length && !P?.includes('wang') && P ? ' · ยังไม่มีเสนาบดีกรมวังคอยดูเมืองขึ้น' : ''}`, 'adv')); } }
   // people (befriend + talk) fold away by default so the panel leaves the map visible on a phone
   const ppl = el('details'); ppl.open = heroPpl || !!heroTalk; ppl.ontoggle = () => { heroPpl = ppl.open; }; ppl.append(el('summary', `👥 ผู้คน · ผูกมิตรและพูดคุย (คุยได้อีก ${Math.max(0, left)})`), rels, talks);
   // folded: only the numbers and the button that opens it again (and the cancel row while a town site is being chosen)
@@ -686,10 +696,15 @@ const fitGeo = n => { const l = n?.layout || 1, g = makeGeo(n?.extraSites, n?.er
 const dTH = d => dateTH(SIM ? d - eraOf().shift : d);
 const CHAT = SIM ? 'simchat' : 'chat', MEMDOC = SIM ? 'sim/memory' : 'memory/main';
 let geo = null, sim = null, simSaved = 0;
+// a save from before the village stage is sorted once by its real size (hero.js restage). The untouched save is kept first, here and in the shared store, so the sorting can be undone
+let oldSave = null;
+const oldLadder = s => s?.hero?.town?.live && !s.hero.town.ladder && s.countries[TOWN.id], keepOld = json => { oldSave = json; try { if (!localStorage.getItem(SKEY + '.before-ladder')) localStorage.setItem(SKEY + '.before-ladder', json); } catch {} };
+const pushOld = () => { if (db && oldSave) db.doc('sim/before-ladder').set({ json: oldSave, t: Date.now() }).then(() => { oldSave = null; }, () => {}); };
 if (SIM) {
   try { sim = JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch { sim = null; }
   // a fresh world waits for the player to create a realm (sim.player null = setup); saves that fit no layout are dropped
   geo = sim && fitGeo(sim); if (!geo) { geo = makeGeo([], NEW_ERA); sim = newWorld(NEW_ERA); }
+  if (oldLadder(sim)) keepOld(JSON.stringify(sim)), restage(sim, sim.hero);
   if (sim.player) { PLAYER = sim.player; chronicle(sim, geo); } // older saves pick up the era's rulers and pacts
   state = simView();
 }
@@ -835,7 +850,7 @@ const RES_ICON = SIM ? { treasury: '💰', manpower: '👥', ships: '⛵', techL
 const resChip = (icon, label, order) => { const r = el('div', null, 'res'); r.style.order = order; if (icon) r.append(el('i', icon)); r.append(el('small', label, icon ? 'nm' : null), r.v = el('b')); $('res').append(r); return r; };
 const meterEls = {};
 function meters(h) { // the hero's own numbers, in the same strip. Money shows here only while no realm treasury does (with a town of his own they are one purse)
-  const c = h && camp(h), M = h ? { money: [sim.player ? '👛' : '💰', sim.player ? 'เงินติดตัว' : 'เงิน', 0, !h.town?.live && h.money], hp: ['❤', 'สุขภาพ', 1, h.hp ?? 100, (h.hp ?? 100) < 40], charge: ['🔋', 'แบต', 2, `${h.charge ?? 100}%`, (h.charge ?? 100) < 20], acts: ['⚡', 'แรง', 3, `${h.acts}/${ACTS}`], rice: ['🌾', 'ข้าว (เดือน)', 4, h.rice || 0, c && !h.rice], fame: ['⭐', 'ชื่อเสียง', 60, h.fame], folk: ['👪', 'ครัวเรือนตามมา', 61, h.folk || 0], guards: ['🛡', 'คนคุ้มกัน', 62, h.guards || 0], load: ['🧺', 'สินค้า', 63, h.load ? GOODS[h.load.good][0] : 0] } : {};
+  const c = h && camp(h) && h.town.stage === 'camp', M = h ? { money: [sim.player ? '👛' : '💰', sim.player ? 'เงินติดตัว' : 'เงิน', 0, !h.town?.live && h.money], hp: ['❤', 'สุขภาพ', 1, h.hp ?? 100, (h.hp ?? 100) < 40], charge: ['🔋', 'แบต', 2, `${h.charge ?? 100}%`, (h.charge ?? 100) < 20], acts: ['⚡', 'แรง', 3, `${h.acts}/${ACTS}`], rice: ['🌾', 'ข้าว (เดือน)', 4, h.rice || 0, c && !h.rice], fame: ['⭐', 'ชื่อเสียง', 60, h.fame], folk: ['👪', 'ครัวเรือนตามมา', 61, h.folk || 0], guards: ['🛡', 'คนคุ้มกัน', 62, h.guards || 0], load: ['🧺', 'สินค้า', 63, h.load ? GOODS[h.load.good][0] : 0] } : {};
   for (const k in meterEls) if (!M[k] || M[k][3] === false) { meterEls[k].remove(); delete meterEls[k]; }
   for (const [k, [icon, label, order, v, warn]] of Object.entries(M)) { if (v === false) continue; const r = meterEls[k] ??= resChip(icon, label, order); r.v.textContent = typeof v === 'number' ? fmt(v) : v; r.classList.toggle('nil', !v && !warn); r.classList.toggle('warn', !!warn); }
   $('res').classList.toggle('camp', !!c);
@@ -1042,7 +1057,7 @@ function worksLines() { const co = sim.countries[sim.player], out = []; if (!co)
   const mine = sim.armies.filter(a => a.owner === sim.player); line(mine.length ? `กองทัพ ${mine.length} ทัพ: ${mine.map(a => `${fmt(armyMen(a))} นาย${a.general ? ` (${a.general.name})` : ' (ไม่มีแม่ทัพ)'}`).join(' · ')}` : 'ยังไม่มีกองทัพ');
   const gm = mine.reduce((n, a) => n + gunMen(sim, a), 0); if (gm) line(`คนถือปืน ${fmt(gm)} นาย ใช้กระสุนวันรบละ ${fmt(gm * SR.ammoPer)} · กระสุนในคลังพอรบ ${Math.floor(ammoOf(sim) / (gm * SR.ammoPer))} วัน`, ammoOf(sim) > 0 ? 'adv' : 'dis');
   const fu = mine.reduce((n, a) => n + fuelUse(sim, a), 0); if (fu) line(`🛢 เชื้อเพลิง ${fmt(Math.floor(fuelOf(sim)))} ยานเกราะใช้วันละ ${fmt(fu)} ตอนเดินทัพหรือรบ พอได้อีก ${Math.floor(fuelOf(sim) / fu)} วัน`, fuelOf(sim) > 0 ? 'adv' : 'dis'); return out; }
-function openWorks() { const box = $('envoySheet'); if (!sim.countries[sim.player]) return; box.hidden = false; $('goodsSheet').hidden = $('powerSheet').hidden = $('logSheet').hidden = true; const inCamp = camp(sim.hero || {}), co = sim.countries[sim.player], t = inCamp && sim.settlements.find(x => x.prov === co.capital && x.seat); $('envoyTitle').textContent = inCamp ? 'ค่าย: สั่งสร้างและคลัง' : 'โรงงานและคลัง (ดูอย่างเดียว)'; box.style.background = '#10151f'; $('toasts').replaceChildren();
+function openWorks() { const box = $('envoySheet'); if (!sim.countries[sim.player]) return; box.hidden = false; $('goodsSheet').hidden = $('powerSheet').hidden = $('logSheet').hidden = true; const inCamp = camp(sim.hero || {}), co = sim.countries[sim.player], t = inCamp && sim.settlements.find(x => x.prov === co.capital && x.seat); $('envoyTitle').textContent = inCamp ? `${STAGES[co.rank]}: สั่งสร้างและคลัง` : 'โรงงานและคลัง (ดูอย่างเดียว)'; box.style.background = '#10151f'; $('toasts').replaceChildren();
   // in the camp the player orders every building himself (no officers yet): the same build order and prices as the town card
   const builds = t ? Object.entries(BLD).filter(([k, B]) => (B.tech || 0) <= co.tech.land && (t.b[k] || 0) < maxLv(co, k)).map(([k, B]) => { const b = el('button', `🏗 ${B.name}${t.b[k] ? ' ' + (t.b[k] + 1) : ''} (👷 ${PRICE.work(co, t, k)}${Object.entries(PRICE.mats(co, t, k)).map(([g, n]) => ` ${MAT_ICON[g]} ${n}`).join('')} · ${B.days} วัน)`, 'hrel'); b.disabled = PRICE.work(co, t, k) > co.manpower || Object.entries(PRICE.mats(co, t, k)).some(([g, n]) => (co.stock?.[g] || 0) < n); b.onclick = () => { box.hidden = true; heroMin = true; renderHero(); Object.assign(cam, { fly: null, lon: t.lon, lat: t.lat, s: Math.max(cam.s, CAMP_ZOOM) });
       pickMap(`แตะที่ว่างในค่ายเพื่อวาง${B.name}`, (lon, lat) => { const far = Math.hypot((lon - t.lon) * Math.cos(t.lat * Math.PI / 180), lat - t.lat) * 111;
@@ -1911,9 +1926,10 @@ const syncTimer = setTimeout(() => { if ($('sync').dataset.k === 'wait') setSync
 (window.claude?.use ? window.claude.use('db') : Promise.resolve(null)).then(d => {
   db = d; if (!db) { clearTimeout(syncTimer); return setSync('local'); }
   // sim: the shared save wins when it is further along (another device played on); it must pass the invariants to be loaded
-  if (SIM) { clearTimeout(syncTimer); setSync('ok'); db.doc('sim/main').get().then(doc => {
+  if (SIM) { clearTimeout(syncTimer); setSync('ok'); pushOld(); db.doc('sim/main').get().then(doc => {
     const r = doc.data(); if (!r?.json || ((sim.player || sim.hero) && !(r.day > sim.day))) return;
     let n; try { n = JSON.parse(r.json); } catch { return; } const g = n && fitGeo(n); if (!g || invariants(n, g).length) return;
+    if (oldLadder(n)) { keepOld(r.json); restage(n, n.hero); pushOld(); }
     sim = n; geo = g; polProv = seenR = null; polSig = ''; PLAYER = sim.player || P0; $('toasts').replaceChildren(); resetTo(simView(), false); if (!sim.player && !sim.hero) simSetup(); else { $('newRealm').hidden = true; picking = null; toast([`โหลดเซฟจากคลาวด์: ${dTH(sim.day)}`]); heroView(); } // the setup sheet was opened while the local save was still empty
   }, () => {}); }
   db.collection('patches').onSnapshot(snap => { if (!snap.metadata.fromCache) clearTimeout(syncTimer); onRemote(snap); },
