@@ -4,7 +4,7 @@
 // h.seek = กองที่เรากำลังตามไปหา · h.ride = กองที่เราเดินไปด้วย {id, pay} · id เป็นเลข = กองใน h.bands, 'a12' = กองทัพ 12 ของ sim
 // กติกาทั้งหมดเป็นสูตร ไม่มี AI ตัดสิน · ponytail: มีเฉพาะกองรอบตัวผู้เล่น (TREK.max กอง) ไม่ได้จำลองทั้งโลก
 import { DEN, EVENTS, ACTIONS, KIT, TOWN, kitNeed, kitChoice, gearUp, lostKit, note, rnd, int, REST, ACTS } from './hero.js';
-import { mul, airborne, SORTIE, fighters, flyerName } from './persona.js';
+import { mul, airborne, SORTIE, fighters, flyerName } from './persona.js'; import { aweDay, witness, panic, feelAt } from './awe.js';
 import { dist, landWay, seaWay, inRegion, RULES, armyMen, atWar, blast, walkAt, load, TERRAIN, ORE, GOODS } from './sim.js';
 import { terrainAt, wallAt } from './terrain.js';
 export const TREK = { speed: 30, free: 10, hear: 1200, food: .3, steps: 6, sail: 110, fare: 5, farePer: 100, // กม. ต่อวัน · เกิน free คนเริ่มช้า (สูตร load ใน sim.js ใช้ร่วมกับกองทัพ) · hear = ได้ยินข่าวศึกในรัศมีนี้ · food = ค่าเสบียงคนคุ้มกันต่อคนต่อเดือนที่อยู่บนทาง · ค่าเรือ 5 + 1 ต่อ 100 กม.
@@ -126,11 +126,11 @@ export function home(st, geo, h) {
 }
 // หนึ่งวัน: ทุกกองและตัวเราขยับพร้อมกันเป็นช่วงย่อย เจอกันเมื่อไหร่เวลาหยุดให้ตัดสินใจ คืนรายการข่าว (ถ้ามี)
 export function trekDay(st, geo, h) {
-  place(st, geo, h); if (TREK.npc && !h.event) home(st, geo, h); if (h.dead || h.event) return; if (st.day % REST === 0 && st.day % RULES.monthDays) h.acts = Math.min(ACTS, h.acts + 1); const day = st.day, from = h.inTown, moving = !!(h.way || h.seek), say = []; if (moving && !h.sail) h.road = (h.road || 0) + 1; h.was = h.pos; for (const b of h.bands) b.was = b.pos;
+  place(st, geo, h); const word = h.dead ? null : aweDay(st, geo, h); if (word) note(h, st.day, word); if (TREK.npc && !h.event) home(st, geo, h); if (h.dead || h.event) return; if (st.day % REST === 0 && st.day % RULES.monthDays) h.acts = Math.min(ACTS, h.acts + 1); const day = st.day, from = h.inTown, moving = !!(h.way || h.seek), say = []; if (moving && !h.sail) h.road = (h.road || 0) + 1; h.was = h.pos; for (const b of h.bands) b.was = b.pos;
   for (const b of h.bands) if (BANDS[b.k].foe && day - b.born >= TREK.life) { if (b.den) b.back = true; else b.n = 0; }
   h.bands = h.bands.filter(b => km(b.pos, h.pos) < (BANDS[b.k].local ? TREK.local * 2 : TREK.lost) && b.n > 0); if (h.sail) h.bands = []; locals(st, geo, h);
   if (!h.sail) for (let k = 0; k < 2; k++) if (rnd(h) < TREK.spawn) spawn(st, geo, h, false, k); // สองรอบต่อวัน: กองที่ถึงเมืองแล้วเข้าเมืองไป ต้องมีกองใหม่ออกมาแทนให้ทัน
-  const peace = day < (h.peace || 0), mine = (h.sail ? TREK.sail : heroSpeed(h) * pace(h.pos)) / TREK.steps, power = might(h), S = TREK.steps;
+  const peace = day < (h.peace || 0), mine = (h.sail ? TREK.sail : heroSpeed(h) * pace(h.pos)) / TREK.steps, power = might(h), S = TREK.steps, dread0 = h.inTown != null && feelAt(h, geo.seats[h.inTown]).fear >= 25; // คนแถวนั้นกลัวจนวิ่ง
   // ศึกของคนอื่นที่ครบเวลา: ใครแพ้หายไป
   for (const b of h.bands) if (b.fight && day >= b.fight.until) { const o = h.bands.find(x => x.id === b.fight.with); b.fight = null; if (!o || !BANDS[b.k].foe) continue; o.fight = null; const win = rnd(h) < b.n / (b.n + o.n * (o.k === 'patrol' ? 2 : .5)), [w, l] = win ? [b, o] : [o, b]; l.n = 0; w.n = Math.max(1, w.n - int(h, 0, 2)); if (km(b.pos, h.pos) < TREK.news) say.push(`⚔ ${BANDS[w.k].name}เอาชนะ${BANDS[l.k].name}ได้`); }
   h.bands = h.bands.filter(b => b.n > 0);
@@ -141,7 +141,7 @@ export function trekDay(st, geo, h) {
     else if (h.way) walk(h, mine);
     if (h.sail) continue; const safe = townAt(st, geo, h.pos) != null, guarded = h.ride && (typeof h.ride.id === 'string' || h.bands.find(b => b.id === h.ride.id)?.k === 'patrol');
     for (const b of h.bands) {
-      if (b.fight) continue; const B = BANDS[b.k], v = bandSpeed(b) * pace(b.pos) / S, d = km(b.pos, h.pos); b.hunt = false;
+      if (b.fight) continue; const B = BANDS[b.k], v = bandSpeed(b) * pace(b.pos) / S * (B.local && dread0 ? 3 : 1), d = km(b.pos, h.pos); b.hunt = false;
       if (!B.foe) { const foe = b.k === 'patrol' && nearest(h, b, TREK.chase, x => BANDS[x.k].foe && !x.fight); if (foe && !(h.ride?.id === b.id)) toward(geo, b, foe.pos, v); else if (b.way) { walk(b, v * .8); if (!b.way) b.rest = day + int(h, 1, 4); } if (foe && km(b.pos, foe.pos) < TREK.touch) clash(foe, b, day); continue; }
       const cop = nearest(h, b, TREK.prey, x => x.k === 'patrol'), scared = d < TREK.prey && power > 2 * b.n && !safe && h.seek !== b.id ? h : d < TREK.prey && h.seek === b.id && power > 1.3 * b.n ? h : null, run = cop || scared;
       const prey = nearest(h, b, TREK.prey, x => (x.k === 'trader' || x.k === 'folk') && !x.fight && x.n < b.n * 3); b.hunt = !run && !safe && !guarded && d < TREK.chase && !peace && day >= (b.calm || 0);
@@ -195,8 +195,8 @@ export function sortie(st, geo, h, { den, army }) {
   const a = st.armies.find(x => x.id === army), pos = den != null ? lairOf(geo, den) : a && [geo.seats[a.prov].lon, geo.seats[a.prov].lat], who = flyerName(h); if (!pos || den != null && razed(h, den, st.day)) return { ok: false, reason: 'ไม่พบเป้าหมายแล้ว' };
   if (a && !atWar(st, st.player, a.owner)) return { ok: false, reason: 'ไม่ได้รบกับฝ่ายนั้น' }; const no = sortieNo(st, h, pos); if (no) return { ok: false, reason: no };
   const [n, cost] = airborne(h, SORTIE), near = geo.seats[den ?? a.prov].name; h.charge -= cost;
-  if (a) { const left = armyMen(a), dead = blast(st, a, n); h.kills = (h.kills || 0) + dead; return { ok: true, pos, text: note(h, st.day, `${who}บินไปถล่มทัพ${st.countries[a.owner]?.name || a.owner}ใกล้${near} ข้าศึกล้ม ${dead} จาก ${left} นาย${st.armies.includes(a) ? ` ขวัญเหลือ ${Math.round(a.morale * 100)}%` : ' แตกทั้งทัพ'} (แบต -${cost}%)`) }; }
-  const m = denMen(den), e = raze(st, h, { from: den }, m); h.kills = (h.kills || 0) + m; h.money += e.money; h.fame += e.fame; return { ok: true, pos, text: note(h, st.day, `${who}บินไปปราบซ่องโจรใกล้${near} โจร ${m} คนแตกหมด แถบนี้จะสงบราวสองปี (เงิน +${e.money} ชื่อเสียง +${e.fame} แบต -${cost}%)`) }; }
+  if (a) { const left = armyMen(a), fled = panic(h, a), dead = blast(st, a, n); witness(h, geo, st.day, a.prov, fighters(h)[0], 'strike', { n: dead, foe: st.countries[a.owner]?.name || a.owner }); h.kills = (h.kills || 0) + dead; return { ok: true, pos, text: note(h, st.day, `${who}บินไปถล่มทัพ${st.countries[a.owner]?.name || a.owner}ใกล้${near} ข้าศึกล้ม ${dead} จาก ${left} นาย${fled ? ` ตกใจทิ้งทัพหนีอีก ${fled} นาย` : ''}${st.armies.includes(a) ? ` ขวัญเหลือ ${Math.round(a.morale * 100)}%` : ' แตกทั้งทัพ'} (แบต -${cost}%)`) }; }
+  const m = denMen(den), e = raze(st, h, { from: den }, m); h.kills = (h.kills || 0) + m; witness(h, geo, st.day, den, fighters(h)[0], 'den', { n: m }); h.money += e.money; h.fame += e.fame; return { ok: true, pos, text: note(h, st.day, `${who}บินไปปราบซ่องโจรใกล้${near} โจร ${m} คนแตกหมด แถบนี้จะสงบราวสองปี (เงิน +${e.money} ชื่อเสียง +${e.fame} แบต -${cost}%)`) }; }
 const toll = h => Math.min(h.money, 5 + (foe(h)?.n || 0) * 2);
 // แพ้: เสียเงินครึ่งหนึ่ง คนคุ้มกันล้มหาย บาดเจ็บ แล้วมีคนหามไปส่งเมืองที่ใกล้ที่สุด (ไม่ตายคาสนาม)
 function beaten(st, geo, h) {

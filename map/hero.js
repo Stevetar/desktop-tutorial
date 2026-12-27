@@ -4,7 +4,7 @@
 // ตัวละครแตะโลกทางเดียว: ตั้งเมืองของตัวเอง (ครึ่งล่างของไฟล์) ซึ่งทำให้เกิดฝ่ายใหม่ id 'hero' ที่ใช้ระบบรบ ล้อมเมือง และคำสั่งเดิมทั้งหมด
 import { migrate, removeRealm, addRealm, command, route, edge, like, opinion, atWar, armyMen, allies, RULES, landOf, monsoon, might, TREE, studyBlock, studyMats, BUILDINGS, gunMen, canArm, gearDays, armedAll, spareArms, fuelUse, fuelOf, missionScore, provIn, PRICE, UNIT_TYPES, FUTURE, homePort, dist, lacks as lacks0 } from './sim.js';
 import { mul, plus, power, realmMe, nature, ITEMS, BASE } from './persona.js';
-import { RK, roleOf } from './arms.js';
+import { RK, roleOf } from './arms.js'; import { AWE, aweOf, aweBrief, taleText, feelAt, sway, dread } from './awe.js';
 
 export const MONTH = 30, ACTS = 2, LIVING = 4, TRADE_CAP = 500, RICE = 40;
 // need = ชื่อเสียงขั้นต่ำที่จะเข้าหาได้
@@ -170,7 +170,7 @@ export function monthEnd(h, day = 0) {
 // edge: โอกาสที่บวกลบให้ตามความเข้าท่าของสิ่งที่พิมพ์ (fit -1..2) ค่าตั้งต้น
 export const TYPED = { edge: { '-1': -.1, 0: 0, 1: .07, 2: .15 }, max: 400 };
 const sceneOf = (h, E, st) => `${E.title}: ${typeof E.text === 'function' ? E.text(h, st?.day || 0) : E.text}`;
-const selfOf = h => `${title(h)} คนจากอนาคตที่หลงมาสมัยอยุธยา ${nature(h)} ชื่อเสียง ${h.fame} เงิน ${h.money} บาท สุขภาพ ${h.hp ?? 100} คนคุ้มกัน ${h.guards || 0} คน อุปกรณ์จากอนาคตที่ยังใช้ได้: ${(h.kit || []).map(k => KIT.items[k]).join(' ') || 'ไม่มี'} (แบต ${h.charge ?? 0}%)`;
+const selfOf = h => `${title(h)} คนจากอนาคตที่หลงมาสมัยอยุธยา ${nature(h)} ชื่อเสียง ${h.fame} เงิน ${h.money} บาท สุขภาพ ${h.hp ?? 100} คนคุ้มกัน ${h.guards || 0} คน อุปกรณ์จากอนาคตที่ยังใช้ได้: ${(h.kit || []).map(k => KIT.items[k]).join(' ') || 'ไม่มี'} (แบต ${h.charge ?? 0}%)${h.awe?.tales.length ? '\n' + aweBrief(h) : ''}`;
 export function actPrompt(h, st, said) {
   const E = EVENTS[h.event], open = E.choices.map((c, k) => c.need?.(h, st) ? null : `${k}: ${c.label}`).filter(Boolean);
   return `คุณเป็นผู้ช่วยผู้คุมเกมโรลเพลย์ประวัติศาสตร์ไทย อ่านสิ่งที่ผู้เล่นพิมพ์แล้วจับคู่กับทางเลือกของเกม ห้ามตัดสินผล เกมตัดสินเองด้วยสูตร
@@ -753,7 +753,7 @@ export function talkPrompt(h, who, said, when = '') {
   return `คุณสวมบทเป็น${P.name} (${P.role}) ในกรุงศรีอยุธยา${when ? ' ' + when : ''} เกมวางแผนประวัติศาสตร์ ตอบตามบทเท่านั้น
 เป้าหมายลับของคุณ (ไม่พูดออกมาตรง ๆ แต่ใช้ตัดสินว่าชอบหรือไม่ชอบสิ่งที่ได้ยิน): ${P.goal}
 คนที่มาคุย: ${title(h)} สามัญชนผู้มีความรู้แปลก ๆ ชื่อเสียง ${h.fame} เงิน ${h.money} บาท${h.patron ? ` มูลนายคือ${PEOPLE[h.patron].name}` : ''}${h.post ? ` เป็นเจ้าเมือง${h.post.name}` : ''}${T?.live ? ` ครอง${T.name} (${T.mode === 'free' ? 'เมืองอิสระ' : 'เมืองขึ้นกรุงศรี'})` : ''}${(h.debts || []).some(d => d.who === who) ? ' ยังเป็นหนี้คุณอยู่' : ''}
-ความเห็นของคุณต่อเขา ${h.rel[who] || 0} (จาก -100 ถึง 100) ความไว้ใจ ${h.trust?.[who] || 0}
+ความเห็นของคุณต่อเขา ${h.rel[who] || 0} (จาก -100 ถึง 100) ความไว้ใจ ${h.trust?.[who] || 0}${h.awe?.tales.length ? '\n' + aweBrief(h) : ''}
 เรื่องล่าสุดของเขา: ${h.log.slice(-3).map(l => l.text).join(' / ') || '-'}
 ${(h.chat?.[who] || []).map(([a, b]) => `เขา: ${a}\nคุณ: ${b}`).join('\n')}
 เขาพูดว่า: "${String(said).slice(0, 400)}"
@@ -958,6 +958,63 @@ ${h.log.slice(-5).map(l => '- ' + l.text).join('\n') || '- เพิ่งมา
 ${list.map(c => `${c.id}: ${EVENTS[c.id].title} · สภาพจริง: ${c.why} · ทางเลือกที่ผู้เล่นจะได้: ${EVENTS[c.id].choices.map(x => x.label).join(' / ')}`).join('\n')}
 
 ตอบเป็น JSON object เท่านั้น: {"pick": "รหัสเรื่องจากรายการ", "text": "บทเปิดฉาก 3 ถึง 5 ประโยค ภาษาไทย บุรุษที่สอง มีภาพ เสียง และคำพูดของคน อ้างตัวเลขจากสภาพจริง ห้ามเปลี่ยนข้อเท็จจริง ห้ามบอกผลของทางเลือก จบตรงที่ต้องตัดสินใจ"}`;
+// ---------- ปฏิกิริยาต่อของล้ำยุค (awe.js) ----------
+// เรื่องมาเมื่อมีคนเห็นของจริงและใจคนที่นั่นถึงขีดเท่านั้น พวกละครั้งต่อเรื่องที่เห็นใหม่ (done) เห็นจนชินแล้วเรื่องก็หมดเอง. ไม่รอว่าราชการ
+// AI อ่านเรื่องที่คนเห็นกับใจคนแต่ละเมือง เลือกว่าพวกไหนมาก่อน แต่งฉายา ข่าวลือ และฉาก และชี้ว่าคนเอนไปทางกลัวหรือศรัทธา (lean) เกมขยับใจคนตามนั้นไม่เกิน 2 x AWE.lean แล้วเมืองข้าง ๆ ผู้คน ทัพ และทูตรับผลต่อ
+let AT = null; // แผนที่ล่าสุดที่ tales ใช้ (app.js เรียก tales ก่อนเปิดเรื่องเสมอ)
+const spotOf = (st, h) => { const i = h.town?.live && st?.countries?.[TOWN.id] ? st.countries[TOWN.id].capital : h.inTown; return AT?.seats[i]; }, court = st => st?.countries?.[TOWN.lord] && AT?.seats[st.countries[TOWN.lord].capital];
+const stir = (h, seat, fear, faith) => sway(h, seat, fear, faith), mine = (h, st) => h.town?.live && st?.countries?.[TOWN.id], low = n => h => (h.charge ?? 0) < n && `แบตไม่พอ (${h.charge ?? 0}%)`;
+const here = (fear, faith, text, e = {}) => (st, geo, h) => { stir(h, spotOf(st, h), fear, faith); return [text, e]; }, folkOf = h => aweOf(h).tales.at(-1);
+const tame = h => { const t = folkOf(h); if (t) h.awe.know[t.item] = (h.awe.know[t.item] || 0) + 1; }; // คนรู้จักของชิ้นนั้นมากขึ้น ครั้งหน้าตกใจน้อยลง
+Object.assign(EVENTS, {
+  w_panic: { auto: true, title: 'ชาวบ้านกลัวของที่คุณมี', text: 'ประตูเรือนปิดเงียบทั้งย่าน แม่คว้าลูกวิ่งหนีเมื่อเห็นคุณเดินมา มีคนโปรยข้าวสารกับเกลือไว้หน้าทางเข้า ชายแก่คนหนึ่งยืนตัวสั่นถือมีดหมอ ถามว่าคุณเป็นคนหรือเป็นผี', choices: [
+    { label: 'เดินเข้าไปหามือเปล่า ให้เห็นว่าเป็นคนเหมือนกัน', odds: [.6, ['ชายแก่เอื้อมมือมาแตะแขนคุณ แล้วหัวเราะทั้งน้ำตาว่ามันอุ่น ประตูเรือนเริ่มเปิดทีละบาน', { fame: 2 }], ['ก้อนหินปลิวมาจากหลังรั้ว คุณเลือดออกแดงเหมือนทุกคน บางคนเริ่มลังเล', { hp: -5 }]], run: (st, geo, h) => stir(h, spotOf(st, h), -20, 5) },
+    { label: 'เอาของนั้นมาช่วยงานชาวบ้านให้ดู (แบต 10%)', need: low(10), e: here(-15, 20, 'งานที่ต้องใช้คนยี่สิบคนเสร็จก่อนตะวันตรงหัว คนที่หนีไปค่อย ๆ กลับมายืนดู', { charge: -10, fame: 2 }) },
+    { label: 'ปล่อยให้กลัว คนกลัวไม่กล้าขัด', harsh: true, e: here(15, -5, 'ไม่มีใครกล้าสบตาคุณอีก คำสั่งของคุณถูกทำตามทันที และตอนกลางคืนมีเรือนร้างเพิ่มขึ้น', { fame: 3 }) }] },
+  w_kneel: { auto: true, title: 'คนมากราบไหว้คุณ', text: 'ตั้งแต่เช้ามืดมีคนนั่งพนมมืออยู่หน้าเรือน บางคนเดินมาสองวัน แม่คนหนึ่งยื่นลูกที่ป่วยให้คุณแตะ พวกเขาเชื่อว่าคุณเป็นเทวดาลงมาเกิด', choices: [
+    { label: 'รับไว้ ให้เขาเชื่อว่าเป็นผู้มีบุญ', e: here(0, 20, 'เสียงสวดดังไปถึงท้ายบ้าน ดอกไม้กองสูงถึงเอว พระในวัดมองมาเงียบ ๆ', { fame: 6, rel: { monk: -5 } }) },
+    { label: 'บอกความจริงว่าเป็นเครื่องมือที่คนทำขึ้น', e: here(-20, -10, 'คนครึ่งหนึ่งไม่เชื่อ อีกครึ่งขอดูใกล้ ๆ เด็กคนหนึ่งถามว่าสอนให้ทำบ้างได้ไหม', { fame: 3, rel: { monk: 4 } }), run: (st, geo, h) => tame(h) },
+    { label: 'ชวนคนที่ศรัทธามาช่วยงานของเรา', e: (st, geo, h) => { stir(h, spotOf(st, h), 0, -10); const co = mine(h, st), s = co && capital(st), n = co ? Math.min(60, Math.ceil((s?.pop || 0) * .1)) : 0; if (co) { co.manpower += n; return [`คน ${n} คนวางดอกไม้แล้วหยิบจอบ ถามว่าจะให้เริ่มตรงไหน (แรงงาน +${n})`, {}]; } return ['หลายครอบครัวขอเก็บข้าวของตามคุณไป', { folk: 6 }]; } }] },
+  w_monk: { auto: true, title: 'พระเถียงกันเรื่องคุณ', text: 'บนศาลาวัด พระสองรูปเถียงกันจนชาวบ้านมามุง รูปหนึ่งว่าของที่คุณมีเป็นบุญบารมีจากชาติก่อน อีกรูปว่าเป็นของมารที่มาล่อคนให้หลง ทุกคนหันมามองคุณ', choices: [
+    { label: 'นิมนต์ท่านมาดูของใกล้ ๆ', odds: [.6, ['หลวงพ่อเอามือลูบเหล็กเย็น ๆ แล้วว่า ของไม่มีบาป บาปอยู่ที่มือคนใช้ เสียงเถียงเงียบลง', { rel: { monk: 6 } }], ['ของขยับเองตอนท่านก้มลงดู พระหนุ่มร้องลั่น เรื่องผีสิงเหล็กไปถึงตลาดก่อนคุณกลับถึงเรือน', { rel: { monk: -3 } }]], run: (st, geo, h) => stir(h, spotOf(st, h), -5, 5) },
+    { label: 'ใช้ของนั้นซ่อมหลังคาโบสถ์ถวาย (แบต 10%)', need: low(10), e: here(-10, 12, 'กระเบื้องแผ่นสุดท้ายเข้าที่ก่อนฝนลง รูปที่เคยว่าเป็นของมารเดินมารับประเคนด้วยตัวเอง', { charge: -10, rel: { monk: 8 } }) },
+    { label: 'ไม่ยุ่ง ให้พระเถียงกันไป', e: here(10, 0, 'เรื่องไม่จบบนศาลา มันเดินต่อไปตามท่าน้ำทุกท่า', { rel: { monk: -3 } }) }] },
+  w_king: { auto: true, title: 'กรุงศรีเรียกไปถามเรื่องของวิเศษ', text: 'ข้าหลวงสวมลอมพอกขาวลงจากเรือพร้อมทหารสองแถว เขาอ่านหมายเสียงเรียบ มีคนกราบทูลว่าคุณมีของที่ไม่มีในตำราใด ขุนนางครึ่งท้องพระโรงว่าให้เลี้ยงไว้ อีกครึ่งว่าให้กำจัดเสียก่อนจะชิงบัลลังก์', choices: [
+    { label: 'แสดงให้ทอดพระเนตร (แบต 20%)', need: low(20), odds: [.65, ['ทั้งลานเงียบกริบ แล้วสมเด็จพระนารายณ์ทรงพระสรวล รับสั่งถามว่ามันกินอะไรเป็นอาหาร', { charge: -20, fame: 6, rel: { narai: 10 } }], ['ช้างต้นตื่นเสียงจนพังโรงช้าง ขุนนางหมอบกันทั้งลาน ไม่มีใครหัวเราะ', { charge: -20, fame: 3, rel: { narai: -5, phet: -5 } }]], run: (st, geo, h) => stir(h, court(st), 5, 10) },
+    { label: 'ถวายความรู้ให้ช่างหลวง', e: (st, geo, h) => { const co = st?.countries?.[TOWN.lord], up = co && co.tech.land < KIT.techCap; if (up) co.tech.land++; if (mine(h, st)) like(st, TOWN.id, TOWN.lord, 25); stir(h, court(st), -10, 5); return [`ช่างหลวงคัดลอกแบบจนหมดกระดาษ ข้าหลวงว่าคุณเป็นคนของแผ่นดิน${up ? ` (กรุงศรีเทคขึ้นเป็น ${co.tech.land})` : ''}`, { fame: 4, rel: { narai: 8 } }]; } },
+    { label: 'ไม่ไป และไม่ให้ใครแตะของ', e: (st, geo, h) => { if (mine(h, st)) like(st, TOWN.id, TOWN.lord, -20); stir(h, court(st), 12, 0); return ['ข้าหลวงม้วนหมายกลับช้า ๆ เขาว่าคำตอบนี้จะถูกกราบทูลทุกคำ', { fame: 3, rel: { narai: -8 } }]; } }] },
+  w_farang: { auto: true, title: 'ฝรั่งอยากได้ของของคุณ', text: 'นายห้างฮอลันดามาพร้อมล่ามและหีบเงิน เขาไม่กลัวเหมือนคนอื่น ตาเขาจ้องรอยต่อของเหล็กเหมือนคนนับกำไร เขาขอซื้อแบบร่าง และพูดเปรย ๆ ว่าของมีค่าหายได้ง่ายในเมืองนี้', choices: [
+    { label: 'ขายแบบร่างให้ (80 บาท)', e: (st, geo, h) => { tame(h); return ['เขานับเงินให้ครบโดยไม่ต่อราคา คืนนั้นตะเกียงในห้างฮอลันดาสว่างจนเช้า', { money: 80, rel: { voc: 8 } }]; } },
+    { label: 'ไม่ขาย และเฝ้าของให้แน่น', odds: [.55, ['กลางดึกหมาเห่า คุณจับลูกเรือสองคนได้พร้อมคีมงัด นายห้างรีบมาขอโทษแต่เช้า', { fame: 4, rel: { voc: -3 } }], ['เช้ามาฝาครอบถูกงัด ไฟที่เก็บไว้รั่วไปเกือบครึ่ง ไม่มีใครยอมรับว่าเห็นอะไร', { charge: -40, rel: { voc: -5 } }]] },
+    { label: 'หัวเราะแล้วบอกว่าเป็นของเล่นเด็ก', e: (st, geo, h) => { stir(h, court(st), -5, -5); return ['นายห้างยิ้มตามมารยาท ล่ามแปลช้ากว่าที่ควร เขาไม่เชื่อ แต่ก็ไม่ถามต่อ', { rel: { voc: -2 } }]; } }] },
+  w_deserter: { auto: true, title: 'ทหารที่หนีทัพมาหาคุณ', text: h => `ชาย ${Math.round(h.awe?.fled || 0)} คนเดินมาตามคันนา วางอาวุธเรียงบนพื้นก่อนจะคุกเข่า พวกเขาเคยยืนอยู่อีกฝั่งของสนามรบ คนหน้าสุดพูดว่า เห็นมันกับตาแล้ว จะให้สู้กับสิ่งนั้นอีก ยอมมาอยู่ข้างเดียวกับมันดีกว่า`, choices: [
+    { label: 'รับไว้เป็นคนของเรา', e: (st, geo, h) => { const n = Math.round(aweOf(h).fled), co = mine(h, st); h.awe.fled = 0; if (co) co.manpower += n; return [`ชื่อ ${n} คนถูกจดลงบัญชี คืนนั้นพวกเขานอนหันหน้าเข้าหาของสิ่งนั้น ไม่มีใครกล้าหันหลังให้ (แรงงาน +${n})`, { fame: 2 }]; } },
+    { label: 'ปล่อยกลับบ้าน ให้ไปเล่าสิ่งที่เห็น', e: (st, geo, h) => { const c = st?.countries?.[aweOf(h).from], seat = c && AT?.seats[c.capital]; h.awe.fled = 0; stir(h, seat, 20, 10); return [`พวกเขาเดินกลับไปทางเดิม เรื่องเล่าไปถึง${c?.name || 'บ้านเขา'}ก่อนทัพใด ๆ`, { fame: 5 }]; } }] },
+});
+const WITNESS = {
+  w_deserter: (h, st) => mine(h, st) && h.awe.fled >= AWE.fled && `ทหารของ${st.countries[h.awe.from]?.name || 'ข้าศึก'} ${Math.round(h.awe.fled)} คนทิ้งทัพหลังเห็นของของคุณ`,
+  w_panic: (h, st) => { const s = spotOf(st, h), f = feelAt(h, s); return f.fear >= AWE.stir && f.fear >= f.faith && `ชาว${s.name}กลัว ${Math.round(f.fear)} ศรัทธา ${Math.round(f.faith)}`; },
+  w_kneel: (h, st) => { const s = spotOf(st, h), f = feelAt(h, s); return f.faith >= AWE.stir && f.faith + 5 >= f.fear && `ชาว${s.name}ศรัทธา ${Math.round(f.faith)} กลัว ${Math.round(f.fear)}`; },
+  w_king: (h, st) => { const s = court(st), f = feelAt(h, s), o = Math.max(f.fear, f.faith); return s && h.throne !== TOWN.lord && !(mine(h, st) && atWar(st, TOWN.id, TOWN.lord)) && o >= AWE.court && `ข่าวไปถึงกรุงศรีแล้ว ที่นั่นกลัว ${Math.round(f.fear)} ศรัทธา ${Math.round(f.faith)}`; },
+  w_monk: (h, st) => { const s = spotOf(st, h), f = feelAt(h, s); return Math.max(f.fear, f.faith) >= AWE.stir && `ชาว${s.name}เห็นไม่ตรงกัน กลัว ${Math.round(f.fear)} ศรัทธา ${Math.round(f.faith)}`; },
+  w_farang: (h, st) => { const f = feelAt(h, court(st)); return Math.max(f.fear, f.faith) >= AWE.court && 'พ่อค้าฮอลันดาที่กรุงศรีได้ยินเรื่องของของคุณแล้ว'; },
+};
+// พวกที่มีเหตุจะมาหาตอนนี้ (ว่าง = ไม่มีใคร): ต้องมีเรื่องใหม่กว่าครั้งล่าสุดที่พวกนั้นมา
+export function tales(st, geo, h) { AT = geo; const A = h.awe; if (!A?.tales.length || h.dead || h.event || h.aud?.open || h.inTown == null || st.day - (h.beat ?? -1e9) < STORY.gap) return []; const last = A.tales.at(-1).day;
+  return Object.keys(WITNESS).filter(id => !(A.done[id] >= last)).map(id => ({ id, why: WITNESS[id](h, st) })).filter(c => c.why); }
+export const talePrompt = (h, st, list) => `คุณเป็นผู้เล่าเรื่องของเกมบริหารอาณาจักรสมัยอยุธยา ผู้คนเพิ่งเห็นของที่ล้ำยุคเกินจะเข้าใจ คิดแบบคนสมัยนั้นที่เชื่อผี เทวดา บุญกรรม แล้วเล่าปฏิกิริยาที่รุนแรงและเป็นธรรมชาติของเขา
+ตัวเอก: ${selfOf(h)}
+เรื่องที่ผ่านมา (เก่าไปใหม่):
+${h.log.slice(-5).map(l => '- ' + l.text).join('\n') || '- เพิ่งมาถึงยุคนี้'}
+คนเห็นล่าสุด: ${taleText(folkOf(h))}
+พวกที่จะมาหาตัวเอกได้ตอนนี้ (เลือกหนึ่ง):
+${list.map(c => `${c.id}: ${EVENTS[c.id].title} · ${c.why} · ทางเลือกที่ผู้เล่นจะได้: ${EVENTS[c.id].choices.map(x => x.label).join(' / ')}`).join('\n')}
+
+ตอบเป็น JSON object เท่านั้น: {"pick": "รหัสจากรายการ", "name": "ฉายาที่ชาวบ้านเรียกตัวเอก ไม่เกิน 5 คำ ต่อยอดจากฉายาเดิมได้", "rumor": "ข่าวลือหนึ่งประโยคที่เพี้ยนไปจากความจริงแบบปากต่อปาก", "lean": -2 ถึง 2 จากสิ่งที่ตัวเอกเคยทำทั้งหมด คนเอนไปทางกลัว (-2) หรือศรัทธา (2), "text": "บทเปิดฉาก 3 ถึง 5 ประโยค ภาษาไทย บุรุษที่สอง มีภาพ เสียง ท่าทาง และคำพูดของคน ห้ามเปลี่ยนข้อเท็จจริง ห้ามบอกผลของทางเลือก จบตรงที่ต้องตัดสินใจ"}`;
+// เปิดเรื่อง: r = คำตอบของ AI (เชื่อไม่ได้ ตัดทุกช่องให้อยู่ในกติกา) ไม่มีก็หยิบเรื่องแรก คืนบทของ AI ถ้ามี
+export function tell(st, geo, h, r) { const list = tales(st, geo, h), c = list.find(c => c.id === r?.pick) || list[0]; if (!c) return null; const A = h.awe, line = (v, n) => typeof v === 'string' && v.trim() ? v.trim().replace(/\s+/g, ' ').slice(0, n) : '';
+  A.name = line(r?.name, 40) || A.name; A.rumor = line(r?.rumor, 200) || A.rumor; const lean = clamp(Math.round(+r?.lean || 0), -2, 2) * AWE.lean; if (lean) sway(h, spotOf(st, h), -lean, lean);
+  A.done[c.id] = h.beat = st.day; h.why = c.why; h.event = h.last = c.id; return { text: r?.pick === c.id ? line(r?.text, 1200) : '' }; }
 // เงินกองเดียว (ผู้ใช้สั่ง): มีเมืองแล้ว เงินของตัวเอก (h.money) กับคลังเมือง (co.treasury) เป็นกองเดียวกัน 1 บาท = 1 หน่วยคลัง
 // ทั้งสองระบบยังเขียนตัวแปรของตัวเอง จึงรวมส่วนที่เปลี่ยนของสองฝั่งแล้วตั้งให้เท่ากันทุกครั้งที่เรียก (เศษสตางค์ของคลังเก็บใน h.purse.f)
 export function purse(st, h) {
@@ -1033,7 +1090,7 @@ const envoyPick = (h, st) => { const co = st.countries[TOWN.id], me = might(st, 
 export const FIEF = { gift: 50, watch: -50, fame: 80, anger: 30, loyal0: 60, low: 40, sour: 3, heal: 1, snub: 20, townFame: 40, foundFame: 10, pop: 800, calm: 30, villages: 4, km: [18, 26, 34, 44], span: 4, again: 1.25, grudge: 4, year: 360 };
 export const people = st => st.provinces.reduce((n, p) => n + (p.owner === TOWN.id ? p.pop : 0), 0) + st.settlements.reduce((n, t) => n + (st.provinces[t.prov].owner === TOWN.id ? t.pop : 0), 0);
 // a town next to our land, smaller than all the people we rule, not its owner's capital, not our overlord's, its owner not at war with us: its governor would come over for a gift when our name is known and our own town is calm
-const joinPick = (h, st) => { const co = st.countries[TOWN.id], T = h.town; if (!GEO || camp(h) || h.fame < (T.stage === 'realm' ? FIEF.fame : FIEF.townFame) || (T.calm ?? CARE.calm0) < FIEF.calm || T.starve || Object.keys(T.fiefs || {}).length >= FIEF.span) return null; const all = people(st); // ponytail: กรมวังดูแลใจเจ้าเมืองได้ FIEF.span คน เกินนั้นไม่เสนอรับเพิ่ม (เบรกไม่ให้โตเป็นลูกโซ่) โตต่อด้วยเมืองลูก เมืองขึ้น หรือศึก
+const joinPick = (h, st) => { const co = st.countries[TOWN.id], T = h.town; if (!GEO || camp(h) || h.fame + dread(h) < (T.stage === 'realm' ? FIEF.fame : FIEF.townFame) || (T.calm ?? CARE.calm0) < FIEF.calm || T.starve || Object.keys(T.fiefs || {}).length >= FIEF.span) return null; const all = people(st); // ponytail: กรมวังดูแลใจเจ้าเมืองได้ FIEF.span คน เกินนั้นไม่เสนอรับเพิ่ม (เบรกไม่ให้โตเป็นลูกโซ่) โตต่อด้วยเมืองลูก เมืองขึ้น หรือศึก
   return [...new Set(st.provinces.flatMap((p, i) => p.owner === TOWN.id ? GEO.adj[i].map(e => e[0]) : []))].map(i => ({ i, p: st.provinces[i], t: st.settlements.find(t => t.prov === i && t.seat) }))
     .filter(c => c.t && c.p.owner && c.p.owner !== TOWN.id && c.p.controller === c.p.owner && c.p.owner !== co.overlord && st.countries[c.p.owner]?.capital !== c.i && !atWar(st, TOWN.id, c.p.owner) && !c.p.siege && c.t.pop < all && opinion(st, c.p.owner, TOWN.id) > FIEF.watch).map(c => ({ ...c, gift: Math.ceil(c.t.pop / 1000) * FIEF.gift })).filter(c => h.money >= c.gift).sort((a, b) => (a.p.owner === TOWN.lord) - (b.p.owner === TOWN.lord) || a.t.pop - b.t.pop)[0] || null; };
 const join = (st, geo, h) => { const c = joinPick(h, st); if (!c) return ['เจ้าเมืองเปลี่ยนใจเสียแล้ว', {}]; const old = c.p.owner, name = 'พระยา' + NAMES[(c.i + st.day) % NAMES.length]; c.p.owner = c.p.controller = TOWN.id; like(st, TOWN.id, old, -FIEF.anger);

@@ -1,9 +1,9 @@
 import * as TN from './toon.js';
-import { warScene, suitArt } from './warscene.js'; import { seaScene, shipName } from './seascene.js'; import { ROLES, RK, roleOf, guardOf } from './arms.js'; import { HULLS, KINDS, kindOf, techOf, newer, mixOf, valOf, sumMix, byKind, mixText, screenOf, doctrine } from './navy.js';
+import { warScene, suitArt } from './warscene.js'; import { seaScene, shipName } from './seascene.js'; import { ROLES, RK, roleOf, guardOf } from './arms.js'; import { aweName, moods, feelAt, awed } from './awe.js'; import { HULLS, KINDS, kindOf, techOf, newer, mixOf, valOf, sumMix, byKind, mixText, screenOf, doctrine } from './navy.js';
 import { RIVERS, WB, RES_W, WCOLS, WROWS, LAND, SEED, PLAYER as P0, BUILDINGS, AIR, dateTH, stocksAt, taskDue, power, LAND_TECH, armyStacks, marchPos, shipStrength, modifiers, applyPatch, extractPatches, replay } from './world.js';
 import { eraWorld, ERAS, LAYOUT } from './era.js';
 import { chronicle } from './history.js';
-import { newHero, act as heroAct, monthEnd, choose, actPrompt, actRead, scenePrompt, tellPrompt, selfPop, purse, cues, raise, cuePrompt, STORY, TYPED, ACTIONS, EVENTS as HEV, KIT, gearUp, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, REST, IN_TOWN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise, camp, foundTown, STAGES, hamlet, stepNeeds, restage, campDen, RAID, POSTS, JOBS, postCap, appoint, crown, postName, vassals, moodOf, loyalOf, audience, hear, adjourn, AUD, officer, startLord } from './hero.js';
+import { newHero, act as heroAct, monthEnd, choose, actPrompt, actRead, scenePrompt, tellPrompt, selfPop, purse, cues, raise, cuePrompt, STORY, TYPED, ACTIONS, EVENTS as HEV, KIT, gearUp, PEOPLE, ACTS, LIVING, TOWN, CARE, KIN, REST, IN_TOWN, ageOf, setHeir, heirOf, SKIP, skipMonth, skipBlock, skipRisks, sureness, foresee, fateMonth, legit, voice, COURT, FOREIGN, TAX, LEVY, talk, talkBlock, talkPrompt, TALK, townBlock, planTown, townSite, settle, townMonth, rule, recog, weak, RANKS, PATRONS, SERVE, title, campaign, secede, serviceMonth, FREE, freeMonth, riseNeed, uprise, camp, foundTown, STAGES, hamlet, stepNeeds, restage, campDen, tales, talePrompt, tell, RAID, POSTS, JOBS, postCap, appoint, crown, postName, vassals, moodOf, loyalOf, audience, hear, adjourn, AUD, officer, startLord } from './hero.js';
 import { STOCK as STK, BUILDINGS as BLD, gunMen, armed, armedAll, needOf, spareArms, gearDays, factories, lineUnit, lineMakes, recruitCost, fuelUse, fuelOf, NATURE, squadPos, lineShares, worksOf, studyDays, meOf, motor, banditOdds, armour } from './sim.js';
 // building works take labour (👷 men from the town's manpower), only buying costs money
 const CARE_BTN = { census: '📜 สักเลก', patrol: '🗡 ปราบโจร', temple: `🛕 บูรณะวัด 👷${CARE.temple.work}`, grain: `🌾 ซื้อข้าว ${CARE.grain.cost}฿`, canal: `🚣 ขุดคลอง 👷${CARE.canal.work}`, office: `🏛 ตั้งกรมการ 👷${CARE.office.work}` };
@@ -359,8 +359,11 @@ let cueBusy = false, heroFound = false;
 const needLine = (head, list) => el('small', `${head}: ${list.map(n => (n.ok ? '✓ ' : '✗ ') + n.text).join(' · ') || 'ไม่มีเงื่อนไขเพิ่ม'}`, list.every(n => n.ok) ? 'adv' : null);
 const CAMP_KM = 2, CAMP_ZOOM = 6000; // how far from the camp's heart a building may stand, and the zoom the map takes while a spot is picked
 async function heroCue() {
-  const h = sim.hero, list = cues(sim, h); if (!list.length || cueBusy) return;
-  const came = () => { setRunning(false); saveSim(); renderHero(); };
+  if (cueBusy) return; const h = sim.hero, came = () => { setRunning(false); saveSim(); renderHero(); };
+  // people who saw something they cannot explain come at once, not at the audience (hero.js tales): the model tells who comes, what they call him and which way hearts lean
+  const saw = war || sim.armies.some(a => a.owner === sim.player && !a.retreat && warAt(a.prov)) ? [] : tales(sim, geo, h);
+  if (saw.length) { let r = null; if (sample) { cueBusy = true; try { r = await sample.json(talePrompt(h, sim, saw), { modelTier: 'quick', cache: false }); } catch (e) { /* the plain scene */ } cueBusy = false; if (sim.hero !== h) return; } const t = tell(sim, geo, h, r); if (t) { if (t.text) told = { key: tellKey(), text: t.text }; came(); } return; }
+  const list = cues(sim, h); if (!list.length) return;
   // with a town of his own the matters no longer come one by one: they wait for the audience (hero.js audience), where the player takes AUD.orders of them
   // never while a battle of ours is on: its briefing and battle screen come first (one window at a time), the audience opens once it is over
   if (h.town?.live && sim.countries[TOWN.id] && !camp(h)) { if (!war && !sim.armies.some(a => a.owner === sim.player && !a.retreat && warAt(a.prov)) && audience(sim, h)) came(); return; }
@@ -438,7 +441,10 @@ async function heroActSend(text) {
   actBusy = true; actDraft = text; renderHero(); const E = HEV[h.event], scene = `${E.title}: ${typeof E.text === 'function' ? E.text(h, sim.day) : E.text}`; let r = null;
   try { const a = actRead(h, sim, await sample.json(actPrompt(h, sim, text), { modelTier: 'quick', cache: false })); if (!a) throw new Error('bad reply'); r = choose(h, a.k, sim.day, sim, geo, a.edge); if (!r.ok) throw new Error(r.reason); r.typed = text; r.fit = a.fit; }
   catch (e) { actBusy = false; renderHero(); return toast(['✗ ยังอ่านไม่ออกว่าคุณจะทำอะไร ลองพิมพ์ใหม่ หรือกดปุ่มด้านล่าง']); }
-  actBusy = false; actDraft = ''; heroDone = h.res = telling = r; setTimeout(() => { if (telling === r) { telling = null; if (heroDone === r) renderHero(); } }, TELL_MS); heroSay(r); if (!h.way && !h.ride) unfold(); saveSim();
+  actBusy = false; actDraft = ''; heroNarrate(scene, text, r);
+}
+// the outcome told as a scene: typed deeds, and every answer to people who saw the unexplainable
+async function heroNarrate(scene, text, r) { const h = sim.hero; heroDone = h.res = telling = r; setTimeout(() => { if (telling === r) { telling = null; if (heroDone === r) renderHero(); } }, TELL_MS); heroSay(r); if (!h.way && !h.ride) unfold(); saveSim();
   try { const t = await sample([{ role: 'user', content: scenePrompt(h, scene, text, r) }], { modelTier: 'quick', cache: false }), s = String(t?.text ?? t?.content?.[0]?.text ?? t ?? '').trim(); if (s && heroDone === r && telling === r) r.said = s.slice(0, 1200); } catch (e) { /* the plain outcome text stays */ }
   if (telling === r) telling = null; if (heroDone === r) { saveSim(); renderHero(); }
 }
@@ -576,7 +582,7 @@ function renderHero() {
     const E = HEV[h.event]; $('toasts').replaceChildren();
     const ta = el('textarea'), go = btn(actBusy ? '…' : '✍ ลงมือ', () => heroActSend(ta.value), 'gold', actBusy ? 'กำลังอ่าน' : ''); ta.rows = 2; ta.value = actDraft; ta.maxLength = TYPED.max; ta.placeholder = sample ? 'พิมพ์ว่าคุณทำอะไร ด้วยคำของคุณเอง เช่น เปิดไฟฉายส่องหน้าหัวหน้าโจรแล้วประกาศว่าข้าคือเทวดา' : 'พิมพ์เองได้เมื่อเปิดในหน้า artifact บน claude.ai'; ta.oninput = () => { actDraft = ta.value; };
     heroTell();
-    ev.replaceChildren(...[el('b', E.title), sample && told?.key === tellKey() && !told.text && !told.late ? el('small', '✍ กำลังเล่าฉาก…') : el('p', told?.key === tellKey() && told.text || (typeof E.text === 'function' ? E.text(h, sim.day) : E.text)), HEV[h.event] === E && h.why && h.last === h.event && el('small', `สถานการณ์: ${h.why}`), row(ta, go), el('small', 'หรือเลือกทางลัด'), ...E.choices.map((c, k) => { const no = c.need?.(h, sim), p = c.odds ? c.odds[0] : c.tip?.(h), tip = p != null && h.ai ? ` · ${h.ai.name}: ${Math.round(p * 100)}%` : ''; return btn(c.label + tip + (no ? ` (${no})` : ''), () => { const r = choose(h, k, sim.day, sim, geo); if (r.ok) heroDone = h.res = r; heroSay(r); if (!h.way && !h.ride) unfold(); }, null, no || ''); })].filter(Boolean));
+    ev.replaceChildren(...[el('b', E.title), sample && told?.key === tellKey() && !told.text && !told.late ? el('small', '✍ กำลังเล่าฉาก…') : el('p', told?.key === tellKey() && told.text || (typeof E.text === 'function' ? E.text(h, sim.day) : E.text)), HEV[h.event] === E && h.why && h.last === h.event && el('small', `สถานการณ์: ${h.why}`), row(ta, go), el('small', 'หรือเลือกทางลัด'), ...E.choices.map((c, k) => { const no = c.need?.(h, sim), p = c.odds ? c.odds[0] : c.tip?.(h), tip = p != null && h.ai ? ` · ${h.ai.name}: ${Math.round(p * 100)}%` : ''; return btn(c.label + tip + (no ? ` (${no})` : ''), () => { const was = h.event, r = choose(h, k, sim.day, sim, geo); if (r.ok && sample && /^w_/.test(was)) return heroNarrate(`${r.title}: ${h.why || ''}`, c.label, r); if (r.ok) heroDone = h.res = r; heroSay(r); if (!h.way && !h.ride) unfold(); }, null, no || ''); })].filter(Boolean));
   } else if (h.aud?.open) { // the audience: everyone with a real matter stands here at once, the player takes AUD.orders of them, the rest go home snubbed
     const A = h.aud; $('toasts').replaceChildren(); if (!A.open.length) { adjourn(sim, h); saveSim(); return renderHero(); }
     if (audWorks) ev.replaceChildren(el('b', '🏭 โรงงานและคลัง (ดูอย่างเดียว)'), ...worksLines(), btn('กลับไปว่าราชการ', () => { audWorks = false; renderHero(); }, 'gold'));
@@ -638,7 +644,7 @@ function drawTrek() {
   denHits = []; if (cam.s > 45) for (const d of dens(sim, geo, h)) { const dx = X(d.pos[0]), dy = Y(d.pos[1]); if (!onScreen(dx, dy, 40)) continue; ctx.font = `${Math.round(11 * u)}px sans-serif`; ctx.globalAlpha = d.razed ? .45 : 1; ctx.fillText(d.razed ? '🪵' : '🏕', dx, dy - 6 * u); ctx.globalAlpha = 1;
     if (named) { ctx.font = '600 12px Sarabun, sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.fillStyle = d.razed ? '#bbb' : '#f0a860'; const t = d.razed ? 'ซ่องร้าง' : `ซ่องโจร ${d.n}`; ctx.strokeText(t, dx, dy + 12); ctx.fillText(t, dx, dy + 12); tags.push([dx, dy + 12]); } denHits.push([d, dx, dy - 6 * u, 24]); }
   for (const b of cam.s >= CROWD ? h.bands || [] : []) { if (b.camp) continue; const k = BANDS[b.k].foe ? kFoe : kDay, bx = X(lerp(b.was[0], b.pos[0], k)), by = Y(lerp(b.was[1], b.pos[1], k)), B = BANDS[b.k]; if (Math.hypot(bx - x, by - y) > R || !onScreen(bx, by, 60) || B.local && cam.s < 700) continue; // local people only show up close, or they would crowd the town
-    unit(bx, by, [0, 1].map(i => (b.way?.[0]?.[i] ?? b.pos[i] * 2 - b.was[i]) - b.pos[i]), B.icon, b.hunt ? '#ff6a5a' : B.foe ? '#f0a860' : '#b9ecb0', `${B.name} ${b.n}`, b.way || B.foe, b.id, b.n); if (b.fight) { ctx.font = '20px sans-serif'; ctx.fillText('⚔', bx, by - 34 * u / 1.3 - Math.abs(Math.sin(now / 200)) * 4); } }
+    unit(bx, by, [0, 1].map(i => (b.way?.[0]?.[i] ?? b.pos[i] * 2 - b.was[i]) - b.pos[i]), B.icon, b.hunt ? '#ff6a5a' : B.foe ? '#f0a860' : '#b9ecb0', `${B.local && h.inTown != null ? awed(feelAt(h, geo.seats[h.inTown])) : ''}${B.name} ${b.n}`, b.way || B.foe, b.id, b.n); if (b.fight) { ctx.font = '20px sans-serif'; ctx.fillText('⚔', bx, by - 34 * u / 1.3 - Math.abs(Math.sin(now / 200)) * 4); } }
   unit(x, y, [(h.way?.[0]?.[0] ?? h.pos[0]) - lo, (h.way?.[0]?.[1] ?? h.pos[1]) - la], 'hero', '#ffe08a', h.name + (h.guards ? ` +${h.guards}` : ''), h.way || h.ride, undefined, 1 + (h.guards || 0)); if (h.sail) { ctx.font = '22px sans-serif'; ctx.fillText('⛵', x, y - 34 * u / 1.3); } ctx.restore();
 }
 function drawHero() {
@@ -1187,6 +1193,7 @@ const km2 = (a, b) => Math.hypot((a.lon - b.lon) * Math.cos((a.lat + b.lat) / 2 
 // the court: who the ruler is, when the next audience is, and (town and realm) the officers, taxes and steps up that renderHero builds as courtEl
 function openCourt() { const h = sim.hero, co = sim.countries[sim.player], out = []; if (!h) return openFaction(); renderHero(); const A = h.aud, next = A?.at != null ? Math.max(0, Math.ceil(A.at + AUD.every - sim.day)) : null;
   out.push(box_('div', 'me', face(h.me?.look), box_('div', null, el('b', title(h)), el('small', `${[h.me && PAST[h.me.past]?.name, `อายุ ${ageOf(h, sim.day)}`, h.me && h.me.tr.map(t => MY_TRAITS[t]?.name).join(' ')].filter(Boolean).join(' · ')}`))));
+  if (h.awe?.tales.length) out.push(box_('div', null, el('p', `🗣 คนเรียกคุณว่า "${aweName(h)}"`), h.awe.rumor && el('p', `ลือกันว่า ${h.awe.rumor}`, 'dim'), ...moods(h, 4).map(t => el('p', t, 'dim'))));
   { const g = gearBox(gearUp(h)); g.ontoggle = null; g.open = true; out.push(g); }
   if (camp(h)) out.push(el('small', `ยังเป็น${STAGES[h.town.stage]} ไม่มีข้าราชการและว่าราชการ เรื่องของค่ายอยู่ในแผงตัวละครด้านล่าง`)); else { out.push(el('small', next ? `ว่าราชการครั้งหน้าในราว ${next} วัน` : 'ว่าราชการเปิดเองเมื่อมีเรื่องจริงให้ตัดสิน')); if (courtEl) { courtEl.open = true; out.push(courtEl); } }
   out.push(hb('ดูข้อดีข้อเสียของฝ่ายเรา', openFaction)); page('court', 'ราชการ', out); }
@@ -1632,11 +1639,11 @@ function drawPin(s, a, alpha) {
 
 function drawLabels(alpha) {
   if (alpha <= .01) return;
-  const boxes = [];
+  const boxes = [], aura = s => { const t = SIM && sim.hero?.awe && sim.settlements.find(t => 's' + t.id === s.id && t.seat), f = t && awed(feelAt(sim.hero, geo.seats[t.prov])); return f ? ' ' + f : ''; };
   ctx.font = `600 ${cam.s < 130 ? 12 : 14}px Sarabun, sans-serif`; ctx.textAlign = 'center'; ctx.lineJoin = 'round';
   for (const s of [...state.sites].sort((a, b) => (b.owner === PLAYER) - (a.owner === PLAYER) || b.pop - a.pop)) { // our own towns claim label space first
     const a = anim.sites[s.id]; if (!a) continue;
-    const [lon, lat] = sitePos(a), x = X(lon), y = Y(lat) + (cam.s < 100 ? -10 : townR(s, a) * .78 + 15), txt = s.good && cam.s > 40 ? GOODS[s.good][1] + (s.deep ? GOODS[s.deep][1] : '') + ' ' + s.name : s.name, w = ctx.measureText(txt).width + 6;
+    const [lon, lat] = sitePos(a), x = X(lon), y = Y(lat) + (cam.s < 100 ? -10 : townR(s, a) * .78 + 15), txt = s.good && cam.s > 40 ? GOODS[s.good][1] + (s.deep ? GOODS[s.deep][1] : '') + ' ' + s.name + aura(s) : s.name + aura(s), w = ctx.measureText(txt).width + 6;
     if (!onScreen(x, y) || fogged(lon, lat)) continue;
     const al = alpha * farTown(s); if (al <= .01) continue;
     const b = [x - w / 2, y - 12, x + w / 2, y + 3];
@@ -1957,7 +1964,7 @@ function warDay() { const S = k => { const s = war[k], l = sim.armies.filter(a =
   const u = S('us'), f = S('foe'), d = sim.day - war.day0, lu = war.us.was - u.all, lf = war.foe.was - f.all; war.us.was = u.all; war.foe.was = f.all; war.now = { u, f }; war.day = sim.day; war.scene.day([1 - u.all / war.us.men0, 1 - f.all / war.foe.men0], [u.morale, f.morale]);
   const am = kitsOf(), shot = war.ammoWas - am; war.ammoWas = am;
   if (lu || lf) warSay(`วันที่ ${d} ${d <= WAR.far ? 'ยิงใส่กันจากระยะไกล' : 'เข้าประชิด'}: เราเสีย ${fmt(lu)} · ข้าศึกเสีย ${fmt(lf)}${shot > 0 ? ` · อาวุธสึก ${fmt(shot)} ชุด` : ''}`);
-  if (sim.hero?.sky?.day === sim.day && sim.hero.sky.prov === war.prov) warSay(`🦾 ${flyerName(sim.hero)}บินลงกลางแนวข้าศึก ล้มไป ${sim.hero.sky.n} นาย`, 'adv'); war.scene.air(airborne(sim.hero) && u.on ? fighters(sim.hero)[0] : null);
+  if (sim.hero?.sky?.day === sim.day && sim.hero.sky.prov === war.prov) warSay(`🦾 ${flyerName(sim.hero)}บินลงกลางแนวข้าศึก ล้มไป ${sim.hero.sky.n} นาย`, 'adv'); if (sim.hero?.fright?.day === sim.day && sim.hero.fright.prov === war.prov) warSay(`😱 ข้าศึกไม่เคยเห็นของแบบนี้ ขวัญเสียทั้งแนว${sim.hero.fright.n ? ` ทิ้งทัพหนี ${fmt(sim.hero.fright.n)} นาย` : ''}`, 'adv'); war.scene.air(airborne(sim.hero) && u.on ? fighters(sim.hero)[0] : null);
   if (shot > 0 && !war.dry && armedAll(sim) < .5) { war.dry = true; war.scene.dry(0); warSay('🔫 โรงงานผลิตไม่ทัน ปืนของเราเหลือใช้ไม่ถึงครึ่ง', 'dis'); }
   if (u.on && u.morale < .3 && !war.lowU) { war.lowU = true; warSay('ขวัญทหารเราใกล้แตก', 'dis'); } if (f.on && f.morale < .3 && !war.lowF) { war.lowF = true; warSay('แนวข้าศึกเริ่มรวน', 'adv'); }
   if (!u.on || !f.on) warEnd(u, f); }
