@@ -198,7 +198,7 @@ function choose0(h, k, day, st, geo) {
 // ---------- เมืองของตัวเองและเมืองอิสระ (เอกสารออกแบบหัวข้อเดียวกัน) ตัวเลขเป็นค่าตั้งต้น ยังไม่ได้จูน ----------
 // ทาง 2ก เมืองขึ้น · 2ข อิสระตั้งแต่แรก · ทาง 3 ฉวยจังหวะตอนกรุงศรีอ่อนแอ (ตั้งแบบ 2ข โดยไม่ถูกเรียกส่วย)
 // ponytail: ทาง 1 (เจ้าเมืองแยกตัว) รอระบบยศ · เมืองขึ้นประกาศอิสระทีหลังได้ด้วยสงครามกู้เอกราชของ sim (declare ใส่เจ้าเหนือหัว)
-export const TOWN = { self: { days: 90, bots: 90, house: 5, fame: 2, arm: .1, call: .2, gold: 5 }, money: 1000, folk: 200, rice: 6, days: 180, bribe: 300, favor: 20, nearDays: 15, spot: .05, protect: 40, tribute: .2, fall: 3, parley: 12, force: 1.5, forceMin: 300, forcePop: .05, broken: .3, season: 90, fine: 50, recogGift: 100, heads: 30, crownGift: 300, rajGift: 200, crownFame: 50, foundFame: 20, equal: 80, post: 50, postGold: 2, envoy: 50, envoyGain: 10, chest: 100, chestGold: 10, lord: 'ayutthaya', id: 'hero' };
+export const TOWN = { self: { days: 90, bots: 90, house: 5, fame: 2, arm: .1, call: .2, gold: 5 }, money: 1000, folk: 200, rice: 6, days: 180, bribe: 300, favor: 20, nearDays: 15, spot: .05, protect: 40, tribute: .2, fall: 3, parley: 12, force: 1.5, forceMin: 300, forcePop: .05, broken: .3, season: 90, fine: 50, recogGift: 100, heads: 30, crownGift: 300, rajGift: 200, crownFame: 50, foundFame: 20, equal: 80, post: 50, postGold: 2, envoy: 50, envoyGain: 5, chest: 100, chestGold: 10, lord: 'ayutthaya', id: 'hero' };
 export const FOREIGN = ['dutch', 'france', 'britain', 'portugal'];
 export const TAX = { low: [.7, 'เบา', .005], mid: [1, 'ปกติ', 0], high: [1.3, 'หนัก', -.01] }, LEVY = { 4: [4, .0025], 6: [6, 0], 8: [8, -.005] };
 // กรุงศรีอ่อนแอ = ไม่มีฝ่ายนี้แล้ว หรือเมืองหลวงตกอยู่ในมือคนอื่น
@@ -303,7 +303,7 @@ EVENTS.tribute = { auto: true, title: 'ข้าหลวงจากกรุ�
 export const camp = h => !!h.town?.live && ['camp', 'village'].includes(h.town.stage);
 // ขั้นใหม่ (ผู้ใช้สั่ง 27 ธ.ค. "ตั้งเมืองก็คือตั้งเมือง ขยายแล้วจึงเป็นอาณาจักร แต่ละขั้นต้องมีเงื่อนไข"): ค่าย > หมู่บ้าน (เกิดเอง) > เมือง > อาณาจักร. ตัวเลขเงื่อนไขทั้งหมดอยู่ใน STEP เป็นค่าตั้งต้น
 // camp(h) = ค่ายหรือหมู่บ้าน (ยังไม่มีข้าราชการและว่าราชการ). st.countries.hero.rank เก็บขั้นเดียวกันไว้ให้ sim.js ใช้ (แคว้นอื่นมองเราตามขั้น) อาณาจักรไม่มี rank เหมือนแคว้นอื่นทุกแคว้น
-export const STEP = { village: { pop: 30 }, town: { pop: 300, vassalPop: 150, rice: 10, calm: 50, men: 100, like: 10 }, realm: { holds: 2, people: 4000, vassalPeople: 3000, fame: 50, like: 40, paid: 1 } };
+export const STEP = { village: { pop: 30 }, town: { pop: 300, vassalPop: 150, rice: 10, calm: 50, men: 100, like: 10 }, realm: { holds: 2, people: 4000, vassalPeople: 3000, fame: 50, like: 20, paid: 1 } };
 export const STAGES = { camp: 'ค่าย', village: 'หมู่บ้าน', town: 'เมือง', realm: 'อาณาจักร' };
 function setStage(st, h, stage) { const co = st.countries[TOWN.id]; h.town.stage = stage; h.town.ladder = true; co.host = h.town.host || TOWN.lord; if (stage === 'realm') delete co.rank; else co.rank = stage; }
 const capital = st => st.settlements.find(t => t.prov === st.countries[TOWN.id].capital && t.seat), soldiers = st => Math.round(st.armies.reduce((n, a) => n + (a.owner === TOWN.id ? armyMen(a) : 0), 0));
