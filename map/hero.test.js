@@ -60,7 +60,7 @@ const run = (st, g, h, months, pick = 1) => { for (let d = 0; d < months * 30; d
   console.log(`  เมืองขึ้น 12 เดือน: พลเมือง ${pop0} → ${st.settlements.find(t => t.prov === h.prov)?.pop} (ภาษีหนัก เกณฑ์ 8 เดือน) คลัง ${co.treasury.toFixed(1)}`);
 }
 { // 2ข อิสระใกล้กรุง: ถูกรู้ทันที ถูกเรียกส่วยใน 3 เดือน ปฏิเสธ = กรุงศรีประกาศสงคราม แล้วโลกยังเดินต่อได้ 3 ปี
-  const [st, g, h] = found('free', 101.6, 15.6); assert(h.town.near && opinion(st, 'hero', 'ayutthaya') === -10);
+  const [st, g, h] = found('free', 101.6, 15.6); assert(h.town.near && opinion(st, 'hero', 'ayutthaya') < 0); // ระยะเคืองใช้กับกรุงศรีด้วย (IRK)
   // เตือน > ปรับ > ยกทัพ: ปฏิเสธครั้งแรกยังไม่มีสงคราม ครั้งที่สองเสียค่าปรับ ครั้งที่สามรู้วันยกทัพล่วงหน้าหนึ่งฤดู
   run(st, g, h, 4); assert(h.town.defy === 1 && !atWar(st, 'hero', 'ayutthaya') && !h.town.lost, `ครั้งแรกแค่เตือน ${h.town.defy}`);
   const m1 = h.money; run(st, g, h, 3); assert(h.town.defy === 2 && !atWar(st, 'hero', 'ayutthaya') && h.log.some(l => /ปรับเงิน/.test(l.text)), `ครั้งที่สองโดนปรับ ${h.town.defy} ${m1} ${h.money}`);
@@ -174,7 +174,7 @@ console.log('town ok');
   const coup = court => { const s2 = mk(); chronicle(s2, geo); const x = s2.hero = mkH({ bent: ['revolution'], court }); for (let y = 1; y <= 40 && !x.coup; y++) { s2.day = y * 360; fateMonth(s2, x); } return [x.coup, s2.countries.ayutthaya.ruler]; };
   assert.deepEqual(coup(30), [true, 'สมเด็จพระเพทราชา']); assert(!coup(25)[0] && /นารายณ์/.test(coup(25)[1]));
   // ความชอบธรรมลดเกณฑ์การยอมรับเมืองอิสระ
-  { const [s3, g3, h3] = found('free', 99.6, 17.6); h3.town.known = true; h3.town.demand = 1e9; h3.money = 5000; for (let k = 0; k < 13; k++) { h3.acts = 1; act(h3, 'envoy', 'ayutthaya', s3.day, s3); } const rc = recog(s3, 'ayutthaya'); assert(rc >= 50 && rc < 80, String(rc));
+  { const [s3, g3, h3] = found('free', 99.6, 17.6); h3.town.known = true; h3.town.demand = 1e9; h3.money = 5000; for (let k = 0; k < 16; k++) { h3.acts = 1; act(h3, 'envoy', 'ayutthaya', s3.day, s3); } const rc = recog(s3, 'ayutthaya'); assert(rc >= 50 && rc < 80, String(rc));
     townMonth(s3, g3, h3); assert(!/ยอมรับ/.test(h3.log.at(-1).text)); h3.blood = true; assert.equal(legit(h3), 40); townMonth(s3, g3, h3); assert(h3.town.asked && /ยอมรับ/.test(h3.log.at(-1).text), h3.log.at(-1).text); }
   // มติมีผลจริง: ญัตติ temples ผ่าน กรุงศรีได้ไพร่ 2,000 · ชิงราชย์: เกิดต้นปีเมื่อมีที่นั่งและความชอบธรรมถึง สำเร็จแล้วครองกรุงศรี พลาดแล้วถูกถอดยศ
   { const s4 = mk(); chronicle(s4, geo); const m0 = s4.countries.ayutthaya.manpower; let x, k = 0; do { x = mkH({ rank: 7, fame: 8000, rng: ++k }); x.event = 'council_temples'; choose(x, 0, 0, s4, geo); } while (s4.countries.ayutthaya.manpower === m0 && k < 20); assert.equal(s4.countries.ayutthaya.manpower, m0 + 2000);
@@ -451,7 +451,7 @@ import * as T from './trek.js'; import { dist } from './sim.js';
     assert(co.rank === 'camp' && SIM.faceOf(st, 'hero') === co.host && SIM.mapColor(st, co.capital).fill === st.countries[co.host].color, 'ค่ายไม่มีสีของตัวเอง'); assert(/ยังเป็นค่าย/.test(found(st, g, h, 'vassal').reason));
     seat.pop = STEP.village.pop; delete seat.b.farm; h.fame = 0; h.folk = 0; st.day += 30; townMonth(st, g, h); assert(h.town.stage === 'camp', 'ไม่มีไร่นายังไม่เป็นหมู่บ้าน'); seat.b.farm = 1; seat.pop = STEP.village.pop + 5; st.day += 30; townMonth(st, g, h); assert(h.town.stage === 'village' && co.rank === 'village' && camp(h) && h.town.known && !h.town.posts, 'เป็นหมู่บ้านเอง');
     // ข้าหลวงถามหมู่บ้าน: ปฏิเสธได้แค่ถูกเตือนกับปรับ ไม่ยกทัพ
-    { const h2 = X(h), s2 = X(st); for (let m = 0; m < 12; m++) { s2.day += 30; s2.settlements.find(t => t.id === seat.id).pop = 60; townMonth(s2, g, h2); if (h2.event === 'tribute') choose(h2, 1, s2.day, s2, g); h2.event = null; } assert(h2.town.defy === 2 && !h2.town.punish && !SIM.atWar(s2, 'hero', 'ayutthaya'), `หมู่บ้าน ${h2.town.defy}`); }
+    { const h2 = X(h), s2 = X(st); assert.equal(s2.countries.hero.remote, 'ayutthaya', 'ป่าไกลกรุง: หมู่บ้านไม่มีใครมาทวง'); delete s2.countries.hero.remote; for (let m = 0; m < 12; m++) { s2.day += 30; s2.settlements.find(t => t.id === seat.id).pop = 60; townMonth(s2, g, h2); if (h2.event === 'tribute') choose(h2, 1, s2.day, s2, g); h2.event = null; } assert(h2.town.defy === 2 && !h2.town.punish && !SIM.atWar(s2, 'hero', 'ayutthaya'), `หมู่บ้าน ${h2.town.defy}`); }
     // แคว้นอื่นไม่ประกาศศึก เราก็ประกาศไม่ได้ ไม่มีทูต
     const k = Object.keys(st.countries).find(k => k !== 'hero' && k !== 'ayutthaya'); assert(/ยังไม่เป็นอาณาจักร/.test(SIM.command(X(st), g, { type: 'declare', by: 'hero', target: k, confirm: true }).reason) && /หมู่บ้าน/.test(SIM.command(X(st), g, { type: 'mission', by: 'hero', target: k, ask: 'greet', gift: 20 }).reason));
     { const s2 = X(st); s2.countries.hero.overlord = 'ayutthaya'; SIM.command(s2, g, { type: 'declare', by: 'ayutthaya', target: k, confirm: true }); assert(!s2.wars.some(w => w.includes('hero')), 'หมู่บ้านที่ขึ้นตรงไม่ถูกลากเข้าศึก'); }
@@ -558,4 +558,21 @@ import * as T from './trek.js'; import { dist } from './sim.js';
   const g = SIM.buildGeo([...sites, townSite(h)], R); assert(settle(st, g0, g, factions, h).ok); st.hero = h; const co = st.countries.hero; assert.equal(co.remote, 'ava'); h.town.stage = co.rank = 'village'; const run = n => { for (let d = 0; d < n; d++) SIM.step(st, g); };
   run(240); assert.notEqual(st.envoy?.by, 'ava'); h.town.stage = co.rank = 'town'; let asked = false; for (let d = 0; d < 300 && !asked; d++) { SIM.step(st, g); asked = !!st.envoy; } assert(asked, 'เป็นเมืองแล้วต้องมีคนมาถาม');
   console.log('abroad ok');
+{ // กรุงศรีใช้ระยะเคืองเดียวกับทุกอาณาจักร และค่ายที่เกมวางให้ตอนเริ่มไม่โดนเต็ม
+  const { TOWN } = await import('./hero.js'), C = await import('./culture.js');
+  const st = SIM.newGame(g0, factions, { seed: 3, player: null }), cap = g0.seats[st.countries.ayutthaya.capital]; assert.equal(irkOf(st, g0, TOWN.lord, { lon: cap.lon + .4, lat: cap.lat }), IRK.court[1]);
+  let near; for (let x = -1.2; x < 1.2 && !near; x += .2) for (let y = .4; y < 1.2; y += .2) if (!townBlock(st, g0, newHero('x', 0, 1), 'self', cap.lon + x, cap.lat + y)) { near = [cap.lon + x, cap.lat + y]; break; }
+  const go = given => { const s = SIM.newGame(g0, factions, { seed: 3, player: null }), h = newHero('กล้า', 0, 4); assert(planTown(s, g0, h, 'self', ...near, 'ใกล้กรุง').ok); h.town.given = given; s.day = h.town.due; const g = SIM.buildGeo([...sites, townSite(h)], R); assert(settle(s, g0, g, factions, h).ok); s.hero = h; return [s, g, h]; };
+  assert.equal(SIM.opinion(go(false)[0], 'hero', 'ayutthaya'), IRK.court[1]); assert.equal(SIM.opinion(go(true)[0], 'hero', 'ayutthaya'), IRK.given); console.log('irk ok');
+  // วัฒนธรรมของเมืองเราได้จากคนที่อยู่จริง: คนกรุงศรีเกินครึ่ง = ครึ่งค่า แล้วกลายเป็นชาวเมืองใหม่ช้า ๆ เรียนจากครูช่างได้เต็มค่า
+  const [s, g, h] = go(true), co = s.countries.hero, seat = s.settlements.find(t => t.prov === co.capital && t.seat); seat.pop = 400; co.treasury = 500; co.auto = false; const run = n => { for (let i = 0; i < n; i++) SIM.step(s, g); };
+  run(30); assert.equal(co.cul, 'siam'); assert.equal(co.culw, .5); assert(Math.abs(Object.values(seat.from).reduce((a, b) => a + b, 0) - seat.pop) < 2); assert.equal(+C.bonus(co, 'shock').toFixed(3), .075);
+  assert.match(SIM.studyBlock(s, 'hero', 'nat_lanna'), /ครูช่าง/); (co.allies ??= []).push('lanna'); (s.countries.lanna.allies ??= []).push('hero'); Object.assign(co.stock, { wood: 500, stone: 500 });
+  assert(SIM.command(s, g, { type: 'study', by: 'hero', id: 'nat_lanna' }).ok); run(150); assert.equal(co.cul, 'lanna'); assert.equal(co.culw, 1); assert.equal(SIM.studyBlock(s, 'hero', 'nat_lanna'), 'ใช้อยู่แล้ว'); assert(SIM.factionBook(s).some(f => /กำแพงเวียง/.test(f.name)));
+  delete co.nat; seat.from = { siam: seat.pop * .4, new: seat.pop * .6 }; run(30); assert.equal(co.cul, 'new'); assert(co.odd); assert.equal(co.culw, 1); assert(SIM.studyDays(co, 'tools') < 90); run(30); assert.deepEqual(SIM.invariants(s, g), []);
+  // ยึดเมืองคนล้านนา: ความสงบลดครั้งเดียว แล้วมีเรื่องให้เลือก รักษาธรรมเนียมแล้วได้คืน
+  const i = s.countries.lanna.capital, before = h.town.calm = 60; s.provinces[i].owner = s.provinces[i].controller = 'hero'; SIM.step(s, g); s.settlements.filter(t => t.prov === i).forEach(t => t.from = { lanna: t.pop }); townMonth(s, g, h); assert.equal(typeof h.town.rites.lanna, 'string'); assert(h.town.calm < before); const low = h.town.calm;
+  h.event = 's_rite'; h.money = co.treasury = 200; choose(h, 0, s.day, s, g); assert.equal(h.town.rites.lanna, 'keep'); assert(h.town.calm > low); townMonth(s, g, h); assert.equal(h.town.rites.lanna, 'keep');
+  // แคว้นอื่นถือของตัวเองเต็มค่า และเสียงลือแรงต่างกันตามคน
+  assert.equal(SIM.meOf(s.countries.dutch, 'trade'), 1.15); const { sway, feelAt } = await import('./awe.js'), H = newHero('x', 0, 1), at = id => g.seats[s.countries[id].capital]; sway(H, at('khmer'), 10, 10); sway(H, at('dutch'), 10, 10); assert(feelAt(H, at('khmer')).faith > 3 * feelAt(H, at('dutch')).faith); assert(SIM.opinion(s, 'hero', 'khmer') < 0); console.log('culture ok'); }
 }

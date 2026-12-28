@@ -4,7 +4,7 @@
 // ตัวละครแตะโลกทางเดียว: ตั้งเมืองของตัวเอง (ครึ่งล่างของไฟล์) ซึ่งทำให้เกิดฝ่ายใหม่ id 'hero' ที่ใช้ระบบรบ ล้อมเมือง และคำสั่งเดิมทั้งหมด
 import { migrate, removeRealm, addRealm, command, route, edge, like, opinion, atWar, armyMen, allies, RULES, landOf, monsoon, might, TREE, studyBlock, studyMats, BUILDINGS, gunMen, canArm, gearDays, armedAll, spareArms, fuelUse, fuelOf, missionScore, provIn, PRICE, UNIT_TYPES, FUTURE, homePort, dist, lacks as lacks0 } from './sim.js';
 import { mul, plus, power, realmMe, nature, ITEMS, BASE } from './persona.js';
-import { RK, roleOf } from './arms.js'; import { AWE, aweOf, aweBrief, taleText, feelAt, sway, dread } from './awe.js';
+import { RK, roleOf } from './arms.js'; import { CULT, CULTURES, peopleOf, bonus, natName, cultureBrief, mainOf } from './culture.js'; import { AWE, aweOf, aweBrief, taleText, feelAt, sway, dread } from './awe.js';
 
 export const MONTH = 30, ACTS = 2, LIVING = 4, TRADE_CAP = 500, RICE = 40;
 // need = ชื่อเสียงขั้นต่ำที่จะเข้าหาได้
@@ -234,7 +234,7 @@ export function townBlock(st, geo, h, mode, lon, lat) {
 // เจ้าของแผ่นดินที่เมืองเราตั้งอยู่ ถ้าไม่ใช่กรุงศรี: เขาเป็นคนมาถามและยกทัพ (sim.js envoy) กรุงศรีไม่มาทวงส่วยจากแดนคนอื่น
 // ระยะที่เจ้าของที่เคือง (ผู้ใช้สั่ง 28 ธ.ค.: กำหนดระยะไว้ในโค้ด ไม่โชว์ในเกม) ปรับที่นี่ที่เดียว: [ระยะ กม., ความสัมพันธ์ที่เปลี่ยน]
 // court = จากเมืองหลวงของเขา · town = จากเมืองอื่นของเขาเมืองที่ใกล้สุด · wild = ไกลกว่านั้น แทบไม่สนใจ และไม่ส่งคนมาถามจนกว่าเราจะเป็นเมือง (co.remote, sim.js envoy)
-export const IRK = { court: [150, -50], town: [60, -25], wild: -5 };
+export const IRK = { court: [150, -50], town: [60, -25], wild: -5, given: -10 }; // given = ค่ายเริ่มเกมที่เกมวางให้เอง ผู้เล่นไม่ได้เลือกที่ (T.given)
 export function irkOf(st, geo, id, at) { const c = st.countries[id], km = s => Math.hypot((s.lon - at.lon) * Math.cos(at.lat * Math.PI / 180), s.lat - at.lat) * 111; if (!c) return 0;
   return km(geo.seats[c.capital]) <= IRK.court[0] ? IRK.court[1] : geo.seats.some((s, i) => !s.filler && st.provinces[i].owner === id && km(s) <= IRK.town[0]) ? IRK.town[1] : IRK.wild; }
 export const abroad = (st, h) => { const o = h.town?.host; return typeof o === 'string' && o !== TOWN.lord && st.countries[o] ? o : null; };
@@ -268,7 +268,7 @@ export function settle(st, og, geo, factions, h) {
   T.near = travelDays(st, geo, st.countries[TOWN.lord]?.capital ?? prov, prov) <= TOWN.nearDays;
   setStage(st, h, T.stage || 'town'); if (!T.self) T.posts = [];
   if (T.mode === 'vassal') { co.overlord = TOWN.lord; co.tribute = TOWN.tribute; like(st, id, TOWN.lord, 10); }
-  else { if (st.countries[TOWN.lord]) like(st, id, TOWN.lord, -10); if (T.host && T.host !== TOWN.lord && st.countries[T.host]) { const n = irkOf(st, geo, T.host, T); like(st, id, T.host, n); if (n === IRK.wild) co.remote = T.host; } }
+  else for (const l of new Set([TOWN.lord, abroad(st, h) || TOWN.lord])) if (st.countries[l]) { const n = irkOf(st, geo, l, T); like(st, id, l, T.given ? Math.max(IRK.given, n) : n); if (n === IRK.wild && l === (abroad(st, h) || TOWN.lord)) co.remote = l; } // กรุงศรีใช้ระยะเดียวกับทุกอาณาจักร
   unload(st, geo, h);
   if (T.stage === 'camp') return { ok: true, text: note(h, st.day, `ค่าย${T.name}ตั้งเสร็จแล้ว มีแค่คุณกับ${h.ai?.name || 'สหาย AI'} ยังไม่มีใครรับรองว่าที่นี่เป็นเมือง`) };
   return { ok: true, text: note(h, st.day, `${T.name}ตั้งเสร็จแล้ว คุณเป็นเจ้าเมือง${T.mode === 'vassal' ? ' ขึ้นกับกรุงศรีอยุธยา' : 'อิสระ'}`) };
@@ -430,7 +430,7 @@ export function townMonth(st, geo, h) {
   if (T.mode === 'vassal' && !co.overlord) { T.mode = 'free'; T.known = T.asked = true; delete co.tribute; }
   const tax = Object.values(TAX).find(t => t[0] === co.taxRate) || TAX.mid, levy = LEVY[co.levy] || LEVY[6], f = 1 + tax[2] + levy[1];
   if (f !== 1) for (const t of st.settlements) if (st.provinces[t.prov].controller === TOWN.id) t.pop = Math.max(1, Math.round(t.pop * f));
-  townCare(st, geo, h, co);
+  townCare(st, geo, h, co); townRites(st, h, co);
   co.treasury += TOWN.postGold * FOREIGN.filter(id => st.countries[id] && recog(st, id) >= TOWN.post).length;
   // ทัพปราบ = TOWN.force เท่าของกำลังเรา (เอกสารออกแบบ) ไม่ใช่ทั้งกองทัพกรุงศรี: ตั้งโควตาให้ march ของ sim ทุกเดือนตามกำลังเราตอนนั้น (ตั้งไว้ตั้งแต่ยามสงบ ทัพแรกจึงถูกจำกัดด้วย)
   // ระหว่างศึก คนที่ตายหักจากโควตา (sim.js battles) เติมได้เฉพาะเมื่อเรามีทหารมากกว่าตอนเริ่ม. เหลือไม่ถึง TOWN.broken ของทัพที่ยกมาและเมืองยังเป็นของเรา: เขาถอนทัพ
@@ -446,9 +446,9 @@ export function townMonth(st, geo, h) {
   if (T.punish && st.day >= T.punish) { delete T.punish; if (!war && st.countries[TOWN.lord] && !weak(st) && co.overlord !== TOWN.lord) { command(st, geo, { type: 'declare', by: TOWN.lord, target: TOWN.id }); return note(h, st.day, `กรุงศรีประกาศว่า${h.name}เป็นกบฏ และยกทัพมาปราบ${T.name}`); } }
   if (war) { T.war = (T.war || 0) + 1; if (T.war === TOWN.parley) ask(h, 'parley'); }
   else if (T.war) { T.war = 0; if (!co.overlord && !T.rebel && !T.won && !T.beat) { T.punish = st.day + RULES.truceDays + TOWN.season; return note(h, st.day, `กรุงศรียอมพักรบกับ${T.name} แต่ทัพของเขายังอยู่เกือบครบ เมื่อพ้นสัญญาพักรบ ${RULES.truceDays / 365} ปีเขาคงกลับมาอีก`); } if (!co.overlord && (T.rebel || !T.won)) { T.won = true; delete T.rebel; return note(h, st.day, `${T.name}ยืนหยัดต้านทัพปราบของกรุงศรีได้ (${apply(h, { fame: 100 })})`); } }
-  if (T.stage === 'camp' && hamlet(st).every(n => n.ok)) { setStage(st, h, 'village'); T.known = true; T.demand ??= st.day + TOWN.season; return note(h, st.day, `มีคนมาอยู่ที่${T.name}ครบ ${STEP.village.pop} คน และมีไร่นาเลี้ยงกันเองได้ ที่นี่กลายเป็นหมู่บ้านแล้ว มีผู้ใหญ่บ้านคอยดูแล ${abroad(st, h) ? `ข่าวไปถึง${st.countries[T.host].name} เจ้าของแผ่นดินนี้ ${st.countries[TOWN.id].remote ? 'แต่ที่นี่ไกลจากเมืองของเขาจนไม่มีใครใส่ใจ' : 'เขาคงส่งคนมาถามว่าเราเป็นใคร'}` : `ข่าวไปถึงข้าหลวงกรุงศรี เขาจะมาถามเรื่องส่วยในราว ${TOWN.season} วัน`}`); }
+  if (T.stage === 'camp' && hamlet(st).every(n => n.ok)) { setStage(st, h, 'village'); T.known = true; T.demand ??= st.day + TOWN.season; return note(h, st.day, `มีคนมาอยู่ที่${T.name}ครบ ${STEP.village.pop} คน และมีไร่นาเลี้ยงกันเองได้ ที่นี่กลายเป็นหมู่บ้านแล้ว มีผู้ใหญ่บ้านคอยดูแล ${abroad(st, h) ? `ข่าวไปถึง${st.countries[T.host].name} เจ้าของแผ่นดินนี้ ${st.countries[TOWN.id].remote ? 'แต่ที่นี่ไกลจากเมืองของเขาจนไม่มีใครใส่ใจ' : 'เขาคงส่งคนมาถามว่าเราเป็นใคร'}` : st.countries[TOWN.id].remote === TOWN.lord ? 'ที่นี่ไกลจากเมืองของกรุงศรีจนยังไม่มีใครใส่ใจ' : `ข่าวไปถึงข้าหลวงกรุงศรี เขาจะมาถามเรื่องส่วยในราว ${TOWN.season} วัน`}`); }
   if (camp(h)) { const r = campRaid(st, geo, h); if (r) return r; }
-  const lord = st.countries[TOWN.lord]; if (T.stage === 'camp' || T.mode !== 'free' || T.asked || abroad(st, h) || !lord || weak(st) || atWar(st, TOWN.id, TOWN.lord)) return; // a camp is beneath the crown's notice: tribute is asked of towns
+  const lord = st.countries[TOWN.lord]; if (T.stage === 'camp' || T.stage === 'village' && co.remote === TOWN.lord || T.mode !== 'free' || T.asked || abroad(st, h) || !lord || weak(st) || atWar(st, TOWN.id, TOWN.lord)) return; // a camp is beneath the crown's notice: tribute is asked of towns
   if (recog(st, TOWN.lord) >= TOWN.equal - Math.max(0, legit(h))) { T.asked = true; return note(h, st.day, `กรุงศรียอมรับ${T.name}เป็นบ้านเมืองที่ปกครองตัวเอง`); }
   if (h.rel.voc >= TOWN.protect) return; // ฮอลันดาคุ้มครอง: กรุงศรีลังเลเพราะกระทบการค้า (ponytail: ผู้คุ้มครองยังไม่ขอสิทธิ์เพิ่มรายปี)
   if (!T.known) { const see = (T.near ? 1 : TOWN.spot) * (landOf(geo, co.capital).hide ?? 1); if (see < 1 && rnd(h) >= see) return; T.known = true; T.demand = st.day + 30 * int(h, 1, 3); return note(h, st.day, `ข่าวเรื่อง${T.name}ไปถึงกรุงศรีแล้ว`); }
@@ -534,6 +534,11 @@ export const CARE = { calm0: 60, mend: 1, rice0: 6, riceMax: 24, crop: 13.5, rai
   // งานเมืองชุดสอง: คลองเพิ่มผลผลิตทีละสาย · กรมการเมืองลดโจรและทำงานจุกจิกแทน (ซื้อข้าวเองเมื่อยุ้งเหลือน้อย ปราบโจรเองถ้ามีทหาร) · ส่วยแทนแรง: ไพร่จ่ายของแทนการถูกเกณฑ์ ได้เงินแต่กำลังพลน้อยลง
   canal: { name: 'ขุดคลองส่งน้ำ ข้าวได้มากขึ้นทุกปี', work: 60, wait: 360, max: 3, crop: .15 }, office: { name: 'ตั้งกรมการเมืองช่วยดูแลงานเมือง', work: 30, wait: 360, max: 3, bandit: .3, calm: 1 },
   suai: { gold: 1, men: .97, flee: -.5, calm: 1 } };
+// วัฒนธรรมของเมืองเรา (culture.js): บอกเมื่อคนกลุ่มหลักเปลี่ยน และเมืองที่ยึดมาซึ่งถือธรรมเนียมอื่นทำให้ความสงบลดครั้งเดียวต่อวัฒนธรรม แล้วรอให้เราเลือกว่าจะรักษาธรรมเนียมเขาไหม (s_rite)
+function townRites(st, h, co) { const T = h.town, C = CULTURES[co.cul];
+  if (C && T.cul !== co.cul) { T.cul = co.cul; note(h, st.day, co.nat ? `ครูช่างสอนจบแล้ว ${T.name}ใช้${natName(co.cul, co.tech.land)}ของคน${C.n}เต็มค่า` : co.cul === 'new' ? `คนส่วนใหญ่ใน${T.name}ไม่กลัวเครื่องจักรอีกแล้ว เขาเรียกตัวเองว่าชาวเมืองใหม่ เรียนวิชาเร็วขึ้น แต่แคว้นรอบข้างเริ่มมองว่าแปลก` : `คนเกินครึ่งใน${T.name}เป็นคน${C.n} ธรรมเนียมและ${natName(co.cul, co.tech.land)}ของเขาจึงมาอยู่กับเมืองนี้ด้วย`); }
+  for (const t of st.settlements) { const k = mainOf(t.from); if (!k || k === co.cul || k === 'new' || t.prov === co.capital || st.provinces[t.prov].controller !== TOWN.id || T.rites?.[k]) continue; const fief = !!T.fiefs?.[t.prov]; (T.rites ??= {})[k] = fief ? 'keep' : t.name; if (!fief) { T.calm = clamp((T.calm ?? CARE.calm0) + CULT.rude, 0, 100); note(h, st.day, `${t.name}เป็นเมืองของคน${CULTURES[k].n} เขาถือธรรมเนียมต่างจากเรา บ้านเมืองจึงตึงเครียดขึ้น`); } } }
+const riteOf = h => Object.entries(h.town?.rites || {}).find(([, v]) => v !== 'keep' && v !== 'ours');
 function townCare(st, geo, h, co) {
   const T = h.town, C = CARE, cap = st.settlements.find(t => t.prov === co.capital && t.seat), war = st.wars.some(w => w.includes(TOWN.id)), tax = Object.keys(TAX).find(k => TAX[k][0] === co.taxRate) || 'mid', levy = LEVY[co.levy] ? co.levy : 6;
   T.calm ??= C.calm0; T.rice ??= C.rice0; T.flee ??= T.near ? C.fleeNear : C.fleeFar;
@@ -545,7 +550,7 @@ function townCare(st, geo, h, co) {
   if (T.office && T.rice < 3 && co.treasury >= C.grain.cost / 2) { co.treasury -= C.grain.cost / 2; T.rice += C.grain.rice; } // the officials buy grain from the town chest before it runs dry
   if (T.suai) { co.treasury += C.suai.gold * Math.max(1, (cap?.pop || 0) / 1000); co.manpower = Math.round(co.manpower * C.suai.men); }
   if (hungry && !T.starve) note(h, st.day, `ข้าวในยุ้งของ${T.name}หมด ผู้คนอดอยากและเริ่มทิ้งเมือง`); T.starve = hungry;
-  T.calm = clamp(T.calm + C.taxCalm[tax] + C.levyCalm[levy] + (T.office ? C.office.calm : 0) + (T.suai ? C.suai.calm : 0) + (war ? C.warCalm : 0) + (co.shift ? C.shift : 0) + (hungry ? C.hungry : 0) + (!war && !hungry && T.calm < C.calm0 ? C.mend : 0) + plus(h, 'calm'), 0, 100); // a quiet month mends a little, up to the starting calm
+  T.calm = clamp(T.calm + C.taxCalm[tax] + C.levyCalm[levy] + (T.office ? C.office.calm : 0) + (T.suai ? C.suai.calm : 0) + (war ? C.warCalm : 0) + (co.shift ? C.shift : 0) + (hungry ? C.hungry : 0) + (!war && !hungry && T.calm < C.calm0 ? C.mend : 0) + plus(h, 'calm') + bonus(co, 'calm') / 10, 0, 100); // a quiet month mends a little, up to the starting calm
   T.flee = clamp(T.flee + (T.suai ? C.suai.flee : C.levyFlee[levy]) + (T.calm < C.unrest ? C.unrestFlee : 0) + (war && monsoon(st, geo.seats[co.capital]) ? C.rainWar : 0), 0, C.fleeCap);
   co.manpower = Math.round(co.manpower * (1 - T.flee / 1200));
   if (cap && (hungry || T.flee >= C.fleeBad)) cap.pop = Math.max(1, Math.round(cap.pop * C.leave));
@@ -761,6 +766,7 @@ export function talkPrompt(h, who, said, when = '') {
 เป้าหมายลับของคุณ (ไม่พูดออกมาตรง ๆ แต่ใช้ตัดสินว่าชอบหรือไม่ชอบสิ่งที่ได้ยิน): ${P.goal}
 คนที่มาคุย: ${title(h)} สามัญชนผู้มีความรู้แปลก ๆ ชื่อเสียง ${h.fame} เงิน ${h.money} บาท${h.patron ? ` มูลนายคือ${PEOPLE[h.patron].name}` : ''}${h.post ? ` เป็นเจ้าเมือง${h.post.name}` : ''}${T?.live ? ` ครอง${T.name} (${T.mode === 'free' ? 'เมืองอิสระ' : 'เมืองขึ้นกรุงศรี'})` : ''}${(h.debts || []).some(d => d.who === who) ? ' ยังเป็นหนี้คุณอยู่' : ''}
 ความเห็นของคุณต่อเขา ${h.rel[who] || 0} (จาก -100 ถึง 100) ความไว้ใจ ${h.trust?.[who] || 0}${h.awe?.tales.length ? '\n' + aweBrief(h) : ''}
+ธรรมเนียมของคุณ (เขาทำผิดธรรมเนียมนี้ให้ tone ติดลบ): ${cultureBrief([who === 'voc' ? 'company' : 'siam'])}
 เรื่องล่าสุดของเขา: ${h.log.slice(-3).map(l => l.text).join(' / ') || '-'}
 ${(h.chat?.[who] || []).map(([a, b]) => `เขา: ${a}\nคุณ: ${b}`).join('\n')}
 เขาพูดว่า: "${String(said).slice(0, 400)}"
@@ -933,7 +939,13 @@ Object.assign(EVENTS, {
   s_war: viaTown('ข่าวศึกมาถึงเมือง', 'ม้าเร็วควบเข้าประตูเมืองตั้งแต่ฟ้ายังไม่สาง ข้าศึกประกาศจะมาเหยียบเมืองนี้ กรมการเมืองมารอฟังคำสั่งของคุณ', [['เกณฑ์ไพร่ 200 คนขึ้นรักษาเมือง', 'recruit', 200, 'กลองเกณฑ์ดังทั้งเมือง ชายฉกรรจ์ถูกเรียกมารับอาวุธ'], ['ส่งคนไปเจรจาขอสงบศึก', 'peace', st => foesOf(st)[0], 'ทูตถือสาส์นออกจากเมืองไปแล้ว']]),
   s_flee: viaTown('ไพร่หนีเข้าป่า', 'เรือนร้างเพิ่มขึ้นทุกคุ้ม สมุห์บัญชีว่าคนหนีเพราะภาษีและการเกณฑ์แรง ถ้าปล่อยไว้กำลังคนของเมืองจะหดลงเรื่อย ๆ', [['ลดภาษีลงเป็นอัตราเบา', 'tax', 'low', 'ประกาศลดภาษีถูกอ่านที่ตลาด คนเริ่มกลับมา'], ['ลดการเกณฑ์แรงเหลือปีละ 4 เดือน', 'levy', '4', 'ไพร่ได้กลับไปทำนาของตัวเองมากขึ้น']]),
 });
+Object.assign(EVENTS, {
+  s_rite: { auto: true, title: 'เมืองที่ถือธรรมเนียมอื่น', text: h => { const [k, town] = riteOf(h) || ['siam', 'เมืองนี้']; return `ผู้เฒ่าของ${town}มารอหน้าเรือนตั้งแต่เช้า เขาไม่คุกเข่าและไม่ขอเงิน เขาถามเรื่องเดียวว่าคนของเขายังทำตามธรรมเนียมเดิมได้ไหม: ${CULTURES[k].r}`; }, choices: [
+    { label: `รักษาธรรมเนียมของเขา (${CULT.keep} บาท)`, need: h => h.money < CULT.keep && `ต้องมีเงิน ${CULT.keep}`, e: (st, geo, h) => { const r = riteOf(h); if (r) h.town.rites[r[0]] = 'keep'; h.town.calm = clamp((h.town.calm ?? CARE.calm0) - CULT.rude, 0, 100); return ['ผู้เฒ่าก้มศีรษะให้คุณเป็นครั้งแรก เย็นนั้นเสียงพิธีดังมาจากเมืองของเขา และไม่มีใครปิดประตูใส่ทหารของคุณอีก', { money: -CULT.keep }]; } },
+    { label: 'ให้ใช้ธรรมเนียมของเรา', harsh: true, e: (st, geo, h) => { const r = riteOf(h), co = st.countries[TOWN.id]; if (r) { h.town.rites[r[0]] = 'ours'; if (co?.cul) for (const t of st.settlements) if (t.from?.[r[0]] && st.provinces[t.prov].controller === TOWN.id) { const n = t.from[r[0]] / 2; t.from[r[0]] -= n; t.from[co.cul] = (t.from[co.cul] || 0) + n; } } h.town.calm = clamp((h.town.calm ?? CARE.calm0) + CULT.rude, 0, 100); return ['ประกาศถูกติดที่ประตูเมือง ผู้เฒ่าอ่านจนจบแล้วเดินกลับโดยไม่พูดอะไร ลูกหลานของเขาครึ่งหนึ่งเริ่มแต่งตัวแบบเรา', { fame: 2 }]; } }] },
+});
 const CUES = {
+  s_rite: (h, st) => { const r = myTown(h, st) && riteOf(h); return r && `${r[1]}เป็นเมืองของคน${CULTURES[r[0]].n} ถือธรรมเนียมต่างจากเรา`; },
   calling: h => !h.job && 'ตัวเอกยังไม่มีงานเลี้ยงตัว',
   s_war: (h, st) => myTown(h, st) && foesOf(st).length && `เมืองกำลังรบกับ${foesOf(st).map(f => st.countries[f]?.name || f).join(' และ ')} กำลังคนที่เรียกได้ ${Math.round(st.countries[TOWN.id].manpower)} คน`,
   s_grain: (h, st) => { const T = myTown(h, st); return T && townOk(h, st, 'grain') && (T.rice ?? CARE.rice0) < STORY.lowRice && `ข้าวในยุ้งเหลือ ${T.rice ?? CARE.rice0} เดือน${T.starve ? ' ชาวเมืองเริ่มอดอยาก' : ''}`; },
@@ -1014,6 +1026,8 @@ export const talePrompt = (h, st, list) => `คุณเป็นผู้เล
 เรื่องที่ผ่านมา (เก่าไปใหม่):
 ${h.log.slice(-5).map(l => '- ' + l.text).join('\n') || '- เพิ่งมาถึงยุคนี้'}
 คนเห็นล่าสุด: ${taleText(folkOf(h))}
+ธรรมเนียมและความเชื่อของคนในฉาก (ใช้เป็นน้ำเสียง ห้ามยกมาทั้งประโยค):
+${cultureBrief([peopleOf(spotOf(st, h)?.owner), st.countries[TOWN.id]?.cul, ...list.map(c => c.id === 'w_king' ? 'siam' : c.id === 'w_farang' ? 'company' : c.id === 'w_deserter' ? peopleOf(h.awe.from) : '')]) || '-'}
 พวกที่จะมาหาตัวเอกได้ตอนนี้ (เลือกหนึ่ง):
 ${list.map(c => `${c.id}: ${EVENTS[c.id].title} · ${c.why} · ทางเลือกที่ผู้เล่นจะได้: ${EVENTS[c.id].choices.map(x => x.label).join(' / ')}`).join('\n')}
 
@@ -1034,7 +1048,7 @@ export const tellPrompt = (h, st) => { const E = EVENTS[h.event]; return `คุ
 เรื่องที่ผ่านมา (เก่าไปใหม่):
 ${h.log.slice(-5).map(l => '- ' + l.text).join('\n') || '- เพิ่งมาถึงยุคนี้'}
 ฉากนี้: ${sceneOf(h, E, st)}
-${h.town?.live && st?.countries[TOWN.id] ? `บ้านเมืองของผู้เล่น: ${h.town.name} มีคนอยู่ ${st.settlements.find(t => t.prov === st.countries[TOWN.id].capital && t.seat)?.pop || 1} คน (ห้ามเขียนถึงชาวบ้าน คลอง ท่าน้ำ หรือสิ่งก่อสร้างที่ไม่มีในข้อมูลนี้)\n` : ''}ทางเลือกที่ผู้เล่นจะได้เห็น: ${E.choices.map(c => c.label).join(' / ')}
+${st?.countries[TOWN.id]?.cul ? `ธรรมเนียมของคนในเมือง: ${cultureBrief([st.countries[TOWN.id].cul, h.event === 's_rite' ? riteOf(h)?.[0] : ''])}\n` : ''}${h.town?.live && st?.countries[TOWN.id] ? `บ้านเมืองของผู้เล่น: ${h.town.name} มีคนอยู่ ${st.settlements.find(t => t.prov === st.countries[TOWN.id].capital && t.seat)?.pop || 1} คน (ห้ามเขียนถึงชาวบ้าน คลอง ท่าน้ำ หรือสิ่งก่อสร้างที่ไม่มีในข้อมูลนี้)\n` : ''}ทางเลือกที่ผู้เล่นจะได้เห็น: ${E.choices.map(c => c.label).join(' / ')}
 
 ห้ามเปลี่ยนข้อเท็จจริงของฉาก ห้ามตัดสินใจแทนผู้เล่น ห้ามบอกผลของทางเลือก จบตรงที่ผู้เล่นต้องตัดสินใจ ตอบเป็นข้อความล้วน ไม่มีหัวข้อ`; };
 
@@ -1059,7 +1073,7 @@ const warm = (h, who, n) => (h.aud ??= { loyal: {}, snubs: {} }).loyal[who] = cl
 const seatOf = st => { const co = st.countries[TOWN.id]; return co && st.settlements.find(t => t.prov === co.capital && t.seat); };
 const idle = (st, s) => s && !st.queue.some(q => q.kind === 'build' && q.settlement === s.id);
 const stockOf = (st, g) => Math.floor(st.countries[TOWN.id].stock?.[g] || 0);
-const nextStudy = st => Object.keys(TREE).find(id => !studyBlock(st, TOWN.id, id));
+const nextStudy = st => Object.keys(TREE).find(id => !TREE[id].nat && !studyBlock(st, TOWN.id, id));
 const bare = st => st.armies.find(a => a.owner === TOWN.id && !a.general && armyMen(a) >= AUD.army);
 // เรื่องที่สั่งผ่านคำสั่งของ sim.js ตรง ๆ (ราคา วัตถุดิบ และเงื่อนไขเดิมทั้งหมด)
 // the building the next study waits for (a market for town planning, a barracks for the war manual): without this the town stops growing once the first four crafts are known
