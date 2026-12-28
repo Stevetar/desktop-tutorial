@@ -232,6 +232,11 @@ export function townBlock(st, geo, h, mode, lon, lat) {
   if (geo.seats.some(s => !s.filler && Math.hypot(s.lon - lon, s.lat - lat) < TOWN.gap)) return 'ตรงนั้นมีเมืองอยู่แล้ว ขยับออกมาอีกนิด';
 }
 // เจ้าของแผ่นดินที่เมืองเราตั้งอยู่ ถ้าไม่ใช่กรุงศรี: เขาเป็นคนมาถามและยกทัพ (sim.js envoy) กรุงศรีไม่มาทวงส่วยจากแดนคนอื่น
+// ระยะที่เจ้าของที่เคือง (ผู้ใช้สั่ง 28 ธ.ค.: กำหนดระยะไว้ในโค้ด ไม่โชว์ในเกม) ปรับที่นี่ที่เดียว: [ระยะ กม., ความสัมพันธ์ที่เปลี่ยน]
+// court = จากเมืองหลวงของเขา · town = จากเมืองอื่นของเขาเมืองที่ใกล้สุด · wild = ไกลกว่านั้น แทบไม่สนใจ และไม่ส่งคนมาถามจนกว่าเราจะเป็นเมือง (co.remote, sim.js envoy)
+export const IRK = { court: [150, -50], town: [60, -25], wild: -5 };
+export function irkOf(st, geo, id, at) { const c = st.countries[id], km = s => Math.hypot((s.lon - at.lon) * Math.cos(at.lat * Math.PI / 180), s.lat - at.lat) * 111; if (!c) return 0;
+  return km(geo.seats[c.capital]) <= IRK.court[0] ? IRK.court[1] : geo.seats.some((s, i) => !s.filler && st.provinces[i].owner === id && km(s) <= IRK.town[0]) ? IRK.town[1] : IRK.wild; }
 export const abroad = (st, h) => { const o = h.town?.host; return typeof o === 'string' && o !== TOWN.lord && st.countries[o] ? o : null; };
 // จ่ายของแล้วเริ่มสร้าง: อีก TOWN.days วันเมืองจึงตั้งเสร็จ (settle)
 // คนของเมืองที่สร้างเอง: ไม่เกิดจากอากาศ (ผู้ใช้สั่ง) มาจากครัวเรือนที่ตามมา (h.folk) กับคนที่มาเพราะชื่อเสียง (ทุก self.fame แต้ม = 1 ครัวเรือน)
@@ -263,7 +268,7 @@ export function settle(st, og, geo, factions, h) {
   T.near = travelDays(st, geo, st.countries[TOWN.lord]?.capital ?? prov, prov) <= TOWN.nearDays;
   setStage(st, h, T.stage || 'town'); if (!T.self) T.posts = [];
   if (T.mode === 'vassal') { co.overlord = TOWN.lord; co.tribute = TOWN.tribute; like(st, id, TOWN.lord, 10); }
-  else { if (st.countries[TOWN.lord]) like(st, id, TOWN.lord, -10); if (T.host && T.host !== TOWN.lord && st.countries[T.host]) like(st, id, T.host, -50); }
+  else { if (st.countries[TOWN.lord]) like(st, id, TOWN.lord, -10); if (T.host && T.host !== TOWN.lord && st.countries[T.host]) { const n = irkOf(st, geo, T.host, T); like(st, id, T.host, n); if (n === IRK.wild) co.remote = T.host; } }
   unload(st, geo, h);
   if (T.stage === 'camp') return { ok: true, text: note(h, st.day, `ค่าย${T.name}ตั้งเสร็จแล้ว มีแค่คุณกับ${h.ai?.name || 'สหาย AI'} ยังไม่มีใครรับรองว่าที่นี่เป็นเมือง`) };
   return { ok: true, text: note(h, st.day, `${T.name}ตั้งเสร็จแล้ว คุณเป็นเจ้าเมือง${T.mode === 'vassal' ? ' ขึ้นกับกรุงศรีอยุธยา' : 'อิสระ'}`) };
@@ -441,7 +446,7 @@ export function townMonth(st, geo, h) {
   if (T.punish && st.day >= T.punish) { delete T.punish; if (!war && st.countries[TOWN.lord] && !weak(st) && co.overlord !== TOWN.lord) { command(st, geo, { type: 'declare', by: TOWN.lord, target: TOWN.id }); return note(h, st.day, `กรุงศรีประกาศว่า${h.name}เป็นกบฏ และยกทัพมาปราบ${T.name}`); } }
   if (war) { T.war = (T.war || 0) + 1; if (T.war === TOWN.parley) ask(h, 'parley'); }
   else if (T.war) { T.war = 0; if (!co.overlord && !T.rebel && !T.won && !T.beat) { T.punish = st.day + RULES.truceDays + TOWN.season; return note(h, st.day, `กรุงศรียอมพักรบกับ${T.name} แต่ทัพของเขายังอยู่เกือบครบ เมื่อพ้นสัญญาพักรบ ${RULES.truceDays / 365} ปีเขาคงกลับมาอีก`); } if (!co.overlord && (T.rebel || !T.won)) { T.won = true; delete T.rebel; return note(h, st.day, `${T.name}ยืนหยัดต้านทัพปราบของกรุงศรีได้ (${apply(h, { fame: 100 })})`); } }
-  if (T.stage === 'camp' && hamlet(st).every(n => n.ok)) { setStage(st, h, 'village'); T.known = true; T.demand ??= st.day + TOWN.season; return note(h, st.day, `มีคนมาอยู่ที่${T.name}ครบ ${STEP.village.pop} คน และมีไร่นาเลี้ยงกันเองได้ ที่นี่กลายเป็นหมู่บ้านแล้ว มีผู้ใหญ่บ้านคอยดูแล ${abroad(st, h) ? `ข่าวไปถึง${st.countries[T.host].name} เจ้าของแผ่นดินนี้ เขาคงส่งคนมาถามว่าเราเป็นใคร` : `ข่าวไปถึงข้าหลวงกรุงศรี เขาจะมาถามเรื่องส่วยในราว ${TOWN.season} วัน`}`); }
+  if (T.stage === 'camp' && hamlet(st).every(n => n.ok)) { setStage(st, h, 'village'); T.known = true; T.demand ??= st.day + TOWN.season; return note(h, st.day, `มีคนมาอยู่ที่${T.name}ครบ ${STEP.village.pop} คน และมีไร่นาเลี้ยงกันเองได้ ที่นี่กลายเป็นหมู่บ้านแล้ว มีผู้ใหญ่บ้านคอยดูแล ${abroad(st, h) ? `ข่าวไปถึง${st.countries[T.host].name} เจ้าของแผ่นดินนี้ ${st.countries[TOWN.id].remote ? 'แต่ที่นี่ไกลจากเมืองของเขาจนไม่มีใครใส่ใจ' : 'เขาคงส่งคนมาถามว่าเราเป็นใคร'}` : `ข่าวไปถึงข้าหลวงกรุงศรี เขาจะมาถามเรื่องส่วยในราว ${TOWN.season} วัน`}`); }
   if (camp(h)) { const r = campRaid(st, geo, h); if (r) return r; }
   const lord = st.countries[TOWN.lord]; if (T.stage === 'camp' || T.mode !== 'free' || T.asked || abroad(st, h) || !lord || weak(st) || atWar(st, TOWN.id, TOWN.lord)) return; // a camp is beneath the crown's notice: tribute is asked of towns
   if (recog(st, TOWN.lord) >= TOWN.equal - Math.max(0, legit(h))) { T.asked = true; return note(h, st.day, `กรุงศรียอมรับ${T.name}เป็นบ้านเมืองที่ปกครองตัวเอง`); }

@@ -461,7 +461,7 @@ function heroTap(x, y) { // the player is choosing where the town goes
   const [lon, lat] = shore(cam.lon + (x - W / 2) / cam.s, cam.lat - (y - H / 2) / cam.s), h = sim.hero;
   const no = townBlock(sim, geo, h, heroPick, lon, lat); if (no) $('toasts').replaceChildren(); if (no) return toast(['✗ ' + no, 'แตะที่อื่น หรือกดยกเลิกในแผงตัวละคร']);
   // first tap shows what the land there does to a town; a second tap close by settles it
-  if (!heroSpot || Math.hypot(x - heroSpot[0], y - heroSpot[1]) > 40) { heroSpot = [x, y]; $('toasts').replaceChildren(); const o = sim.countries[sim.provinces[geo.provAt(lon, lat)]?.owner]; toast([landTxt(terrainAt(lon, lat)), o && heroPick !== 'vassal' && `แผ่นดินของ${o.name}: ตั้งได้ แต่เขาจะไม่พอใจ และจะส่งคนมาถามเมื่อค่ายโตเป็นหมู่บ้าน`, 'แตะซ้ำที่เดิมเพื่อตั้งเมืองตรงนี้ หรือแตะที่อื่นเพื่อดูที่ใหม่'].filter(Boolean)).style.pointerEvents = 'none'; return; }
+  if (!heroSpot || Math.hypot(x - heroSpot[0], y - heroSpot[1]) > 40) { heroSpot = [x, y]; $('toasts').replaceChildren(); const o = sim.countries[sim.provinces[geo.provAt(lon, lat)]?.owner]; toast([landTxt(terrainAt(lon, lat)), o && heroPick !== 'vassal' && `แผ่นดินของ${o.name}`, 'แตะซ้ำที่เดิมเพื่อตั้งเมืองตรงนี้ หรือแตะที่อื่นเพื่อดูที่ใหม่'].filter(Boolean)).style.pointerEvents = 'none'; return; }
   const r = planTown(sim, geo, h, heroPick, lon, lat); if (!r.ok) return toast(['✗ ' + r.reason]);
   heroSpot = null; heroPick = null; $('toasts').replaceChildren(); toast([r.text]); heroSay(r);
 }

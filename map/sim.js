@@ -1343,6 +1343,7 @@ function envoy(st, geo, ev) {
   if (co.rank === 'camp' || co.rank === 'village' && t?.k === 'defied') return; // nobody marches on a few huts: the quarrel waits until it calls itself a town
   if (t?.k === 'defied' && st.day >= t.due && !atWar(st, me, t.to)) { if (command(st, geo, { type: 'declare', by: t.to, target: me }).ok) { ev.push({ t: 'war', by: t.to, target: me }); delete co.tie; delete co.seen?.[t.to]; } return; }
   if (st.hero?.town?.live && L === 'ayutthaya') return; // the character's town has its own dealings with Ayutthaya (hero.js townMonth)
+  if (co.rank === 'village' && co.remote === L) return; // a village far out in his wilds (hero.js IRK): he does not care until it calls itself a town
   if (t || !L || atWar(st, me, L) || blocMight(st, L) < blocMight(st, me) * RULES.envoyMight) return;
   (co.seen ??= {})[L] ??= st.day; if (st.day - co.seen[L] >= RULES.envoyDays / (perksOf(co).marked ? 2 : 1)) { st.envoy = { by: L, day: st.day }; ev.push({ t: 'envoy', by: L, target: me }); }
 }

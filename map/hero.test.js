@@ -547,10 +547,15 @@ import * as T from './trek.js'; import { dist } from './sim.js';
 }
 
 { // ตั้งในแดนฝ่ายอื่น: โลกไม่พัง กรุงศรีไม่ทวง เจ้าของที่มาถามเมื่อเลิกเป็นค่าย
-  const SIM = await import('./sim.js'), { eraWorld } = await import('./era.js'), W = await import('./world.js'), { abroad } = await import('./hero.js'), { sites, factions } = eraWorld(W.SEED, 1657), R = SIM.landRaster(W.LAND), g0 = SIM.buildGeo(sites, R);
+  const SIM = await import('./sim.js'), { eraWorld } = await import('./era.js'), W = await import('./world.js'), { abroad, irkOf, IRK } = await import('./hero.js'), { sites, factions } = eraWorld(W.SEED, 1657), R = SIM.landRaster(W.LAND), g0 = SIM.buildGeo(sites, R);
   for (const [lon, lat, own] of [[96.2, 21.4, 'ava'], [96.1, 21.9, 'ava'], [105.8, 20.7, 'trinh'], [139.4, 36, 'japan']]) {
     const st = SIM.newGame(g0, factions, { seed: 3, player: null }), h = newHero('กล้า', 0, 4), n = st.provinces.filter(p => p.owner === own).length, r = planTown(st, g0, h, 'self', lon, lat, 'แดนไกล'); assert(r.ok, r.reason); assert.equal(h.town.host, own); st.day = h.town.due;
     const g = SIM.buildGeo([...sites, townSite(h)], R); assert(settle(st, g0, g, factions, h).ok); assert.deepEqual(SIM.invariants(st, g), []); assert(abroad(st, h) === own && st.provinces.filter(p => p.owner === own).length >= n - 1 && st.countries[own] && g.cell.some(c => c === g.index.hero), own);
     st.hero = h; h.town.stage = st.countries.hero.rank = 'village'; st.settlements.find(t => t.prov === h.prov && t.seat).pop = 200; let asked = false; for (let d = 0; d < 300 && !asked; d++) { SIM.step(st, g); if (st.day % 30 === 0) { h.event = null; townMonth(st, g, h); assert.notEqual(h.event, 'tribute'); } asked = st.envoy?.by; } assert.equal(asked, own); }
+  // ระยะเคือง: ใกล้เมืองหลวง > ใกล้เมืองอื่น > ป่าไกล และหมู่บ้านในป่าไกลไม่มีใครมาถามจนกว่าจะเป็นเมือง
+  const st = SIM.newGame(g0, factions, { seed: 3, player: null }), ava = g0.seats[st.countries.ava.capital], at = (own, lo, hi) => { for (let x = 92.5; x < 101; x += .3) for (let y = 11; y < 27; y += .3) { const i = g0.provAt(x, y), n = i >= 0 && st.provinces[i].owner === own && irkOf(st, g0, own, { lon: x, lat: y }); if (n === lo && !townBlock(st, g0, newHero('x', 0, 1), 'self', x, y)) return [x, y]; } };
+  assert.equal(irkOf(st, g0, 'ava', { lon: ava.lon + .5, lat: ava.lat }), IRK.court[1]); assert(at('ava', IRK.town[1])); const spot = at('ava', IRK.wild), h = newHero('กล้า', 0, 4); assert(spot); assert(planTown(st, g0, h, 'self', ...spot, 'ป่าไกล').ok); st.day = h.town.due;
+  const g = SIM.buildGeo([...sites, townSite(h)], R); assert(settle(st, g0, g, factions, h).ok); st.hero = h; const co = st.countries.hero; assert.equal(co.remote, 'ava'); h.town.stage = co.rank = 'village'; const run = n => { for (let d = 0; d < n; d++) SIM.step(st, g); };
+  run(240); assert.notEqual(st.envoy?.by, 'ava'); h.town.stage = co.rank = 'town'; let asked = false; for (let d = 0; d < 300 && !asked; d++) { SIM.step(st, g); asked = !!st.envoy; } assert(asked, 'เป็นเมืองแล้วต้องมีคนมาถาม');
   console.log('abroad ok');
 }
