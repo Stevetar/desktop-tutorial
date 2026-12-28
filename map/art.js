@@ -1,5 +1,5 @@
 // รูปของเมืองทั้งหมด วาดด้วยโค้ด: เรือน วัด วัง เรือ และชาวเมือง (ฐานอยู่ที่ 0,0)
-import { part, limb, line, oval, toon, img, rng, INK, SH, HAIR, TAU } from './battle.js';
+import { part, limb, line, oval, toon, img, rng, INK, SH, HAIR, TAU, man } from './battle.js';
 const WOOD = '#b9733c', WOOD2 = '#8d4f2b', THATCH = '#d2a052', TILE = '#cf5a2c', GOLD = '#f2bd3a', WHITE = '#fff1da', BRICK = '#c56a42', GREEN = '#3f7d4e';
 const lines = (g, c, w, a) => { g.strokeStyle = c; g.lineWidth = w; g.lineCap = 'round'; for (const [x1, y1, x2, y2] of a) { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); } };
 const rect = (g, x, y, w, h, c, o) => part(g, `M${x} ${y} h${w} v${h} h${-w} Z`, c, o);
@@ -49,7 +49,7 @@ const B = {
 };
 // ---------- ชาวเมือง ----------
 const SK = ['#d99a63', '#c98850', '#e2a872', '#b97a4c'], CL = ['#d8593a', '#3b7fb0', '#7b3fb5', '#e0a52c', '#4f8f5a', '#c43d6b', '#2f8f95'];
-export function civ(g, s) { const { kind, v = 0, back, pose = 'stand' } = s, run = pose === 'a' ? 1 : pose === 'b' ? -1 : 0, sk = kind === 'farang' ? '#f2c3a0' : kind === 'china' ? '#ecc08c' : SK[v % 4], c1 = CL[v * 3 % 7], c2 = CL[(v * 5 + 2) % 7], robe = kind === 'monk', bare = kind === 'man' || kind === 'porter' || kind === 'guard', long = kind === 'official' || kind === 'china';
+export function civ(g, s) { if (s.kind === 'man' && 'stand a b'.includes(s.pose || 'stand') && s.v % 4 !== 2) return man(g, { rank: 'folk', kind: '', back: s.back, v: s.v, pose: s.pose === 'a' ? 'runA' : s.pose === 'b' ? 'runB' : 'idle' }); const { kind, v = 0, back, pose = 'stand' } = s, run = pose === 'a' ? 1 : pose === 'b' ? -1 : 0, sk = kind === 'farang' ? '#f2c3a0' : kind === 'china' ? '#ecc08c' : SK[v % 4], c1 = CL[v * 3 % 7], c2 = CL[(v * 5 + 2) % 7], robe = kind === 'monk', bare = kind === 'man' || kind === 'porter' || kind === 'guard', long = kind === 'official' || kind === 'china';
   const fl = run ? [-9, run > 0 ? -10 : 0] : [-8, 0], fr = run ? [9, run > 0 ? 0 : -10] : [8, 0]; for (const [f, h] of [[fl, -6], [fr, 6]]) { limb(g, [[h, -26], [f[0], f[1] - 15], [f[0], f[1] - 5]], 7.5, kind === 'farang' ? '#fff1da' : sk); part(g, `M${f[0] - 6} ${f[1] - 5} q6 -4 11 0 q3 6 -1 7 h-10 q-3 -2 0 -7 Z`, long || kind === 'farang' ? '#3a2430' : sk, { sx: 2, sy: 2, w: 2.2 }); }
   g.save(); g.translate(0, run ? -2 : 0); if (run) g.rotate(run * .03);
   if (robe) part(g, 'M-13 -50 Q0 -56 13 -50 Q17 -30 15 -9 Q0 -4 -15 -9 Q-17 -30 -13 -50 Z', '#f08a24', { w: 2.6, in(g) { lines(g, 'rgba(140,50,20,.55)', 2.4, [[-14, -46, 10, -20], [-10, -52, 14, -28], [-6, -8, -4, -26], [6, -8, 5, -22]]); if (!back) { g.fillStyle = sk; g.beginPath(); g.moveTo(3, -56); g.lineTo(16, -56); g.lineTo(16, -40); g.fill(); } } });

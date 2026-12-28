@@ -1,5 +1,5 @@
 // ฉากศึกการ์ตูนในจอศึกของเกม: army.js เดินทหารรายคน warview.js วาด. ผลแพ้ชนะและยอดตายมาจาก sim.js ทุกวัน ฉากนี้แค่แสดงให้ตรง
-import { createWar, TYPES } from './army.js'; import { createView, COL } from './warview.js'; import { SIDE } from './battle.js';
+import { createWar, TYPES } from './army.js'; import { createView, COL } from './warview.js'; import { SIDE } from './battle.js'; import { clothOf } from './dress.js';
 const MAX = 2400, STEPS = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000]; // MAX = ตัวทหารรวมสองฝ่ายบนจอ (มือถือผู้ใช้ 2,900 ตัวลื่น)
 // ปืนใหญ่หนึ่งกระบอกหรือรถถังหนึ่งคันแทนทหาร 20 ตัว
 const MIX = (tech, role) => role === 'shock' ? tech >= 7 ? { soldier: .3, tank: .04 } : tech >= 3 ? { horse: 1 } : { horse: .9, ele: .02 }
@@ -8,7 +8,11 @@ const MIX = (tech, role) => role === 'shock' ? tech >= 7 ? { soldier: .3, tank: 
   : tech >= 7 ? { soldier: 1 } : tech >= 5 ? { rifle: 1 } : tech >= 3 ? { gun: 1 } : { spear: .6, sword: .4 };
 // สีประจำแคว้น: เงาเข้มลงหนึ่งขั้น. สองฝ่ายสีใกล้กันเกินไปให้ข้าศึกใช้สีม่วงเดิม
 const FOE = '#7b3fb5', rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), dark = c => '#' + rgb(c).map(v => Math.round(v * .66).toString(16).padStart(2, '0')).join(''), far = (a, b) => Math.hypot(...rgb(a).map((v, i) => v - rgb(b)[i]));
-const paint = (us, foe) => { const ok = c => /^#[0-9a-f]{6}$/i.test(c || ''), a = ok(us) ? us : '#f2b31b', pick = ok(foe) ? foe : FOE, b = far(a, pick) > 90 ? pick : far(a, FOE) > 90 ? FOE : '#f2b31b'; [[0, 'us', a], [1, 'foe', b]].forEach(([s, k, c]) => { COL[s].c = SIDE[k].c = c; COL[s].d = SIDE[k].d = dark(c); }); };
+const paint = (us, foe, uo, fo) => { const ok = c => /^#[0-9a-f]{6}$/i.test(c || ''), a = ok(us) ? us : '#f2b31b', pick = ok(foe) ? foe : FOE, b = far(a, pick) > 90 ? pick : far(a, FOE) > 90 ? FOE : '#f2b31b'; [[0, 'us', a], [1, 'foe', b]].forEach(([s, k, c]) => { COL[s].c = SIDE[k].c = c; COL[s].d = SIDE[k].d = dark(c); });
+  // ชุดตามชาติ (dress.js) ธงยังเป็นสีแคว้น. สีเสื้อใกล้กันเกินไป: กรุงศรีกับพม่าคงสีไว้ อีกฝ่ายเปลี่ยนเป็นม่วงหรือแดง
+  const A = clothOf(uo, a), B = clothOf(fo, b), near = (x, y) => far(x, y) <= 90, alt = x => near(x, FOE) ? '#b8433a' : FOE, p = A ? A.cl : a; let q = B ? B.cl : A && ok(foe) ? foe : b;
+  const own = ['ava', 'ayutthaya']; if (near(p, q) && !(own.includes(uo) && own.includes(fo))) { if (own.includes(fo) && A) A.cl = alt(q); else q = alt(p); } if (B) B.cl = q; else { SIDE.foe.c = q; SIDE.foe.d = dark(q); }
+  SIDE.us.cut = A?.cut; SIDE.us.cl = A?.cl; SIDE.foe.cut = B?.cut; SIDE.foe.cl = B?.cl; };
 // ชุดเกราะที่บินรบ (suit) หรือโดรนสามลำ: ใช้ทั้งในจอศึกและตอนบินบนแผนที่ (app.js drawFlight)
 export function suitArt(g, x, y, s, dir, suit) { g.save(); g.translate(x, y); g.scale(s * dir, s); g.lineWidth = 2; g.strokeStyle = '#2a1420'; g.lineJoin = 'round'; const P = (d, c) => { const p = new Path2D(d); g.fillStyle = c; g.fill(p); g.stroke(p); };
   if (!suit) for (const [a, b] of [[-14, 2], [2, -8], [12, 6]]) { P(`M${a - 9} ${b - 4} h18 v2 h-18 Z`, '#cfd6dd'); P(`M${a - 5} ${b - 2} h10 v6 h-10 Z`, '#4b5560'); }
@@ -31,7 +35,7 @@ export function warScene() {
   const regs = units => { const n = {}; for (const [tech, men, role] of units) for (const [t, k] of Object.entries(MIX(tech, role))) n[t] = (n[t] || 0) + men / per * k; return Object.entries(n).flatMap(([t, v]) => { const heads = Math.max(1, Math.round(v)), c = Math.max(1, Math.round(heads / TYPES[t].size)); return Array.from({ length: c }, (_, i) => ({ t, n: Math.floor(heads / c) + (i < heads % c) })); }); };
   return S = { host, get per() { return per; }, get war() { return W; }, get view() { return V; },
     // us/foe = { units, color, skill, bold, dry, gas }, fort = { side: 0 เรา 1 ข้าศึก, lv } หรือ null, homes = บ้านเรือนไทยหลังกำแพง
-    start({ us, foe, fort, homes, seed }) { const men = [...us.units, ...foe.units].reduce((n, u) => n + u[1], 0); per = STEPS.find(k => men / k <= MAX) || Math.ceil(men / MAX); paint(us.color, foe.color); o.city = fort?.lv > 1; o.homes = !!(fort && homes);
+    start({ us, foe, fort, homes, seed }) { const men = [...us.units, ...foe.units].reduce((n, u) => n + u[1], 0); per = STEPS.find(k => men / k <= MAX) || Math.ceil(men / MAX); paint(us.color, foe.color, us.owner, foe.owner); o.city = fort?.lv > 1; o.homes = !!(fort && homes);
       const side = (q, i) => ({ regs: regs(q.units), plan: fort?.side === i ? 'fort' : q.bold ? 'rush' : 'flank', skill: q.skill || 0, dry: q.dry, gas: q.gas }); if (fort) (fort.side ? us : foe).bold = true; // ตีกำแพงต้องบุกตรง
       W = createWar({ us: side(us, 0), foe: side(foe, 1), seed }); W.cap = [0, 0]; if (fort) { const s = 1 - fort.side, d = (s ? -1 : 1) * 50, A = W.A; for (const r of W.regs) if (r.side === s) { r.cz += d; r.hz += d; } for (let i = 0; i < W.N; i++) if (W.regs[A.rg[i]].side === s) A.z[i] += d; } for (let i = 0; i < 50; i++) W.step(); // ผู้ตีเมืองเริ่มใกล้กำแพง ไม่ต้องรอเดิน
       W.shots.length = W.booms.length = 0; stop = 0; acc = 0; air = null; hit = 0; V ??= createView(cv, o); V.set(W);

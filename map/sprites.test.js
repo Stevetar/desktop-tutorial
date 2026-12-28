@@ -13,3 +13,4 @@ for (const [lo, la, o, c] of [[100.5, 14.3, 0, 'sea'], [2.3, 48.8, 0, 'west'], [
 assert.notEqual(kitOf(1657, 100.5, 14.3).house, kitOf(ERA.modern, 100.5, 14.3).house); assert.notEqual(kitOf(ERA.modern, 100.5, 14.3).house, kitOf(ERA.future, 100.5, 14.3).house);
 assert.equal(landmarks('เมืองอื่น').length, 0);
 console.log('sprites ok: ' + names.size + ' รูป ' + Object.keys(KITS).length + ' ชุด · อาคารเฉพาะ ' + Object.keys(REALM).length + ' อาณาจักร');
+{ const { clothOf } = await import('./dress.js'); assert.equal(clothOf('ava', '#6b4f8a').cut, 'b'); assert.equal(clothOf('ayutthaya', '#c9a227').cl, '#34509a'); assert.deepEqual(clothOf('hero', '#c23b3b'), { cut: 's', cl: '#c23b3b' }); assert.equal(clothOf('dutch', '#d07a2e'), null); assert.equal(clothOf('hero', undefined), null); console.log('ชุดตามชาติ ok'); }
