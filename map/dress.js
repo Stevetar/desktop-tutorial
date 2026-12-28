@@ -1,11 +1,14 @@
 // ชุดตัวละครแนวคลิปที่ผู้ใช้เลือก 28 ธ.ค. (แบบ ก): หุ่นเดิม ท่าเดิม เปลี่ยนชุด หมวก และลำตัวยาวขึ้น 12 หน่วยให้เห็นชุด
-// battle.js man() เรียก dressed() เมื่อ SIDE[ฝ่าย].cut มีค่า. ยุคไรเฟิลขึ้นไปใช้ชุดเดิม (s.plain)
-import { part, limb, line, oval, SIDE, weaponOf, hand, INK, HAIR, TAU } from './battle.js';
-const GOLD = '#e9b23c', NAVY = '#2b3a78', RED = '#a8232a', WINE = '#6e1626', GREEN = '#1f6b4a', PLUM = '#7b2150', LIFT = -12, SKIN = ['#e2a872', '#c98850', '#d99a63', '#edbb8a'];
-const dark = (c, k = .7) => '#' + [1, 3, 5].map(i => Math.round(parseInt(c.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
-// ใครใส่ชุดไหน: พม่าเสื้อเขียวโพกผ้า กรุงศรีกรมท่า แคว้นของผู้เล่นและแคว้นใกล้เคียง (KIN) ทรงเดียวกับกรุงศรีแต่ใช้สีประจำแคว้น ที่เหลือ (จีน ฝรั่ง ฯลฯ) ยังไม่มีชุดเฉพาะ = null
-const KIN = ['me', 'hero', 'sin', 'thonburi', 'phitsanulok', 'fang', 'phimai', 'nakhon', 'nakhonsi', 'krabi', 'lanna', 'lanxang', 'vientiane', 'luangprabang', 'champasak', 'khmer'];
-export const clothOf = (owner, c) => owner === 'ava' ? { cut: 'b', cl: GREEN } : owner === 'ayutthaya' ? { cut: 's', cl: '#34509a' } : KIN.includes(owner) && /^#[0-9a-f]{6}$/i.test(c || '') ? { cut: 's', cl: c } : null;
+// battle.js man() เรียก dressed() เมื่อ SIDE[ฝ่าย].cut มีค่า. ชาติอื่นและยุคไรเฟิลขึ้นไปอยู่ใน nations.js
+import { part, limb, line, oval, SIDE, weaponOf, hand, INK, HAIR, TAU } from './battle.js'; import { looks, figure, GOLD, SKIN, dark } from './nations.js'; import { kitOf } from './guns.js';
+// สวิตช์ชุด: 2 = คงกลิ่นชาติทุกยุค (ผู้ใช้เลือก 28 ธ.ค.), 1 = ยุคไรเฟิลขึ้นไปทุกชาติทรงเดียวกันต่างที่สี, 0 = แบบก่อนหน้า (ชาติอื่นและยุคใหม่ใช้ชุดเดิมของเกม)
+export const LOOK = 2;
+const NAVY = '#2b3a78', RED = '#a8232a', WINE = '#6e1626', GREEN = '#1f6b4a', PLUM = '#7b2150', LIFT = -12;
+// ใครใส่ชุดไหน: s กรุงศรี (รวมแคว้นผู้เล่น ลาว เขมร) b พม่า c จีน j ญี่ปุ่น k เกาหลี v เวียดนาม m มลายู ชวา e ฝรั่ง i อินเดีย o ออตโตมัน เปอร์เซีย t ทุ่งหญ้า ทิเบต f แอฟริกา n ชนพื้นเมืองอเมริกา
+const CUT = {}; for (const [k, ids] of Object.entries({ s: 'ayutthaya me hero sin fort thonburi phitsanulok fang phimai nakhon nakhonsi krabi lanna lanxang vientiane luangprabang champasak khmer sipsong phuan ahom', b: 'ava mon arakan manipur', c: 'qing ming zheng ryukyu', j: 'japan ainu', k: 'joseon', v: 'trinh nguyen tayson mac hatien', m: 'brunei sulu aceh johor mataram bugis maguindanao kedah kelantan terengganu perak deli minang jambi palembang banten bali banjar kutai sambas ternate tidore pattani songkhla champa',
+  e: 'dutch spain portugal britain france habsburg prussia poland sweden denmark russia', i: 'mughal maratha mysore nizam awadh sikh nepal kandy mewar rajput kutch gond bijapur keladi madurai tanjore carnatic calicut venad koch tripura', o: 'durrani zand oman ottoman morocco', t: 'tibet kazakh bukhara khalkha dzungar yarkand khoshut ladakh bhutan sikkim', f: 'ethiopia ashanti oyo kongo timbuktu hausa bornu benin dahomey funj buganda mutapa merina', n: 'iroquois cherokee comanche sioux mapuche maya' })) for (const id of ids.split(' ')) CUT[id] = k;
+const FIX = { ava: GREEN, ayutthaya: '#34509a', ...(LOOK && { qing: '#35609c', japan: '#3f4664', joseon: '#30589c' }) }; // สีเสื้อที่ไม่ใช่สีแคว้น
+export const clothOf = (owner, c) => { const cut = CUT[owner], cl = FIX[owner] || c; return cut && /^#[0-9a-f]{6}$/i.test(cl || '') && (LOOK || 'sb'.includes(cut)) ? { cut, cl, own: owner } : null; };
 // s.rank: 0 ทหาร 1 นายกอง (ขี่ม้า) 2 แม่ทัพ (ขี่ช้าง ยืนข้างธง) 'folk' ชาวบ้าน
 function outfit(s) {
   const D = SIDE[s.side] || {}, c = D.cl, r = s.rank || 0, v = s.v % 3;
@@ -70,6 +73,7 @@ function hat(g, R) {
   if (R.hat === 'turban') { part(g, 'M-21 -5 Q-26 -27 -2 -29 Q25 -28 21 -5 Q0 -15 -21 -5 Z', R.t, { sx: 7, w: 2.8, in(g) { for (const k of [0, 6, 12]) st(g, 'rgba(30,0,20,.42)', 1.7, `M-24 ${-9 - k} Q0 ${-20 - k * .8} 24 ${-10 - k}`); } }); }
 }
 export function dressed(g, s) {
+  const D = SIDE[s.side] || {}, age = s.age ?? -1; if (LOOK && D.cut && s.rank !== 'folk') { Object.assign(s = { ...s }, kitOf(D.cut, D.own, age, s)); const N = looks(D.cut, D.cl, { age, rank: s.rank, own: D.own, kind: s.kind, same: LOOK === 1 }); if (N) return figure(g, s, N, weaponOf(s)); }
   const R = outfit(s), B = s.back, P = s.pose, sk = SKIN[R.sk ?? s.v % 3], run = P === 'runA' ? 1 : P === 'runB' ? -1 : 0, bob = run ? -3 : 0, sleeve = R.check || R.bare ? sk : R.c, W = s.rank === 'folk' ? { h1: [-19, -26 - run * 4], e1: [-24, -40], h2: [19, -26 + run * 4], e2: [24, -40], draw() {} } : weaponOf(s);
   const fl = run ? [-9.5, run > 0 ? -13 : 0] : P === 'thrust' ? [-14, 1] : [-9.5, 0], fr = run ? [9.5, run > 0 ? 0 : -13] : P === 'thrust' ? [13, -3] : [9.5, 0];
   for (const [[x, y], h] of [[fl, -7], [fr, 7]]) { limb(g, [[h, -24 + bob], [x * 1.05, (y - 26) / 2], [x, y - 5]], 7.5, sk); if (R.cuff) part(g, `M${x - 5} ${y - 15} h10 v10 h-10 Z`, R.cuff, { sx: 3, w: 2, in(g) { st(g, GOLD, 1.8, `M${x - 6} ${y - 14} h12 M${x - 6} ${y - 6} h12`); } }); part(g, `M${x - 6} ${y - 5} q6 -4 11 0 q3 6 -1 7 h-10 q-3 -2 0 -7 Z`, R.cuff ? '#4a2d25' : sk, { sx: 2, sy: 2, w: 2.2 }); }
@@ -81,8 +85,9 @@ export function dressed(g, s) {
   g.save(); g.translate(0, -25); yoke(g, R); g.restore();
   g.save(); g.translate(0, -84); g.rotate([0, .05, -.05][s.v % 3]); if (!B) hatBack(g, R);
   for (const k of [-1, 1]) part(g, oval(k * 19, 2, 3.4, 5), sk, { sx: 1, sy: 1, w: 2.2 });
-  part(g, 'M-19 -3 Q-20 -22 0 -23 Q20 -22 19 -3 Q19 13 9 18 Q0 22 -9 18 Q-19 13 -19 -3 Z', sk, { sx: 7, sy: 4, shade: 'rgba(120,40,50,.24)', in(g) { if (B) { g.fillStyle = HAIR; g.beginPath(); g.moveTo(-22, -26); g.lineTo(22, -26); g.lineTo(20, -5); g.quadraticCurveTo(0, 9, -20, -5); g.fill(); } } });
+  part(g, 'M-19 -3 Q-20 -22 0 -23 Q20 -22 19 -3 Q19 13 9 18 Q0 22 -9 18 Q-19 13 -19 -3 Z', sk, { sx: 7, sy: 4, shade: 'rgba(120,40,50,.24)', in(g) { if (B) { g.fillStyle = HAIR; g.beginPath(); g.moveTo(-22, -26); g.lineTo(22, -26); g.lineTo(20, -2); g.quadraticCurveTo(0, 12, -20, -2); g.fill(); } } });
   if (B) { if (R.cuff && R.hat !== 'bOff' || R.t) hatBack(g, R); } else face(g, R.face, P === 'dead' || P === 'hit'); hat(g, R); g.restore();
   if (!B) { wield(); fist(W.h1); fist(W.h2); }
   g.restore();
 }
+export { st, flame, finial, lotus, face };

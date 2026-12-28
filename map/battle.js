@@ -1,6 +1,6 @@
 // ฉากศึกแบบการ์ตูน: วาดด้วยโค้ดทั้งหมด (ไม่มีไฟล์รูป) รับแค่ตัวเลขของศึกแล้ววาด ไม่มีกติกาของตัวเอง
 // createBattle(canvas, log, opts) -> { step(dt), draw(), state }   log = { days:[{us,foe,gun,...}], win }
-import { dressed } from './dress.js'; // เรียกกันไปมาได้เพราะใช้ตอนวาดเท่านั้น
+import { dressed, LOOK } from './dress.js'; import { GUNS, BLADES } from './guns.js'; // เรียกกันไปมาได้เพราะใช้ตอนวาดเท่านั้น
 const TAU = Math.PI * 2, clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), lerp = (a, b, k) => a + (b - a) * k, ease = k => k * k * (3 - 2 * k);
 const INK = '#2a1420', SH = 'rgba(70,20,60,.34)', M34 = (x, y) => new DOMMatrix([1, 0, 0, 1, x, y]);
 const rng = s => () => ((s = Math.imul(s ^ s >>> 15, 1 | s), s ^= s + Math.imul(s ^ s >>> 7, 61 | s), (s ^ s >>> 14) >>> 0) / 4294967296);
@@ -28,6 +28,10 @@ const musket = (g, a, b) => along(g, ...a, ...b, (g, L) => {
 });
 const spear = (g, a, b, col) => along(g, ...a, ...b, (g, L) => { line(g, 0, 0, L - 12, 0, 3, '#a9682f'); part(g, `M${L - 16} 0 Q${L - 7} -7 ${L + 9} 0 Q${L - 7} 7 ${L - 16} 0 Z`, '#eef2f6', { sx: 0, sy: 3, shade: 'rgba(80,90,140,.4)', w: 2.2 }); part(g, oval(L - 17, 0, 3.4, 4.4), col, { w: 2 }); });
 const dah = (g, a, b) => along(g, ...a, ...b, (g, L) => { line(g, -9, 0, 3, 0, 3.4, '#5a3420'); part(g, `M4 -3 Q${L * .6} -6 ${L} -11 Q${L * .8} 3 4 3 Z`, '#eef2f6', { sx: 0, sy: 2.6, shade: 'rgba(80,90,140,.42)', w: 2.2 }); part(g, 'M2 -5 h4 v10 h-4 Z', '#f0c24a', { sh: 0, w: 1.8 }); });
+// ปืนและดาบตามชาติและยุค (guns.js) วางตามแนวมือเดียวกับของเดิม
+const firearm = (g, s, a, b) => s.gunK ? along(g, ...a, ...b, (g, L) => { g.scale(Math.min(1.05, L / 68), .95); GUNS[s.gunK].draw(g); }) : musket(g, a, b), saber = (g, s, a, b) => s.bladeK ? along(g, ...a, ...b, (g, L) => { g.scale(Math.min(1.05, L / 48), 1); line(g, -9, 0, 6, 0, 3.6, '#5e3018'); BLADES[s.bladeK](g); }) : dah(g, a, b);
+const blaze = (g, x, y, a) => { g.save(); g.translate(x, y); g.rotate(a); g.scale(.62, .62); part(g, 'M0 -4 Q18 -16 34 -10 Q30 -5 46 -2 Q32 2 36 9 Q18 14 0 4 Z', '#ff8a1e', { sh: 0, w: 2.4 }); part(g, 'M0 -2 Q14 -8 26 -3 Q14 6 0 2 Z', '#ffe27a', { sh: 0, w: 0 }); g.restore(); };
+const plank = (g, y) => { part(g, `M-21 ${y - 44} h42 v46 h-42 Z`, '#9a6234', { sx: 6, w: 3 }); part(g, oval(0, y - 21, 9, 9), '#f3ead8', { w: 2.2 }); part(g, oval(0, y - 21, 4.6, 4.6), '#c23028', { sh: 0, w: 0 }); };
 const hand = (g, x, y, sk) => part(g, oval(x, y, 5.2, 5), sk, { sx: 2, sy: 2, w: 2.2 });
 
 // ---------- คนหนึ่งคน: เท้าอยู่ที่ (0,0) สูงราว 100 ----------
@@ -35,7 +39,7 @@ const hand = (g, x, y, sk) => part(g, oval(x, y, 5.2, 5), sk, { sx: 2, sy: 2, w:
 export const SIDE = { us: { c: '#f2b31b', d: '#c47a10', trim: '#a3231f', hat: '#3b2a55', skin: ['#d99a63', '#c98850', '#e2a872'] }, foe: { c: '#7b3fb5', d: '#53267f', trim: '#f3d9a0', hat: '#f1e6e6', skin: ['#cd8c5a', '#bb7a4a', '#dc9e6a'] } };
 const HAIR = '#24161d';
 function man(g, s) {
-  if (s.rank === 'folk' || SIDE[s.side].cut && !s.plain) return dressed(g, s);
+  if (s.rank === 'folk' || SIDE[s.side].cut && (!s.plain || LOOK)) return dressed(g, s);
   const C = SIDE[s.side], sk = C.skin[s.v % 3], B = s.back, P = s.pose, run = P === 'runA' ? 1 : P === 'runB' ? -1 : 0, gun = s.kind === 'gun', hitP = P === 'hit', dead = P === 'dead', bob = run ? -3 : 0;
   // ขา
   const fl = run ? [-9, run > 0 ? -13 : 0] : P === 'thrust' ? [-14, 1] : [-8, 0], fr = run ? [9, run > 0 ? 0 : -13] : P === 'thrust' ? [13, -3] : [8, 0];
@@ -57,22 +61,27 @@ function man(g, s) {
   g.restore();
 }
 function weaponOf(s) { // ตำแหน่งมือ ศอก และเส้นอาวุธในแต่ละท่า
-  const B = s.back, P = s.pose, C = SIDE[s.side], run = P.startsWith('run'), m = B ? 1 : -1, o = (h1, e1, h2, e2, draw) => ({ h1, e1, h2, e2, draw });
+  let P = s.pose; const B = s.back, C = SIDE[s.side], run = P.startsWith('run'), m = B ? 1 : -1, o = (h1, e1, h2, e2, draw) => ({ h1, e1, h2, e2, draw, low: draw.low });
   if (P === 'hit' || P === 'dead') return o([-26, -62], [-22, -44], [25, -66], [23, -46], () => {});
-  if (s.kind === 'gun') {
-    if (P === 'aim') return o([2, -66], [-16, -52], [15, -55], [23, -44], g => musket(g, [13, -52], [13 - 3 * m, B ? -112 : -30]));
+  if (s.kind === 'none') return o([-19, -26], [-24, -38], [19, -26], [24, -38], () => {});
+  if (s.kind === 'bow') return o([-25, -46], [-24, -38], [10, -40], [24, -34], g => { g.save(); g.translate(-20, -46); g.scale(-.72, .72); GUNS.bow.draw(g); g.restore(); });
+  if (s.kind === 'gun') { const heavy = s.gunK === 'modern' || s.gunK === 'rail', musket = (g, a, b) => firearm(g, s, a, b);
+    if (heavy && (P === 'idle' || run)) return o([-12, -38], [-25, -32], [13, -26], [25, -32], g => { g.save(); g.translate(14, -29); g.scale(-.93, .93); g.rotate(-.42); GUNS[s.gunK].draw(g); g.restore(); });
+    if (heavy && P === 'load') s = { ...s, pose: 'aim' }, P = 'aim';
+    if (P === 'aim') return o([2, -66], [-16, -52], [15, -55], [23, -44], g => { if (B && s.board) plank(g, -14); musket(g, [13, -52], [13 - 3 * m, B ? -112 : -30]); if (!B && s.board) plank(g, 14); });
     if (P === 'load') return o([4, -58], [-16, -44], [17, -34], [22, -42], g => { musket(g, [18, -6], [14, -82]); line(g, 10, -96, 9, -60, 1.6, '#d8c9a0', 2.4); });
     if (P === 'thrust') return o([4, -62], [-14, -50], [17, -44], [24, -40], g => musket(g, [18, -36], [2, B ? -100 : -22]));
     return o([-15, -30], [-19, -40], [18, -38], [23, -45], g => musket(g, [17, -30], [27, -104]));
   }
   if (s.kind === 'spear') {
-    if (P === 'thrust') return o([0, -58], [-17, -50], [19, -42], [24, -46], g => spear(g, B ? [28, -14] : [30, -62], B ? [-8, -118] : [-26, -12], C.trim));
+    if (P === 'thrust') return o([0, -58], [-17, -50], [19, -42], [24, -46], g => { spear(g, B ? [28, -14] : [30, -62], B ? [-8, -118] : [-26, -12], C.trim); if (s.fire) B ? blaze(g, -9, -120, -1.9) : blaze(g, -28, -10, 2.4); });
     if (run) return o([-6, -44], [-20, -46], [18, -38], [24, -46], g => spear(g, B ? [32, -14] : [36, -50], B ? [-16, -104] : [-38, -34], C.trim));
-    return o([-14, -30], [-19, -40], [19, -46], [23, -42], g => spear(g, [20, 2], [21, -128], C.trim));
+    return o([-14, -30], [-19, -40], [19, -46], [23, -42], Object.assign(g => spear(g, [20, 2], [21, -128], C.trim), { low: 1 }));
   }
   const up = P === 'runA' || P === 'idle', sw = P === 'thrust'; // ดาบ + โล่
-  return { ...o([-17, -42], [-21, -44], sw ? [20, -40] : up ? [22, -66] : [23, -50], sw ? [24, -46] : [25, -48], g => { dah(g, sw ? [20, -40] : up ? [22, -66] : [23, -50], sw ? [-8, B ? -86 : -10] : up ? [34, -108] : [46, -86]); if (!B && !s.rank) shield(g, -19, -38, C); }) };
+  return { ...o([-17, -42], [-21, -44], sw ? [20, -40] : up ? [22, -66] : [23, -50], sw ? [24, -46] : [25, -48], g => { saber(g, s, sw ? [20, -40] : up ? [22, -66] : [23, -50], sw ? [-8, B ? -86 : -10] : up ? [34, -108] : [46, -86]); if (!B && !s.rank && !s.noSh) s.tiger ? rattan(g) : shield(g, -19, -38, C); }) };
 }
+const rattan = g => { part(g, oval(-14, -30, 19, 19), '#c9a46a', { sx: 6, w: 3 }); g.strokeStyle = '#8a5a30'; g.lineWidth = 1.8; for (const r of [14, 9.5]) { g.beginPath(); g.arc(-14, -30, r, 0, TAU); g.stroke(); } part(g, oval(-14, -30, 5.4, 5.4), '#d8342b', { w: 2 }); };
 function shield(g, x, y, C) { part(g, oval(x, y, 12.5, 14.5), '#a2562a', { w: 2.6, in(g) { g.strokeStyle = C.c; g.lineWidth = 4; g.beginPath(); g.ellipse(x, y, 9, 11, 0, 0, TAU); g.stroke(); } }); part(g, oval(x, y, 3.8, 4.2), '#f0c24a', { sx: 1, sy: 1, w: 1.8 }); }
 function head(g, s, C, sk) {
   const B = s.back, v = s.v, y = -71; g.save(); g.translate(0, y); g.rotate([0, .05, -.05, .02][v % 4]);

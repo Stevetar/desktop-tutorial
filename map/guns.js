@@ -1,0 +1,24 @@
+// อาวุธประจำกายทุกยุค วาดนอน ปากกระบอกหรือปลายดาบไปทาง +x. battle.js weaponOf() เป็นคนวางลงในมือตามท่า
+import { part, line, oval, INK, TAU } from './battle.js';
+import { st } from './dress.js';
+const GOLD = '#e9b23c', WOOD = '#8a4b22', DK = '#5e3018', STEEL = '#b4bfd2', IRON = '#59627a', BLK = '#34323e', TAN = '#a8936a';
+const stock = (g, c, L = 34) => part(g, `M-22 4 L-20 -5 Q-10 -5 -4 -4 L${L} -3 L${L} 3 L0 4 Q-8 5 -22 13 Z`, c, { sx: 0, sy: 2, w: 2.2 }), brl = (g, a, b, c = STEEL, w = 2.8) => line(g, a, -3, b, -3, w, c, 3), bands = (g, ...x) => { g.fillStyle = GOLD; for (const k of x) g.fillRect(k, -6, 3, 9); };
+const mag = (g, x, c = BLK, L = 13, d = 3) => part(g, `M${x} 2 h7 l${d} ${L} h-7 Z`, c, { sx: 2, sy: 1, w: 2 }), grip = (g, x, c = BLK) => part(g, `M${x} 2 h6 l-3 11 h-6 Z`, c, { sx: 2, w: 2 }), blade = (g, x, L = 17) => part(g, `M${x} -5 L${x + L} -3 L${x} -1 Z`, '#eef2f6', { sh: 0, w: 1.7 });
+export const GUNS = {
+  xbow: { draw(g) { line(g, -26, 0, 34, 0, 5, WOOD); st(g, INK, 7, 'M26 -28 Q40 0 26 28'); st(g, '#c9a46a', 3.4, 'M26 -28 Q40 0 26 28'); st(g, '#efe3cf', 1.6, 'M26 -28 L-6 0 L26 28'); line(g, -4, -3, 44, -3, 1.8, '#d9b566', 2.2); part(g, 'M43 -7 L53 -3 L43 1 Z', STEEL, { sh: 0, w: 1.7 }); } },
+  bow: { draw(g) { g.save(); g.translate(16, 0); st(g, INK, 6.4, 'M-20 -34 Q14 -24 14 0 Q14 24 -20 34'); st(g, '#a9682f', 3, 'M-20 -34 Q14 -24 14 0 Q14 24 -20 34'); st(g, '#efe3cf', 1.6, 'M-20 -34 V34'); line(g, -20, 0, 32, 0, 2, '#d9b566', 2.4); part(g, 'M30 -5 L41 0 L30 5 Z', STEEL, { sh: 0, w: 1.8 }); g.restore(); } },
+  match: { draw(g) { stock(g, DK, 42); brl(g, 4, 66, IRON, 3.8); st(g, INK, 4.4, 'M8 -5 Q3 -14 12 -15'); st(g, '#d9c49a', 2, 'M8 -5 Q3 -14 12 -15 Q20 -16 15 -9'); g.fillStyle = '#ff7a2a'; g.beginPath(); g.arc(13, -15, 2.6, 0, TAU); g.fill(); bands(g, 28, 40); } },
+  gun: { draw(g) { stock(g, WOOD, 54); brl(g, 4, 66); bands(g, 24, 38, 52); part(g, 'M2 -5 l5 -7 l4 1 l-3 7 Z', '#e4e6ee', { sh: 0, w: 1.7 }); st(g, INK, 2, 'M0 5 Q5 10 9 4'); blade(g, 67, 16); } },
+  rifle: { draw(g) { stock(g, WOOD, 50); brl(g, 6, 66, '#6d7893', 3.4); part(g, 'M-2 -8 h14 v9 h-14 Z', STEEL, { w: 2, sy: 2 }); st(g, INK, 2.2, 'M0 4 Q2 13 12 5'); bands(g, 34, 48); blade(g, 67, 14); } },
+  bolt: { draw(g) { stock(g, '#7a4a2a', 50); brl(g, 6, 64, IRON, 3); line(g, 2, -6, 14, -6, 2.6, STEEL, 2.6); line(g, 6, -6, 3, 3, 2, STEEL, 2.4); mag(g, 8, IRON, 5, 0); bands(g, 46); st(g, INK, 2.4, 'M62 -5 v-5'); } },
+  modern: { draw(g) { part(g, 'M-24 -6 h16 v6 l-16 8 Z', TAN, { w: 2.2, sy: 2 }); part(g, 'M-8 -7 h30 v9 h-30 Z', TAN, { w: 2.2, sy: 3 }); part(g, 'M22 -7 h20 v7 h-20 Z', BLK, { w: 2, sy: 2 }); brl(g, 42, 52, IRON, 2.8); part(g, 'M46 -7 h11 v8 h-11 Z', BLK, { w: 2 }); part(g, 'M0 -16 h16 v8 h-16 Z', BLK, { w: 2, in(g) { g.fillStyle = '#58e0ef'; g.fillRect(12, -15, 4, 6); } }); grip(g, -3); mag(g, 9, BLK, 14, 4); grip(g, 32); st(g, '#ff4a3a', 1.6, 'M43 4 h28'); } },
+  rail: { draw(g) { part(g, 'M-24 -7 L6 -11 L14 -8 V5 L-6 6 L-24 9 Z', '#dfe5ee', { w: 2.4, sy: 3 }); part(g, 'M12 -10 L58 -8 V-4 H12 Z M12 0 H58 V4 L12 5 Z', IRON, { w: 2.2, sy: 1 }); st(g, '#58e0ef', 3, 'M14 -2 H60'); part(g, oval(2, -2, 5, 5), '#58e0ef', { w: 2, sh: 0 }); grip(g, -2, IRON); part(g, 'M-4 -17 h14 v6 h-14 Z', IRON, { w: 2 }); } } };
+export const BLADES = {
+  sabre: g => { part(g, 'M7 -3 Q34 -10 58 -4 Q34 2 7 3 Z', '#eef2f6', { sx: 0, sy: 2, w: 2.2 }); st(g, INK, 5, 'M5 -5 Q8 8 -9 6'); st(g, GOLD, 2.4, 'M5 -5 Q8 8 -9 6'); },
+  katana: g => { part(g, 'M7 -2.4 Q36 -5 62 -12 Q42 2 7 2.4 Z', '#eef2f6', { sx: 0, sy: 1.6, w: 2 }); part(g, 'M4 -6 h3 v12 h-3 Z', GOLD, { sh: 0, w: 1.8 }); },
+  talwar: g => { part(g, 'M7 -3 Q32 -2 54 -20 Q46 4 7 4 Z', '#eef2f6', { sx: 0, sy: 2.4, w: 2.2 }); part(g, 'M4 -8 h3.6 v16 h-3.6 Z', GOLD, { sh: 0, w: 1.8 }); part(g, 'M-12 -5 h3 v10 h-3 Z', GOLD, { sh: 0, w: 1.6 }); },
+  kris: g => { part(g, 'M7 -5 Q14 -7 19 -3 T31 -3 T43 -3 L54 0 L43 3 Q37 7 31 3 T19 4 T7 5 Z', '#dfe5ee', { sx: 0, sy: 2, w: 2 }); part(g, 'M4 -8 L8 -5 V6 H4 Z', GOLD, { sh: 0, w: 1.8 }); },
+  dah: g => { part(g, 'M7 -3 Q34 -5 54 -11 Q50 7 34 6 Q20 5 7 3 Z', '#eef2f6', { sx: 0, sy: 2.4, w: 2.2 }); part(g, oval(5, 0, 3, 6), GOLD, { w: 1.8 }); } };
+const NAT_GUN = { j: 'match', k: 'match', i: 'match', o: 'match' }, NAT_BLADE = { c: 'sabre', j: 'katana', k: 'sabre', v: 'sabre', m: 'kris', e: 'sabre', i: 'talwar', o: 'talwar', t: 'talwar', n: 'sabre' };
+// อาวุธของทหารคนนี้: ปืนตามยุค (age ดู nations.js looks) ดาบตามชาติ และของประจำชาติที่เห็นเป็นภาพอย่างเดียว
+export const kitOf = (cut, own, age, s) => ({ gunK: age >= 0 ? ['rifle', 'bolt', 'modern', 'rail'][age] : own === 'lanna' && s.v % 3 === 2 ? 'xbow' : NAT_GUN[cut] || 'gun', bladeK: age >= 0 ? 'sabre' : NAT_BLADE[cut] || 'dah', noSh: 'je'.includes(cut), tiger: own === 'qing', fire: ['trinh', 'nguyen', 'tayson', 'mac'].includes(own) && s.v % 3 === 2, board: cut === 'j' && s.kind === 'gun' && age < 0 });

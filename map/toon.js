@@ -1,6 +1,6 @@
 // กราฟิกการ์ตูนสำหรับแผนที่จริง: แทนรูปพิกเซลตามชื่อเดิมใน sprites.js วาดกำแพง คูเมือง และหมุดเมือง
 import { part, line, oval, toon, img, rng, man, SIDE, INK, TAU, treeImg, palmImg, LOD } from './battle.js';
-import { bld, civImg } from './art.js'; import { clothOf } from './dress.js';
+import { bld, civImg } from './art.js'; import { clothOf } from './dress.js'; import { ageOf } from './nations.js';
 export const S = { k: 0 }; // ลำดับของสิ่งที่กำลังวาด: เลือกแบบเรือนและต้นไม้ให้คงที่เมื่อเลื่อนจอ
 // ชื่อรูปเดิม -> [รูปการ์ตูน, แบบ, กว้างกี่หน่วย u]; หลายตัวเลือก = สลับตามตำแหน่ง
 const M = {
@@ -44,13 +44,13 @@ export function pin(g, x, y, w, kind, col, dpr) { put(g, img(`pin${kind}${col}`,
   if (kind > 1) for (const k of [-1, 1]) { box(k * 64, 4, 34, 70, c); part(g, `M${k * 64 - 22} -62 h44 v-18 h-11 v8 h-11 v-8 h-11 v8 h-11 Z`, t, { w: 6 }); } flag(kind > 2 ? 0 : -30, kind > 2 ? -108 : -66); }), x, y + w * .1, w); }
 // ---------- คนบนแผนที่: ขบวนทัพกับกองคาราวาน เดินเรียงตามทาง ----------
 const dim = c => '#' + [1, 3, 5].map(i => Math.round(parseInt(c.slice(i, i + 2), 16) * .66).toString(16).padStart(2, '0')).join('');
-const troop = (col, kind, pose, back, v, lod, owner, plain) => { const id = col + (owner || ''); SIDE[id] ??= { ...SIDE.us, c: col, d: dim(col), hat: col, cut: 0, ...clothOf(owner, col) }; return img(`mt${id}${kind}${pose}${+back}${v}${+!!plain}`, 130, 158, 62, 146, lod, g => man(g, { side: id, back, kind, pose, v, plain })); };
+const troop = (col, kind, pose, back, v, lod, owner, age) => { const id = col + (owner || ''); SIDE[id] ??= { ...SIDE.us, c: col, d: dim(col), hat: col, cut: 0, ...clothOf(owner, col) }; return img(`mt${id}${kind}${pose}${+back}${v}${age}`, 130, 158, 62, 146, lod, g => man(g, { side: id, back, kind, pose, v, age, plain: age >= 0 })); };
 // P = จุดบนจอจากหัวขบวนย้อนไปท้าย; h = ความสูงคน; rows แถว แถวละ 3 คน; lead = ช้างนำ; crew = คนธรรมดา (ชนิดใน art.js) แทนทหาร
-export function column(g, P, { h, rows, col = '#d9a441', gun = 0, lead, crew, run, t, dpr, wide = 3, owner }) {
+export function column(g, P, { h, rows, col = '#d9a441', gun = 0, lead, crew, run, t, dpr, wide = 3, owner, tech = 0 }) {
   const D = [0]; for (let i = 1; i < P.length; i++) D.push(D[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); const L = [], ok = /^#[0-9a-f]{6}$/i.test(col) ? col : '#d9a441', lod = h * dpr * 1.5 > 90 ? 1 : 2;
   const at = s => { let i = 1; while (i < D.length - 1 && D[i] < s) i++; const a = P[i - 1], b = P[i] || a, l = D[i] - D[i - 1] || 1, k = (s - D[i - 1]) / l; return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, (a[0] - b[0]) / l, (a[1] - b[1]) / l]; };
   for (let r = 0; r < rows; r++) { const s = (r + (lead && r ? .7 : 0)) * h * .62; if (s > D.at(-1) && r) break; const [x, y, dx, dy] = at(s); if (lead && !r) { L.push([y, bld('elephant', 0, h * dpr * 2 > 110 ? 1 : 2), x, y, h * 2.1 * 2.3 / 2.62, dx > .05, 0]); continue; }
-    for (let c = 0; c < wide; c++) { const o = (c - (wide - 1) / 2) * h * .56, X = x - dy * o + (r % 2) * h * .06, Y = y + dx * o * .8, k = r * 3 + c, step = run ? (t * 5 + k * .37 | 0) % 2 : 0; L.push([Y, crew ? civImg({ kind: crew[k % crew.length], v: k % 8, pose: run ? 'ab'[step] : 'stand', back: dy < -.7 }, lod) : troop(ok, gun && k % 3 < gun ? 'gun' : r % 2 ? 'sword' : 'spear', run ? step ? 'runA' : 'runB' : 'idle', dy < -.5, k % 3, lod, owner, gun > 2), X, Y, 0, crew ? dx < 0 : dx > 0 !== dy < -.5, step]); } }
+    for (let c = 0; c < wide; c++) { const o = (c - (wide - 1) / 2) * h * .56, X = x - dy * o + (r % 2) * h * .06, Y = y + dx * o * .8, k = r * 3 + c, step = run ? (t * 5 + k * .37 | 0) % 2 : 0; L.push([Y, crew ? civImg({ kind: crew[k % crew.length], v: k % 8, pose: run ? 'ab'[step] : 'stand', back: dy < -.7 }, lod) : troop(ok, gun && k % 3 < gun ? 'gun' : r % 2 ? 'sword' : 'spear', run ? step ? 'runA' : 'runB' : 'idle', dy < -.5, k % 3, lod, owner, gun > 2 ? Math.max(0, ageOf(tech)) : -1), X, Y, 0, crew ? dx < 0 : dx > 0 !== dy < -.5, step]); } }
   L.sort((a, b) => a[0] - b[0]); g.imageSmoothingEnabled = true; for (const [, c, x, y, w0, flip, up] of L) { const w = w0 || c.uw * h / 118, H = w * c.uh / c.uw; g.save(); g.translate(x, y - up * h * .05); if (flip) g.scale(-1, 1); g.drawImage(c, -c.ax * w, -c.ay * H, w, H); g.restore(); } }
 // ลูกศรเส้นทางทัพแบบแถบทึบ P = จุดบนจอจากต้นทางไปหัวลูกศร
 export function band(g, P, col, w) { if (P.length < 2) return; const [bx, by] = P.at(-1); let i = P.length - 2; while (i && Math.hypot(bx - P[i][0], by - P[i][1]) < w * 2.4) i--; const an = Math.atan2(by - P[i][1], bx - P[i][0]), nx = bx - Math.cos(an) * w * 2, ny = by - Math.sin(an) * w * 2, Q = [...P.slice(0, i + 1), [nx, ny]]; g.save(); g.lineJoin = g.lineCap = 'round'; const head = () => { g.beginPath(); g.moveTo(bx, by); g.lineTo(nx + Math.sin(an) * w * 1.4, ny - Math.cos(an) * w * 1.4); g.lineTo(nx - Math.sin(an) * w * 1.4, ny + Math.cos(an) * w * 1.4); g.closePath(); };
