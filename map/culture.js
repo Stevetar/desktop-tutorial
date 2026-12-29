@@ -39,13 +39,24 @@ export const CULTURES = {
   company: { n: 'บริษัทฮอลันดา', r: 'สัญญาต้องเป็นลายลักษณ์อักษร', v: 'ขอซื้อ ถ้าไม่ขายก็ส่งคนมาขโมย', see: [.2, .1], t: ['บริษัทมหาชน', 'บรรษัทอาวุธ'], fx: { trade: .15, recruit: .15 } },
   spain: { n: 'สเปน', r: 'ไม่ลบหลู่ศาสนาคริสต์', v: 'บาทหลวงสอบว่าเป็นปาฏิหาริย์หรือปีศาจ', see: [.6, .4], t: ['ป้อมดาว', 'ป้อมคอนกรีต'], fx: { fort: .15, call: .1 } },
   portugal: { n: 'โปรตุเกส', r: 'ให้มีโบสถ์ในย่านของเขา', v: 'อาสามาทำงานให้เพื่อได้เห็นใกล้ ๆ', see: [.3, .3], t: ['ช่างหล่อปืน', 'โรงงานปืนใหญ่'], fx: { guns: .15, mp: -.1 } },
+  // สองชาตินี้มี c = วิธีล่าอาณานิคม กติกาอยู่ที่ COLONY ข้างล่างและ sim.js colonial/spoils
+  britain: { n: 'อังกฤษ', r: 'ไม่ยอมหมอบกราบ และถือว่าสัญญาค้าขายที่ลงนามแล้วห้ามผิด', v: 'จดบันทึกและคำนวณว่าขายได้เท่าไร แล้วกลัวว่าฝรั่งเศสจะได้ไปก่อน', see: [.3, .1], t: ['ราชนาวี', 'เรือประจัญบานเดรดนอต'], fx: { sea: .15, trade: .1, mp: -.15 },
+    c: 'ขอเปิดการค้าก่อน ไม่ยอมจึงส่งเรือปืน ชนะแล้วเอาเมืองท่า และให้เจ้าเดิมครองต่อใต้ข้าหลวงที่ปรึกษา' },
+  france: { n: 'ฝรั่งเศส', r: 'ให้เกียรติบาทหลวงและพระนามกษัตริย์ของเขา', v: 'บาทหลวงกับนายช่างเถียงกัน แล้วขอสิทธิ์ศึกษาในนามกษัตริย์', see: [.4, .3], t: ['โรงเรียนปืนใหญ่', 'ปืนใหญ่ยิงเร็ว 75 มม.'], fx: { guns: .15, away: .1, weary: -.15 },
+    c: 'อ้างคุ้มครองบาทหลวงและพ่อค้า แล้วยื่นคำขาดเอาดินแดนกับค่าปรับ ชนะแล้วยึดทุกเมืองที่ตีได้ และเก็บส่วยหนัก' },
   // มีเฉพาะเมืองของผู้เล่น: คนที่อยู่กับของล้ำยุคจนชิน
   new: { n: 'ชาวเมืองใหม่', r: 'ไม่ถือยศศักดิ์ ถามเหตุผลก่อนทำตาม', v: 'ไม่กลัวเครื่องจักร', see: [.2, .3], t: ['เครื่องจักรจากอนาคต', 'เครื่องจักรจากอนาคต'], fx: { study: -.2 } },
 };
 // อาณาจักรไหนถือชุดไหน เมืองเล็กใช้ชุดของเพื่อนบ้านที่ใกล้กันที่สุด
 const WHO = { siam: 'ayutthaya siam thonburi phitsanulok fang phimai nakhonsi', lanna: 'lanna', lao: 'lanxang vientiane luangprabang champasak', khmer: 'khmer', burma: 'ava', arakan: 'arakan', hill: 'sipsong phuan', viet: 'trinh nguyen mac hatien', cham: 'champa',
   malay: 'pattani kedah songkhla johor jambi palembang banten brunei banjar kutai sambas kelantan terengganu perak deli', aceh: 'aceh', java: 'mataram', makassar: 'bugis', bali: 'bali', sulu: 'sulu maguindanao', spice: 'ternate tidore', minang: 'minang', manchu: 'qing', ming: 'ming', koxinga: 'zheng', japan: 'japan', korea: 'joseon',
-  mongol: 'khalkha dzungar khoshut yarkand', tibet: 'tibet bhutan sikkim ladakh', ahom: 'ahom manipur tripura koch', ryukyu: 'ryukyu', ainu: 'ainu', company: 'dutch', spain: 'spain', portugal: 'portugal' };
+  mongol: 'khalkha dzungar khoshut yarkand', tibet: 'tibet bhutan sikkim ladakh', ahom: 'ahom manipur tripura koch', ryukyu: 'ryukyu', ainu: 'ainu', company: 'dutch', spain: 'spain', portugal: 'portugal', britain: 'britain', france: 'france' };
+// ล่าอาณานิคม: ask = สาส์นฉบับแรกถึงเหยื่อ · coast = เก็บเฉพาะเมืองชายฝั่งที่ยึดได้ · tribute = ส่วนของภาษีที่รัฐในอารักขาส่งให้. ชาติตะวันตกอื่นยังใช้แบบเดิม (ขู่ให้สวามิภักดิ์ ชนะแล้วผนวก)
+// ที่มา: สนธิสัญญายันดาโบ 1826 เบาว์ริง 1855 ปังกอร์ 1874 (อังกฤษ) · ไซ่ง่อน 1862 กัมพูชา 1863 วิกฤต ร.ศ. 112 1893 (ฝรั่งเศส)
+export const COLONY = { britain: { ask: 'treaty', coast: true, tribute: .1 }, france: { ask: 'cession', coast: false, tribute: .2 } };
+// เขตของแต่ละชาติในภูมิภาค [lon0, lon1, lat0, lat1] ดูจากเมืองหลวงของเหยื่อ: ฮอลันดาหมู่เกาะใต้ช่องแคบ อังกฤษพม่า มลายู จีน (แบ่งกันด้วยสนธิสัญญา 1824) ฝรั่งเศสฝั่งแม่น้ำโขงและเวียดนาม สยามอยู่ตรงกลางโดนได้ทั้งสอง
+export const SPHERE = { britain: [[92, 99, 9, 30], [99, 102.5, 1.1, 30], [102.5, 105, 1.1, 7], [112, 117, 2, 8], [109.5, 150, 21.5, 50]], france: [[99, 109.5, 8, 23]], company: [[95, 99, -7, 6.5], [99, 104, -7, 1.1], [104, 141, -11, 1.45]], spain: [[117, 127, 5, 20]], portugal: [[123, 128, -11, -8]] };
+export const inSphere = (key, lon, lat) => (SPHERE[key] || []).some(([a, b, c, d]) => lon >= a && lon < b && lat >= c && lat < d);
 const OF = Object.fromEntries(Object.entries(WHO).flatMap(([k, l]) => l.split(' ').map(id => [id, k])));
 export const peopleOf = id => Object.hasOwn(OF, id || '') ? OF[id] : '';
 export const bonus = (co, k) => (CULTURES[co?.cul]?.fx[k] || 0) * (co?.culw ?? 1);
@@ -54,7 +65,7 @@ export const natName = (key, tech = 2) => CULTURES[key].t[tech >= 5 ? 1 : 0];
 export const effects = (key, w = 1) => { const pros = [], cons = []; for (const [k, v] of Object.entries(CULTURES[key].fx)) { const [t, dir, unit = '%'] = FX[k], n = unit ? Math.round(v * w * 1000) / 10 : v * w; (v * dir > 0 ? pros : cons).push(`${t} ${n > 0 ? '+' : '−'}${Math.abs(n)}${unit}`); }
   if (key === 'new') cons.push(`ทุกชาติมองว่าแปลก ความสัมพันธ์ −${-CULT.odd} ครั้งเดียว`); return { pros, cons }; };
 // ให้ AI ผู้เล่ารู้ธรรมเนียมของฝ่ายที่อยู่ในฉากเท่านั้น
-export const cultureBrief = keys => [...new Set(keys)].filter(k => CULTURES[k]).map(k => { const C = CULTURES[k]; return `${C.n}: ธรรมเนียมที่ห้ามพลาดคือ ${C.r} · เห็นของล้ำยุคแล้ว ${C.v}`; }).join('\n');
+export const cultureBrief = keys => [...new Set(keys)].filter(k => CULTURES[k]).map(k => { const C = CULTURES[k]; return `${C.n}: ธรรมเนียมที่ห้ามพลาดคือ ${C.r} · เห็นของล้ำยุคแล้ว ${C.v}${C.c ? ` · การล่าอาณานิคม ${C.c}` : ''}`; }).join('\n');
 // คนของเมืองหนึ่งมาจากไหน (t.from = {วัฒนธรรม: คน}): came = คนที่ย้ายเข้าเดือนนี้ ที่เกิดใหม่โตตามสัดส่วนเดิม ที่เหลือเป็นคนของแผ่นดินนั้น (home) · turn = ส่วนที่กลายเป็นชาวเมืองใหม่
 export function mingle(t, home, came = {}, turn = 0) {
   const F = t.from ??= {}, sum = () => Object.values(F).reduce((a, b) => a + b, 0); for (const k in came) F[k] = (F[k] || 0) + came[k];
