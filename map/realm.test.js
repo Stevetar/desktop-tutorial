@@ -36,3 +36,5 @@ const PL = I('พิษณุโลก'), TAK = I('ตาก'), AY = I('กร�
   assert.deepEqual(invariants(st, g), []); JSON.parse(JSON.stringify(st)); console.log('front ok'); }
 { // แนวรบสั่งรุกแล้วยึดเขตได้เอง
   const st = mk(), a = st.armies.find(a => a.owner === me); st.wars.push([me, 'ava', 0]); st.armies = [a]; a.prov = TAK; ok(command(st, g, { type: 'front', by: me, army: a.id, target: 'ava', push: true })); days(st, 300); assert(st.provinces.filter(p => p.owner === 'ava' && p.controller === me).length >= 1); assert.deepEqual(invariants(st, g), []); console.log('push ok'); }
+// ทุกวัฒนธรรมของแคว้นที่มีเจ้าเมืองมีชุดของตัวเอง และแคว้นในพื้นที่เล่นมีแบบเมือง
+{ const { DRESS, TOWNS, townOf } = await import('./folk.js'), { CULTURES } = await import('./culture.js'); for (const k in CULTURES) if (!['hill', 'koxinga'].includes(k)) assert(DRESS[k], 'ไม่มีชุด ' + k); for (const k in CULTURES) assert(TOWNS[townOf(k)], 'ไม่มีแบบเมือง ' + k); assert.equal(townOf(null, 'mughal'), ''); assert.equal(townOf('trinh', 'siam'), 'viet'); console.log('folk ok'); }

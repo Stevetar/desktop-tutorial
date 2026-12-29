@@ -1,6 +1,6 @@
 // กราฟิกการ์ตูนสำหรับแผนที่จริง: แทนรูปพิกเซลตามชื่อเดิมใน sprites.js วาดกำแพง คูเมือง และหมุดเมือง
 import { part, line, oval, toon, img, rng, man, SIDE, INK, TAU, treeImg, palmImg, LOD } from './battle.js';
-import { bld, civImg } from './art.js'; import { clothOf } from './dress.js'; import { ageOf } from './nations.js';
+import { bld, civImg } from './art.js'; import { clothOf } from './dress.js'; import { ageOf } from './nations.js'; import { TOWNS } from './folk.js';
 export const S = { k: 0 }; // ลำดับของสิ่งที่กำลังวาด: เลือกแบบเรือนและต้นไม้ให้คงที่เมื่อเลื่อนจอ
 // ชื่อรูปเดิม -> [รูปการ์ตูน, แบบ, กว้างกี่หน่วย u]; หลายตัวเลือก = สลับตามตำแหน่ง
 const M = {
@@ -36,10 +36,16 @@ export function ring(g, x0, y0, rx, ry, u, wl, wet, front, dpr) {
   if (wl > 1) { const step = Math.max(1, Math.round(n / 10)); for (const j of idx) { const gate = wet[j] !== wet[(j + 1) % n]; if (!gate && (j % step || wet[j])) continue; const [x, y] = at(x0, y0, rx, ry, (gate ? j + (wet[j] ? 1 : 0) : j) / n * TAU); put(g, tower(wl, dpr * u > 2 ? 0 : 1), x, y + u * 2, u * (gate ? 19 : 16)); } } }
 export const tower = (wl, lod) => img('tower' + wl, 120, 190, 60, 178, lod, g => { const [c, d, t] = WALL[wl]; part(g, 'M-44 0 L-36 -96 L36 -96 L44 0 Q0 12 -44 0 Z', c, { sx: 15, w: 5, in(g) { g.strokeStyle = d; g.lineWidth = 3; for (const y of [-22, -46, -70]) { g.beginPath(); g.moveTo(-50, y); g.quadraticCurveTo(0, y + 8, 50, y); g.stroke(); } } }); part(g, oval(0, -46, 8, 13), '#4a2430', { sh: 0, w: 4 }); part(g, 'M-48 -92 h96 v-20 h-14 v-12 h-16 v12 h-10 v-12 h-16 v12 h-10 v-12 h-16 v12 h-14 Z', t, { sx: 9, w: 5 }); if (wl > 2) part(g, 'M-40 -118 Q-14 -132 0 -166 Q14 -132 40 -118 Q0 -108 -40 -118 Z', '#cf5a2c', { sx: 8, w: 5 }); });
 // ---------- หมุดเมืองตอนซูมไกล: หมู่บ้าน เมืองรั้วไม้ เมืองกำแพง เมืองหลวง ----------
-export function pin(g, x, y, w, kind, col, dpr) { put(g, img(`pin${kind}${col}`, 170, 170, 85, 140, w * dpr > 80 ? 1 : 2, g => { const flag = (x, y) => { line(g, x, y, x, y - 46, 6, '#8d4f2b', 5); part(g, `M${x + 3} ${y - 46} L${x + 40} ${y - 36} L${x + 3} ${y - 22} Z`, col, { sx: 3, w: 6 }); }, roof = (x, y, w, h, c) => part(g, `M${x - w / 2} ${y} Q${x - w * .2} ${y - h * .4} ${x} ${y - h} Q${x + w * .2} ${y - h * .4} ${x + w / 2} ${y} Z`, c, { sx: 8, w: 7 }), box = (x, y, w, h, c) => part(g, `M${x - w / 2} ${y} v${-h} h${w} v${h} Z`, c, { sx: 9, w: 7 });
-  if (kind === 0) { box(0, 0, 62, 34, '#c98a52'); roof(0, -28, 100, 52, '#d2a052'); return; }
-  if (kind > 2) { part(g, 'M-20 -40 L-17 -92 Q0 -134 17 -92 L20 -40 Z', '#f2bd3a', { sx: 9, w: 7 }); } else roof(4, -52, 84, 48, '#cf5a2c');
-  if (kind > 2) { roof(-38, -46, 56, 40, '#cf5a2c'); roof(38, -46, 56, 40, '#cf5a2c'); }
+const ROOF = { // ทรงหลังคาของหมุดตามวัฒนธรรม (x กลาง y ชายคา w กว้าง h สูง)
+  curve: (x, y, w, h) => `M${x - w * .6} ${y - h * .3} Q${x - w * .45} ${y} ${x - w * .3} ${y} H${x + w * .3} Q${x + w * .45} ${y} ${x + w * .6} ${y - h * .3} Q${x + w * .4} ${y - h * .4} ${x + w * .24} ${y - h * .85} H${x - w * .24} Q${x - w * .4} ${y - h * .4} ${x - w * .6} ${y - h * .3} Z`,
+  tier: (x, y, w, h) => `M${x - w / 2} ${y} L${x - w * .26} ${y - h * .42} H${x - w * .38} L${x - w * .12} ${y - h * .8} L${x} ${y - h * 1.15} L${x + w * .12} ${y - h * .8} L${x + w * .38} ${y - h * .42} H${x + w * .26} L${x + w / 2} ${y} Z`,
+  hip: (x, y, w, h) => `M${x - w * .56} ${y} L${x - w * .24} ${y - h * .5} L${x - w * .12} ${y - h} H${x + w * .12} L${x + w * .24} ${y - h * .5} L${x + w * .56} ${y} Z`,
+  horn: (x, y, w, h) => `M${x - w * .62} ${y - h * 1.15} Q${x} ${y - h * .25} ${x + w * .62} ${y - h * 1.15} Q${x + w * .46} ${y - h * .5} ${x + w * .46} ${y} H${x - w * .46} Q${x - w * .46} ${y - h * .5} ${x - w * .62} ${y - h * 1.15} Z`,
+  ger: (x, y, w, h) => `M${x - w * .48} ${y} Q${x - w * .36} ${y - h * .8} ${x} ${y - h * .85} Q${x + w * .36} ${y - h * .8} ${x + w * .48} ${y} Z`, flat: (x, y, w, h) => `M${x - w * .44} ${y} V${y - h * .5} H${x + w * .44} V${y} Z` };
+export function pin(g, x, y, w, kind, col, dpr, folk) { const T = folk !== 'siam' && TOWNS[folk], top = T ? T.tile[0] : '#cf5a2c', cut = T && ROOF[T.pin]; put(g, img(`pin${kind}${col}${T ? folk : ''}`, 170, 170, 85, 140, w * dpr > 80 ? 1 : 2, g => { const flag = (x, y) => { line(g, x, y, x, y - 46, 6, '#8d4f2b', 5); part(g, `M${x + 3} ${y - 46} L${x + 40} ${y - 36} L${x + 3} ${y - 22} Z`, col, { sx: 3, w: 6 }); }, roof = (x, y, w, h, c) => part(g, cut ? cut(x, y, w, h) : `M${x - w / 2} ${y} Q${x - w * .2} ${y - h * .4} ${x} ${y - h} Q${x + w * .2} ${y - h * .4} ${x + w / 2} ${y} Z`, c, { sx: 8, w: 7 }), box = (x, y, w, h, c) => part(g, `M${x - w / 2} ${y} v${-h} h${w} v${h} Z`, c, { sx: 9, w: 7 });
+  if (kind === 0) { box(0, 0, 62, 34, T ? T.wall[0] : '#c98a52'); roof(0, -28, 100, 52, T ? T.roof[0] : '#d2a052'); return; }
+  if (kind > 2) { part(g, 'M-20 -40 L-17 -92 Q0 -134 17 -92 L20 -40 Z', '#f2bd3a', { sx: 9, w: 7 }); } else roof(4, -52, 84, 48, top);
+  if (kind > 2) { roof(-38, -46, 56, 40, top); roof(38, -46, 56, 40, top); }
   const c = kind === 1 ? '#b9733c' : '#cf6f48', t = kind === 1 ? '#d99a5c' : '#f0c79a'; part(g, 'M-62 0 v-46 h12 v10 h14 v-10 h14 v10 h14 v-10 h16 v10 h14 v-10 h14 v10 h14 v-10 h12 v46 Q0 14 -62 0 Z', c, { sx: 10, w: 7 }); part(g, 'M-15 5 v-20 Q0 -36 15 -20 V5 Z', '#4a2430', { sh: 0, w: 5 });
   if (kind > 1) for (const k of [-1, 1]) { box(k * 64, 4, 34, 70, c); part(g, `M${k * 64 - 22} -62 h44 v-18 h-11 v8 h-11 v-8 h-11 v8 h-11 Z`, t, { w: 6 }); } flag(kind > 2 ? 0 : -30, kind > 2 ? -108 : -66); }), x, y + w * .1, w); }
 // ---------- คนบนแผนที่: ขบวนทัพกับกองคาราวาน เดินเรียงตามทาง ----------
