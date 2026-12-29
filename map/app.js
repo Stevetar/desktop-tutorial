@@ -1192,11 +1192,12 @@ function openTree() { const co = sim.countries[sim.player], out = [stockLine(co)
 // ---------- หน้าก่อสร้าง (แบบ ก 29 ธ.ค.): ภาพเมือง ช่องอาคาร และแผงของช่องที่แตะ กติกาสร้างเดิมทั้งหมด ----------
 let buildSel = null; const townPic = { key: '' }, artOf = {};
 // the town as the map draws it, painted once into the page's own canvas: the camera, the size and the target are borrowed and given back
+let paneT = 0; // ภาพเมืองในหน้าต่างยังลงสีไม่ครบ อย่าเพิ่งล้างแผ่นพื้น
 function paintTown(c, id) { const st = state.sites.find(s => s.id === id), a = anim.sites[id]; if (!st || !a || !c.clientWidth) return 0;
   const live = ctx, w0 = W, h0 = H, cam0 = { ...cam }, isle = isIsle(st); W = c.clientWidth; H = c.clientHeight; c.width = W * DPR; c.height = H * DPR; ctx = c.getContext('2d'); let left = 0;
   try { cam.fly = null; cam.s = 2000; if (!isle) layTown(st, a); cam.s = clamp(H * (isle ? .5 : .46) * 2000 / townR(st, a), 1150, 9000); pane = true; cam.lon = a.lon + (isle ? ISLE_DX : 0); cam.lat = a.lat - H * .07 / cam.s; ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.fillStyle = '#6f9a4a'; ctx.fillRect(0, 0, W, H);
     left = makeTiles(W, H); drawGround(1); drawCity(st, a, 1); }
-  finally { pane = false; ctx = live; W = w0; H = h0; Object.assign(cam, cam0); }
+  finally { pane = false; if (left) paneT = performance.now() + 400; ctx = live; W = w0; H = h0; Object.assign(cam, cam0); }
   return left; }
 function townView(t, sub) { const id = 's' + t.id, key = [id, innerWidth, innerHeight, anim.sites[id]?.n, JSON.stringify(t.b), sim.queue.some(q => q.kind === 'build' && q.settlement === t.id)].join();
   if (townPic.key !== key) { const c = document.createElement('canvas'), go = () => { if (townPic.c === c && c.isConnected && paintTown(c, id)) requestAnimationFrame(go); }; c.setAttribute('aria-hidden', 'true'); Object.assign(townPic, { key, c }); requestAnimationFrame(go); }
@@ -2133,7 +2134,7 @@ function drawNight(dt) {
 function frame(t) {
   now = t; const dt = Math.min(.1, (t - last) / 1000); last = t;
   frameEma += (dt - frameEma) * .05; if (frameEma > .034) lite = true; else if (frameEma < .022) lite = false; // under ~30 fps: drop the extras; back over ~45: restore them
-  if (cam.s < 45 && TILES.size) TILES.clear(); // zoomed out: the ground tiles are not shown, give the memory back
+  if (cam.s < 45 && TILES.size && performance.now() > paneT) TILES.clear(); // zoomed out: the ground tiles are not shown, give the memory back
   if (cam.fly) { const f = cam.fly, k = ease(clamp((now - f.t0) / f.dur)); cam.lon = lerp(f.a.lon, f.b.lon, k); cam.lat = lerp(f.a.lat, f.b.lat, k); cam.s = Math.exp(lerp(Math.log(f.a.s), Math.log(f.b.s), k)); if (k >= 1) cam.fly = null; }
   if (running && !replaying) tickSim(dt);
   if (war && !$('war').hidden) return requestAnimationFrame(frame); // the battle covers the map: leave the machine to it
