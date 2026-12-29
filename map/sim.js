@@ -310,11 +310,11 @@ export function getMat(st, by, g) { const k = MAKER[g], B = BUILDINGS[k], own = 
   return q ? `รอ${B.name}สร้างเสร็จในอีก ${Math.ceil(q.due - st.day)} วัน` : `ต้องสร้าง${B.name}ก่อน`; }
 export const STOCK = { wood: 'ไม้', stone: 'หิน', fuel: 'เชื้อเพลิง' };
 export const BUILDINGS = {
-  farm: { name: 'ไร่นา', cost: 15, days: 60, cap: 5000, growth: 1 },
-  market: { name: 'ตลาด', cost: 30, days: 90, cap: 3000, tax: .25 },
-  barracks: { name: 'ค่ายทหาร', cost: 25, days: 60, manpower: .5 },
-  fort: { name: 'ป้อมปราการ', cost: 50, days: 180 },
-  hospital: { name: 'โอสถศาลา', cost: 30, days: 90, health: .3 }, // per level: outbreak chance and deaths −30%
+  farm: { name: 'ไร่นา', cost: 15, days: 60, cap: 5000, growth: 1, note: 'เมืองเลี้ยงคนได้อีก 5,000 ต่อระดับ' },
+  market: { name: 'ตลาด', cost: 30, days: 90, cap: 3000, tax: .25, note: 'ภาษีเมืองนี้ +25% ต่อระดับ และเลี้ยงคนได้มากขึ้น' },
+  barracks: { name: 'ค่ายทหาร', cost: 25, days: 60, manpower: .5, note: 'คนให้เกณฑ์จากเมืองนี้ +50% ต่อระดับ' },
+  fort: { name: 'ป้อมปราการ', cost: 50, days: 180, note: 'กำแพงเมืองแข็งขึ้น ข้าศึกตียากขึ้น' },
+  hospital: { name: 'โอสถศาลา', cost: 30, days: 90, health: .3, note: 'โรคระบาดเกิดและคร่าชีวิตน้อยลง 30% ต่อระดับ' }, // per level: outbreak chance and deaths −30%
   // buildings of later ages (tech = the tech that unlocks them; coast = ports only). The best level in the realm counts for foundry, shipyard, press and university (co.fx)
   foundry: { name: 'โรงหล่อปืน', cost: 40, days: 120, tech: 3, note: 'ทหารปืนถูกลง 10% ต่อระดับ' }, shipyard: { name: 'อู่ต่อเรือ', cost: 40, days: 120, tech: 3, coast: true, note: 'ต่อเรือถูกลง 10% ต่อระดับ' },
   mill: { name: 'โรงสีและคลองส่งน้ำ', cost: 50, days: 120, tech: 4, cap: 8000, note: 'เมืองเลี้ยงคนได้อีก 8,000 ต่อระดับ' }, press: { name: 'โรงพิมพ์', cost: 60, days: 120, tech: 4, note: 'ค้นคว้าเร็วขึ้น 10% ต่อระดับ ความรู้ไม่หายไปกับคน' },

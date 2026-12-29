@@ -324,6 +324,7 @@ console.log(`war soak: ${a.s.wars.length} wars open, battle-days ${a.seen.battle
 // tech builds higher and faster: tech 2 stops at level 3, tech 8 reaches level 6 and builds in under half the time; forts stay at 3
 {
   const g = newGame(geo, SEED.factions); Object.values(g.countries).forEach(c => c.auto = false); const fo = g.countries.fort, s = g.settlements.find(x => g.provinces[x.prov].controller === 'fort'); fo.treasury = 1e6; fo.goods = ['rice', 'iron', 'silk']; fo.manpower = 1e5; fo.stock = { wood: 1e4, stone: 1e4 };
+  for (const [k, B] of Object.entries(BUILDINGS)) assert(B.note, k + ' has no note: the build page shows it as the effect');
   const b = k => command(g, geo, { type: 'build', by: 'fort', settlement: s.id, building: k }); fo.tech.land = 2; s.b = { farm: 3, fort: 3 }; const slow = BUILDINGS.farm.days;
   assert.equal(b('farm').ok, false, 'tech 2 stops at level 3'); fo.tech.land = 8; assert.equal(maxLv(fo, 'farm'), 6); assert.equal(b('fort').ok, false, 'forts stay at 3');
   const r = b('farm'); assert.ok(r.ok && r.days < slow / 1.8, `tech 8 builds in ${r.days} days`); for (let d = 0; d <= r.days; d++) step(g, geo); assert.equal(s.b.farm, 4); assert.deepEqual(invariants(g, geo), []);
