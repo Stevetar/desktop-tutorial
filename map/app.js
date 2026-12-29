@@ -7,7 +7,7 @@ import { newHero, act as heroAct, monthEnd, choose, actPrompt, actRead, scenePro
 import { STOCK as STK, BUILDINGS as BLD, gunMen, armed, armedAll, needOf, spareArms, gearDays, factories, lineUnit, lineMakes, recruitCost, fuelUse, fuelOf, NATURE, squadPos, lineShares, worksOf, studyDays, meOf, motor, banditOdds, armour } from './sim.js';
 // building works take labour (👷 men from the town's manpower), only buying costs money
 const CARE_BTN = { census: '📜 สักเลก', patrol: '🗡 ปราบโจร', temple: `🛕 บูรณะวัด 👷${CARE.temple.work}`, grain: `🌾 ซื้อข้าว ${CARE.grain.cost}฿`, canal: `🚣 ขุดคลอง 👷${CARE.canal.work}`, office: `🏛 ตั้งกรมการ 👷${CARE.office.work}` };
-import { command, strength, rolesOf, refitPlan, shoreGuns, wet, PRICE, TREE, studyBlock, studyMats, maxLv, seaWay, landWay, harbour, homePort, seaFights, seaOdds, lacks, hullTech, hullCost, freeMix, crewOf, tradeGain, pirateOdds, campOf, UNIT_TYPES, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, faceOf, small, addRealm, orderGuide, applyOrders, invariants, armyMen, armyCost, marchSpeed, pathDays, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, goodsBook, envoyScore, ENVOY, REGION, inRegion, missionScore, ASKS, PLEDGE, TRAITS, MAIL, factionBook, teacher, pactWith, matsFor, honor as simHonor, migrate, TERRAIN, oreOdds, freeShips, lairOdds } from './sim.js';
+import { nightfall, nightEyes, byNight, nightK, command, strength, rolesOf, refitPlan, shoreGuns, wet, PRICE, TREE, studyBlock, studyMats, maxLv, seaWay, landWay, harbour, homePort, seaFights, seaOdds, lacks, hullTech, hullCost, freeMix, crewOf, tradeGain, pirateOdds, campOf, UNIT_TYPES, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, faceOf, small, addRealm, orderGuide, applyOrders, invariants, armyMen, armyCost, marchSpeed, pathDays, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, goodsBook, envoyScore, ENVOY, REGION, inRegion, missionScore, ASKS, PLEDGE, TRAITS, MAIL, factionBook, teacher, pactWith, matsFor, honor as simHonor, migrate, TERRAIN, oreOdds, freeShips, lairOdds } from './sim.js';
 import { creator, face, SEASONS } from './create.js'; import { CULTURES, natName, effects } from './culture.js'; import { embody, askPersona, PAST, TRAITS as MY_TRAITS, ITEMS, itemGood, itemBad, fighters, flyerName, airborne, SORTIE } from './persona.js';
 import { eyeOf, TREK, BANDS, bandSpeed, seek, target, fightOdds, place, goTo, halt, trekDay, goHome, heroSpeed, wages, claimOre, dens, raid, sortie, sortieNo, might as trekMight } from './trek.js';
 import { sprite, kitOf, cultureOf, landmarks, ERA, REALM, UNIT } from './sprites.js';
@@ -159,7 +159,7 @@ function simFleets() {
     const leg = a.path && !geo.adj[a.prov].some(e => e[0] === a.path[0]) && edge(geo, a.prov, a.path[0]); if (!leg) continue;
     const s = geo.seats[a.prov], t = geo.seats[a.path[0]], days = leg[1] / SR.armySpeed;
     out.push({ id: `tr-${a.id}-${a.prov}`, owner: a.owner, kind: fleetKind(a.owner), count: Math.ceil(armyMen(a) / SR.shipMen), mode: 'goto', path: legWay(a.prov, a.path[0]),
-      dep: sim.day - a.km / SR.armySpeed, days, note: `ทัพเรือลำเลียง กองทัพ ${a.id}`, desc: `ขนทหาร ${armyMen(a).toLocaleString('en-US')} นาย ไป${t.name}` });
+      dep: sim.day + (sim.noon === sim.day ? .5 : 0) - a.km / SR.armySpeed, days, note: `ทัพเรือลำเลียง กองทัพ ${a.id}`, desc: `ขนทหาร ${armyMen(a).toLocaleString('en-US')} นาย ไป${t.name}` });
   }
   return out;
 }
@@ -177,7 +177,7 @@ function simStacks() {
     const tech = Math.max(2, ...units.map(u => u.tech));
     return { id: a.id, owner: a.owner, label: `กองทัพ ${a.id}${a.retreat ? ' (กำลังถอย)' : ''}`, general: a.general, lon, lat, men, tech, stars: tech >= 8 ? 3 : tech >= 5 ? 2 : tech >= 3 ? 1 : 0, morale: Math.round(a.morale * 100),
       power: units.reduce((n, u) => n + u.power, 0), units, battle: !a.retreat && sim.armies.some(o => o.prov === a.prov && !o.retreat && atWar(sim, a.owner, o.owner)),
-      ...(a.path ? { via: [...new Set([a.prov, ...a.path].map(i => TERRAIN[geo.seats[i].terrain]).filter(t => t?.march > 1).map(t => t.icon + ' ' + t.name))], trail: leg0.slice(0, leg0.length - ahead.length), path: [[lon, lat], ...ahead, ...a.path.slice(1).flatMap((v, i) => legWay(a.path[i], v).slice(1))], dep: sim.day, days: Math.max(1, pathDays(geo, a, a.path) - a.km / marchSpeed(a)), nights: !!a.retreat || motor(a) || !geo.adj[a.prov].some(e => e[0] === a.path[0]) } : {}) };
+      ...(a.path ? { via: [...new Set([a.prov, ...a.path].map(i => TERRAIN[geo.seats[i].terrain]).filter(t => t?.march > 1).map(t => t.icon + ' ' + t.name))], trail: leg0.slice(0, leg0.length - ahead.length), path: [[lon, lat], ...ahead, ...a.path.slice(1).flatMap((v, i) => legWay(a.path[i], v).slice(1))], dep: sim.day + (sim.noon !== sim.day ? 0 : byNight(geo, a) ? .5 : 1), days: Math.max(.5, pathDays(geo, a, a.path) - a.km / marchSpeed(a)), nights: byNight(geo, a) } : {}) };
   });
 }
 // a realm at a glance from where we stand: ruler, strength against ours, relations
@@ -377,7 +377,7 @@ async function heroCue() {
 function heroTrek() {
   const h = sim.hero, road = () => h.way || h.seek || h.ride, still = !road(), news = trekDay(sim, geo, h); if (news) toast(news);
   purse(sim, h); if (!h.event && !road()) heroCue();
-  if (h.event || h.aud?.open) { setRunning(false); return true; }
+  if (h.event || h.aud?.open) { if (h.event && h.hour != null && ['ambush', 'raid', 'rescue'].includes(h.event)) simDay = sim.day + h.hour; setRunning(false); return true; } // robbers came at that hour: the clock goes on to it
   if (!road()) unfold(); if (h.auto && still) { h.auto = false; setRunning(false); return true; } return false;
 }
 // the hero is an NPC now: the player no longer sends him walking (trek.js TREK.npc brings him home by himself). Set WALK true to bring tap-to-walk back
@@ -779,12 +779,13 @@ if (SIM) {
 // ---------- real-time clock: the page owns game time; patches carry it in a `clock` op so replays and other devices agree ----------
 function hourOf() { return clamp(+sim?.hour || 0, 0, .99); } // the part of the day already gone, kept in the save
 const daySec = () => war && war.end == null && !war.skip ? WAR.day : SIM && sim?.hero && !sim.hero.dead ? WALK_SEC : DAY_SEC;
-const SPEEDS = [1, 2, 5, 10, 25], HOURS = 24, DAWN = 6, DAY_SEC = 7.5, WALK_SEC = 12.5; // a day is 24 ticks of one hour. 1× = 7.5 s a day, 12.5 s when playing a character (about half a second an hour); 5× is the pace 1× had before the clock showed hours
+const SPEEDS = [1, 2, 5, 20, 60], HOURS = 24, DAWN = 6, DAY_SEC = 18, WALK_SEC = 30; // a day is 24 ticks of one hour. 1× = 18 s a day, 30 s when playing a character (over a second an hour), so a night is long enough to matter; 60× (half a second a day) is for the quiet stretches
 const pace = () => war && war.end == null ? Math.min(5, speed) : speed; // a battle keeps its own three speeds
-const hourNow = () => Math.floor(simDay * HOURS + 1e-6) + DAWN; // the rules run once a day, at dawn, so events come at 06:00 and never in the dead of night; the date on the bar turns at 24:00
+const hourNow = () => Math.floor(simDay * HOURS + 1e-6) + DAWN; // the day of the rules turns at dawn, 06:00, and its evening (sim.js nightfall) comes at 18:00; the date on the bar turns at 24:00
 const nightAt = h => clamp(Math.max((h - 17.5) / 2, (6.5 - h) / 2)); // 0 by day, 1 from 19:30 to 04:30
 // a day of the rules runs 06:00 to 06:00, so its first half is daylight. walk: folk and foot armies cover the day's road before dusk and stand still at night; prowl: robbers do a third of theirs by day and two thirds by night
 const walk = d => Math.floor(d) + Math.min(1, d % 1 * 2), prowl = k => k < .5 ? k * 2 / 3 : 1 / 3 + (k - .5) * 4 / 3, isNight = () => nightAt(hourNow() % HOURS) > .5;
+const PHASES = [[5, '🌅 เช้า'], [9, '☀ กลางวัน'], [16, '🌇 เย็น'], [19, '🌙 กลางคืน']], phaseOf = h => (PHASES.findLast(p => h >= p[0]) || PHASES.at(-1))[1];
 const stackPos = a => marchPos(a, a.nights ? simDay : walk(simDay));
 let simDay = SIM ? sim.day + hourOf() : state.clock?.day ?? 0, shownHour = -1, speed = 1, running = false, anT = 0, shownDay = -1, clockSaved = 0, reports = [];
 if (!SIM) try { simDay = Math.max(simDay, +localStorage.getItem(KEY + '.day') || 0); reports = JSON.parse(localStorage.getItem(KEY + '.reports') || '[]'); } catch {}
@@ -962,7 +963,8 @@ function renderHUD(prev, cur, animate) {
   for (const k of Object.keys(resEls)) if (!(k in cur.res)) { resEls[k].remove(); delete resEls[k]; }
 }
 const TASK_ICON = { build: '🔨', war: '⚔', trade: '⚖', diplo: '✉', story: '⏳', death: '⏳' };
-function renderHour() { const n = shownHour = hourNow(), h = n % HOURS; $('year').replaceChildren(dTH(Math.floor(n / HOURS)) + ' ', el('span', `${String(h).padStart(2, '0')}:00 ${nightAt(h) > .5 ? '🌙' : '☀'}`)); }
+function renderHour() { const n = shownHour = hourNow(), h = n % HOURS; // the bar shows the day and the part of the day; the year stands behind a tap (the user's choice, 29 Dec)
+  const full = dTH(Math.floor(n / HOURS)); $('year').title = full; $('year').onclick = () => toast([`📅 ${full}`]); $('year').replaceChildren(full.split(' ').slice(0, -1).join(' ') + ' ', el('span', `${phaseOf(h)} ${String(h).padStart(2, '0')}:00`)); }
 function renderClock() { // date, projected stockpiles, task chips: runs once per game day and after every commit
   const day = Math.floor(simDay); shownDay = day;
   renderHour();
@@ -992,11 +994,17 @@ function completeTask(t) { // a due task becomes an ordinary patch: its `then` o
     toast([`⏸ เวลาหยุด: ${text}`, 'เปิดแชทแล้วกด "ฟังรายงาน" เพื่อให้โฮสต์เล่า']);
   }
 }
+// a battle of ours begins, or a foe's army sets foot in our land: at a fast speed the hours would fly past it, so the clock drops to EASE once for each (true = it did, and this frame ends here)
+const EASE = 2, eased = new Set();
+function easeOff() { if (!sim.player || war?.skip) return false; const me = sim.player, foes = sim.armies.filter(a => !a.retreat && atWar(sim, me, a.owner) && (sim.provinces[a.prov].controller === me || sim.armies.some(o => o.owner === me && o.prov === a.prov && !o.retreat))), fresh = foes.filter(a => !eased.has(a.id)); eased.clear(); for (const a of foes) eased.add(a.id);
+  if (!fresh.length || war) return false; const slow = speed > EASE; if (slow) { speed = EASE; $('bSpeed').textContent = speed + '×'; } toast([`⚔ ทัพ${cname(fresh[0].owner)}${sim.provinces[fresh[0].prov].controller === me ? 'เข้ามาในแดนเรา' : 'ประจันหน้าทัพเรา'}ที่${simName(fresh[0].prov)}${slow ? ` ลดความเร็วเหลือ ${EASE}× ให้` : ''}`]); return true; }
 function tickSim(dt) {
   if (SIM) {
     if (!sim.player && !sim.hero || sim.hero?.event || sim.hero?.aud?.open || sim.hero?.res) return setRunning(false); // one window at a time: the clock stays stopped while an event, the audience or an unread outcome (h.res) is open, so nothing new can come up on top of it
     simDay += dt * pace() / daySec(); anT += dt * 1000 * Math.max(1, pace() / 5);
-    const mail0 = sim.mail?.length || 0; let moved = false, big = null; for (let k = 0; k < 10 && sim.day < Math.floor(simDay) && !(war && war.end != null); k++) { step(sim, geo); big = chronicle(sim, geo).find(e => e.id) || big; moved = true; campDay(); if (heroDay()) break; }
+    const mail0 = sim.mail?.length || 0; let moved = false, big = null; for (let k = 0; k < 10 && !(war && war.end != null); k++) {
+      if (sim.noon !== sim.day && simDay >= sim.day + .5) { nightfall(sim, geo); moved = true; if (war) { simDay = Math.min(simDay, sim.day + .5); break; } if (easeOff()) { simDay = Math.min(simDay, sim.day + .5); break; } }
+      if (sim.day >= Math.floor(simDay)) break; step(sim, geo); big = chronicle(sim, geo).find(e => e.id) || big; moved = true; campDay(); if (heroDay()) break; if (easeOff()) { simDay = Math.min(simDay, sim.day); break; } }
     if (sim.hero) big = sim.hero.event;
     if (big || (sim.mail?.length || 0) > mail0 || sim.log.at(-1)?.day === sim.day && ['offer', 'envoy', 'mail'].includes(sim.log.at(-1).t) && sim.log.at(-1).target === sim.player) { setRunning(false); if (sim.envoy || sim.mail?.length) { hq(); openEnvoy(true); } } // history and peace offers stop the clock so the player can answer
     simDay = Math.min(simDay, sim.day + 1); sim.hour = simDay - sim.day; if (hourNow() !== shownHour) renderHour();
@@ -1880,7 +1888,7 @@ function counter(x, y, o, naval) { // (x, y) = left edge, vertical centre
 // ขบวนทัพ: ช้างนำ (ทัพสยามและเพื่อนบ้านก่อนยุคใหม่ ตั้งแต่ 1,000 นาย) ทหารแถวละ 3 เดินบนแถบลูกศร ยิ่งคนมากแถวยิ่งยาว
 const soft = P => P.length < 3 ? P : P.map((p, i) => i && i < P.length - 1 ? [(P[i - 1][0] + p[0] * 2 + P[i + 1][0]) / 4, (P[i - 1][1] + p[1] * 2 + P[i + 1][1]) / 4] : p); // ทางเดินทัพเป็นช่อง ๆ ลบมุมให้โค้ง
 function drawMarch(a, lon, lat) {
-  const k = clamp((simDay - a.dep) / a.days), pts = a.path, L = pts.length; let i = 1, acc = 0, tot = 0;
+  const k = clamp(((a.nights ? simDay : walk(simDay)) - a.dep) / a.days), pts = a.path, L = pts.length; let i = 1, acc = 0, tot = 0;
   for (let j = 1; j < L; j++) tot += Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]);
   for (; i < L; i++) { acc += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); if (acc >= k * tot) break; }
   const px = P => P.map(([x, y]) => [X(x), Y(y)]), all = soft(soft(soft([...(a.trail || []), ...pts]))), at = (a.trail?.length || 0) + Math.min(i, L - 1), head = [lon, lat], ahead = px([head, ...all.slice(at)]), back = px([...all.slice(0, at), head]), raw = state.factions[a.owner]?.color || '#cccccc', col = a.owner === PLAYER ? '#f2b31b' : raw, w = clamp(3 + cam.s / 90, 4, 11), sea = !landAt(lon, lat);
@@ -1891,8 +1899,9 @@ function drawMarch(a, lon, lat) {
 }
 // ---------- the battle screen: the player does not steer a battle, they watch it. Before it: who leads, how many, the odds, fight or fall back. During it: battalions of both sides on a field
 // (one figure = WAR.per men, more per figure for huge hosts so never over WAR.max figures a side), falling as the sim's daily rounds kill them. After it: the bill. ponytail: a picture of the sim's own numbers, no rules of its own
-const WAR = { far: 1, day: 4 }, warMen = l => l.reduce((n, a) => n + armyMen(a), 0);
+const WAR = { far: 1, day: 7 }, warMen = l => l.reduce((n, a) => n + armyMen(a), 0);
 let war = null, warKnown = null;
+const halfNo = () => sim.day * 2 + (sim.noon === sim.day ? 1 : 0); // a day of battle comes in two halves, daylight and night (sim.js battles)
 const warAt = prov => { const here = sim.armies.filter(a => a.prov === prov && !a.retreat), us = here.filter(a => a.owner === sim.player), foe = here.filter(a => atWar(sim, sim.player, a.owner)); return us.length && foe.length ? { us, foe } : null; };
 const oddsWord = k => k > 2.5 ? 'น่าจะชนะขาด' : k > 1.3 ? 'ได้เปรียบ' : k > .77 ? 'สูสี' : k > .4 ? 'เสียเปรียบ' : 'น่าจะแพ้ยับ';
 const warOdds = (us, foe) => { const sg = shoreGuns(sim, us, us[0].prov) / shoreGuns(sim, foe, us[0].prov), men = l => l.reduce((n, a) => n + armyMen(a) * a.morale, 0) / armour(sim, l) || 1, k = Math.sqrt(sg * strength(sim, us, foe) * men(us) / Math.max(1, strength(sim, foe, us) * men(foe))); return [k, oddsWord(k)]; }; // how hard we hit and how long we last both count, as at sea
@@ -1927,7 +1936,7 @@ function seaDay() { const e = sim.log.findLast(e => e.t === 'naval' && e.ids?.so
 function warStage() { const box = $('war'), chip = (o, name) => { const d = el('div', null, 'wchip'), n = el('b'); d.style.borderColor = state.factions[o]?.color || '#bbb'; d.append(el('span', name), n); return [d, n]; }, [cu, nu] = chip(war.us.owner, 'เรา'), [cf, nf] = chip(war.foe.owner, cname(war.foe.owner)), mid = el('div', null, 'wday');
   const head = el('div', null, 'whead'), log = el('div', null, 'wlog'), fast = el('button', `เร็ว ${pace()}×`), skip = el('button', '⏭ ข้ามไปผลศึก'), row = el('div', null, 'acts'); head.append(cu, mid, cf); row.append(fast, skip);
   fast.onclick = () => { if (!running) return setRunning(true); if (speed >= 5) speed = SPEEDS.at(-1); $('bSpeed').click(); }; skip.onclick = () => { war.skip = true; setRunning(true); };
-  box.replaceChildren(war.scene.host, head, log, row); box.classList.add('full'); box.hidden = false; Object.assign(war, { nu, nf, mid, log, row, fast }); }
+  const dim = el('div', null, 'wdim'); box.replaceChildren(war.scene.host, dim, head, log, row); box.classList.add('full'); box.hidden = false; Object.assign(war, { dim, nu, nf, mid, log, row, fast }); }
 // called after the clock moves: a battle of ours that just began stops the clock and opens the briefing, once per battle
 function warWatch() { if (!sim.player || war) return; seaWatch(); if (!$('war').hidden) return; const prov = [...new Set(sim.armies.filter(a => a.owner === sim.player && !a.retreat).map(a => a.prov))].find(p => warAt(p)); if (prov == null) { warKnown = null; return; } if (warKnown === prov) return; warKnown = prov; setRunning(false); warBrief(prov); }
 function warSide(l, title) { const d = el('div', null, 'wside'), g = l.find(a => a.general)?.general, units = {}; for (const a of l) for (const [u, n] of Object.entries(a.units)) units[u] = (units[u] || 0) + n;
@@ -1941,6 +1950,10 @@ function foeAmmo(foe) { const l = [...new Set(foe.filter(a => gunMen(sim, a)).ma
 function warAmmo(us) { const gm = us.reduce((n, a) => n + gunMen(sim, a), 0); if (!gm) return el('small', 'ทัพเราไม่มีหน่วยปืน ไม่ใช้อาวุธจากโรงงาน', 'dim'); const me = sim.player, f = factories(sim, me), make = Math.round(RK.reduce((n, k) => n + lineMakes(sim, me, k, f), 0) / SR.monthDays), use = Math.round(gm * SR.wear), days = gearDays(sim), full = armedAll(sim);
   return el('p', `🔫 ทัพมีอาวุธ ${Math.round(full * 100)}% · รบวันละสึก ${fmt(use)} ชุด โรงงานผลิตวันละ ${fmt(make)} ${make >= use ? 'ผลิตทัน' : full < 1 ? 'ผลิตไม่ทัน ปืนจะอ่อนลงเรื่อย ๆ' : `ผลิตไม่ทัน ของสำรองรบได้ราว ${days} วัน`}`, full >= 1 && (make >= use || days >= 10) ? 'adv' : 'dis'); }
 const warLow = (l, who, cls) => { const w = Math.max(...l.map(a => a.low || 0)); return w ? el('small', `📦 เสบียง${who}${w > 1 ? 'ถูกตัดขาด' : 'ส่งถึงไม่พอ'} แรงเหลือ ${SR.lowHit[w] * 100}%`, cls) : ''; };
+// what the night does to this battle, in words, from the same numbers the sim uses (nightK)
+const nightWord = prov => { const s = warAt(prov); if (!s) return ''; const hold = sim.provinces[prov].controller, usAtt = !s.us.some(a => a.owner === hold), cut = (l, att) => Math.round((1 - nightK(sim, l, att, 1) / nightK(sim, l, att, 0)) * 100); return `🌙 กลางคืนแรงลด: เรา ${cut(s.us, usAtt)}% ข้าศึก ${cut(s.foe, !usAtt)}%`; };
+// a fight begins in the morning, or that same night when the side that came can see in the dark
+const warDawn = (prov, s) => { if (!isNight() && sim.noon !== sim.day || sim.fray?.includes(prov)) return ''; const came = s.foe.some(a => a.owner === sim.provinces[prov].controller) ? s.us : s.foe; return came.some(a => nightEyes(sim.countries[a.owner])) ? '' : el('small', '🌅 ค่ำแล้ว ทั้งสองฝ่ายตั้งค่ายประจันหน้า จะเริ่มรบตอนเช้า', 'dim'); };
 const warShore = (l, who, cls) => { const k = shoreGuns(sim, l, l[0].prov); return k > 1 ? el('small', `⚓ กองเรือ${who}ยิงช่วยจากน้ำ แรงเพิ่ม ${Math.round((k - 1) * 100)}%`, cls) : ''; };
 const warWet = (l, who, cls) => l.some(a => wet(sim, a)) ? el('p', `🌊 ${who}เพิ่งข้ามแม่น้ำ แรงเหลือ ${SR.wetHit * 100}% (คิดในคาดการณ์แล้ว)`, cls) : '';
 // what decides this fight, in words: at most two lines
@@ -1951,10 +1964,10 @@ function warAir() { const h = sim.hero, l = fighters(h); if (!l.length) return '
 function warBrief(prov) { const s = warAt(prov), box = $('war'); if (!s) return; const [k, word] = warOdds(s.us, s.foe), foeN = [...new Set(s.foe.map(a => cname(a.owner)))].join(' และ ');
   const go = el('button', '⚔ รบ และดูศึก', 'gold'), back = el('button', '🏳 ถอยทัพ'), shut = el('button', 'ให้รบไปเอง ไม่ต้องดู'); go.onclick = () => warOpen(prov); back.onclick = () => { for (const a of s.us) order({ type: 'retreat', army: a.id }); box.hidden = true; }; shut.onclick = () => { box.hidden = true; };
   const two = el('div', null, 'wtwo'); two.append(warSide(s.us, 'ฝ่ายเรา'), warSide(s.foe, foeN));
-  box.replaceChildren(el('h3', `เตรียมทัพ: ศึกที่${simName(prov)}`), two, el('p', `คาดการณ์: ${word} (กำลังรบเรา ${k.toFixed(1)} เท่าของข้าศึก ยังไม่นับป้อม ภูมิประเทศ และดวง)`, k > 1 ? 'adv' : 'dis'), warLow(s.us, 'เรา', 'dis'), warLow(s.foe, 'ข้าศึก', 'adv'), ...warWhy(s.us, s.foe), warShore(s.us, 'เรา', 'adv'), warShore(s.foe, 'ข้าศึก', 'dis'), warWet(s.us, 'ทัพเรา', 'dis'), warWet(s.foe, 'ข้าศึก', 'adv'), warAir(), warAmmo(s.us), warFuel(s.us), foeAmmo(s.foe), el('small', 'ระหว่างรบสั่งทัพไม่ได้ ผลขึ้นกับจำนวน ประเภทหน่วย เทค อาวุธจากโรงงาน และแม่ทัพ', 'dim'), go, back, shut); box.classList.remove('full'); box.hidden = false; }
+  box.replaceChildren(el('h3', `เตรียมทัพ: ศึกที่${simName(prov)}`), two, el('p', `คาดการณ์: ${word} (กำลังรบเรา ${k.toFixed(1)} เท่าของข้าศึก ยังไม่นับป้อม ภูมิประเทศ และดวง)`, k > 1 ? 'adv' : 'dis'), warLow(s.us, 'เรา', 'dis'), warLow(s.foe, 'ข้าศึก', 'adv'), ...warWhy(s.us, s.foe), warShore(s.us, 'เรา', 'adv'), warShore(s.foe, 'ข้าศึก', 'dis'), warWet(s.us, 'ทัพเรา', 'dis'), warWet(s.foe, 'ข้าศึก', 'adv'), warDawn(prov, s), el('small', nightWord(prov), 'dim'), warAir(), warAmmo(s.us), warFuel(s.us), foeAmmo(s.foe), el('small', 'ระหว่างรบสั่งทัพไม่ได้ ผลขึ้นกับจำนวน ประเภทหน่วย เทค อาวุธจากโรงงาน และแม่ทัพ', 'dim'), go, back, shut); box.classList.remove('full'); box.hidden = false; }
 function warOpen(prov) { const s = warAt(prov), box = $('war'); if (!s) return; const p = sim.provinces[prov], town = geo.seats[prov];
   const side = l => ({ ids: l.map(a => a.id), owner: l[0].owner, men0: warMen(l), was: warMen(l) }), cast = l => { const g = l.find(a => a.general)?.general, o = l[0].owner; return { units: l.flatMap(a => Object.entries(a.units).map(([u, n]) => [unitOf(sim, u)?.tech || 2, n, roleOf(unitOf(sim, u)), u])), color: state.factions[o]?.color, skill: g?.skill, bold: !g || g.trait === 'bold', dry: l.some(a => gunMen(sim, a)) && armedAll(sim, o) < .5, gas: fuelOf(sim, o) > 0 ? 1 : 0, owner: o }; };
-  war = { prov, day0: sim.day, day: sim.day, us: side(s.us), foe: side(s.foe), end: null, ammo0: kitsOf(), ammoWas: kitsOf(), t: now };
+  war = { prov, day0: sim.day, day: halfNo(), us: side(s.us), foe: side(s.foe), end: null, ammo0: kitsOf(), ammoWas: kitsOf(), t: now };
   // the walls stand on the side that holds the town, as in the sim's fortDefense
   const sc = war.scene = warScene(), hold = p.fort > 0 ? s.us.some(a => a.owner === p.controller) ? 0 : s.foe.some(a => a.owner === p.controller) ? 1 : -1 : -1;
   warStage();
@@ -1964,9 +1977,10 @@ function warSay(text, cls) { war.log.prepend(el('p', text, cls)); while (war.log
 // once a game day: read what the sim did to both sides, tell it, and notice the end
 function warDay() { const S = k => { const s = war[k], l = sim.armies.filter(a => s.ids.includes(a.id) || a.prov === war.prov && !a.retreat && (k === 'us' ? a.owner === sim.player : atWar(sim, sim.player, a.owner))); for (const a of l) if (!s.ids.includes(a.id)) { s.ids.push(a.id); s.men0 += armyMen(a); s.was += armyMen(a); warSay(`${cname(a.owner)}มีทัพหนุนมาถึง ${fmt(armyMen(a))} นาย`); }
     const all = warMen(l), on = l.filter(a => a.prov === war.prov && !a.retreat); return { all, on: warMen(on), morale: on.length ? Math.min(...on.map(a => a.morale)) : 0 }; };
-  const u = S('us'), f = S('foe'), d = sim.day - war.day0, lu = war.us.was - u.all, lf = war.foe.was - f.all; war.us.was = u.all; war.foe.was = f.all; war.now = { u, f }; war.day = sim.day; war.scene.day([1 - u.all / war.us.men0, 1 - f.all / war.foe.men0], [u.morale, f.morale]);
+  const u = S('us'), f = S('foe'), d = sim.day - war.day0, lu = war.us.was - u.all, lf = war.foe.was - f.all; war.us.was = u.all; war.foe.was = f.all; war.now = { u, f }; war.day = halfNo(); war.scene.day([1 - u.all / war.us.men0, 1 - f.all / war.foe.men0], [u.morale, f.morale]);
   const am = kitsOf(), shot = war.ammoWas - am; war.ammoWas = am;
-  if (lu || lf) warSay(`วันที่ ${d} ${d <= WAR.far ? 'ยิงใส่กันจากระยะไกล' : 'เข้าประชิด'}: เราเสีย ${fmt(lu)} · ข้าศึกเสีย ${fmt(lf)}${shot > 0 ? ` · อาวุธสึก ${fmt(shot)} ชุด` : ''}`);
+  const dark = sim.noon === sim.day; if (dark && war.dark !== sim.day && u.on && f.on) { war.dark = sim.day; if (!war.told) { war.told = true; warSay(nightWord(war.prov), 'dim'); } }
+  if (lu || lf) warSay(`${dark ? '🌙 คืน' : '☀ '}วันที่ ${Math.max(1, d)} ${d <= WAR.far ? 'ยิงใส่กันจากระยะไกล' : 'เข้าประชิด'}: เราเสีย ${fmt(lu)} · ข้าศึกเสีย ${fmt(lf)}${shot > 0 ? ` · อาวุธสึก ${fmt(shot)} ชุด` : ''}`);
   if (sim.hero?.sky?.day === sim.day && sim.hero.sky.prov === war.prov) warSay(`🦾 ${flyerName(sim.hero)}บินลงกลางแนวข้าศึก ล้มไป ${sim.hero.sky.n} นาย`, 'adv'); if (sim.hero?.fright?.day === sim.day && sim.hero.fright.prov === war.prov) warSay(`😱 ข้าศึกไม่เคยเห็นของแบบนี้ ขวัญเสียทั้งแนว${sim.hero.fright.n ? ` ทิ้งทัพหนี ${fmt(sim.hero.fright.n)} นาย` : ''}`, 'adv'); war.scene.air(airborne(sim.hero) && u.on ? fighters(sim.hero)[0] : null);
   if (shot > 0 && !war.dry && armedAll(sim) < .5) { war.dry = true; war.scene.dry(0); warSay('🔫 โรงงานผลิตไม่ทัน ปืนของเราเหลือใช้ไม่ถึงครึ่ง', 'dis'); }
   if (u.on && u.morale < .3 && !war.lowU) { war.lowU = true; warSay('ขวัญทหารเราใกล้แตก', 'dis'); } if (f.on && f.morale < .3 && !war.lowF) { war.lowF = true; warSay('แนวข้าศึกเริ่มรวน', 'adv'); }
@@ -1976,9 +1990,9 @@ function warEnd(u, f) { const win = u.on && !f.on ? 1 : f.on && !u.on ? -1 : 0, 
   warSay(`เราเสีย ${fmt(war.us.men0 - u.all)} จาก ${fmt(war.us.men0)} นาย · ข้าศึกเสีย ${fmt(war.foe.men0 - f.all)} จาก ${fmt(war.foe.men0)} นาย${g ? ` · แม่ทัพ ${g.name} คุมทัพ ผ่านศึกแล้ว ${g.xp || 0} วัน ฝีมือ ${g.skill}` : ''}${war.ammo0 - kitsOf() > 0 ? ` · อาวุธสึกไป ${fmt(war.ammo0 - kitsOf())} ชุด${u.all ? ` ทัพยังมีอาวุธ ${Math.round(armedAll(sim) * 100)}%` : ''}` : ''}`);
   warSay(win > 0 ? `ชนะศึกใน ${sim.day - war.day0} วัน ข้าศึก${f.all ? 'ถอยหนี' : 'แตกทั้งทัพ'}` : win < 0 ? `แพ้ศึกใน ${sim.day - war.day0} วัน ทัพเรา${u.all ? 'ถอยร่น' : 'แตกทั้งทัพ'}` : 'ทั้งสองฝ่ายผละจากกัน', win > 0 ? 'adv' : 'dis'); }
 function warFrame() { if (!war || $('war').hidden) { war = null; return; } requestAnimationFrame(warFrame);
-  if (!war.end && war.skip) simDay = sim.day + (war.sea ? 1.01 : 20); if (war.end == null && sim.day !== war.day) war.sea ? seaDay() : warDay(); if (!war.now) war.sea ? seaDay() : warDay(); if (!war) return;
+  if (!war.end && war.skip) simDay = sim.day + (war.sea ? 1.01 : 20); if (war.end == null && (war.sea ? sim.day : halfNo()) !== war.day) war.sea ? seaDay() : warDay(); if (!war.now) war.sea ? seaDay() : warDay(); if (!war) return;
   const { u, f } = war.now, live = war.end == null, dt = Math.min(.1, (now - war.t) / 1000); war.t = now;
-  war.nu.textContent = fmt(live ? u.on : u.all); war.nf.textContent = fmt(live ? f.on : f.all); war.mid.textContent = `วันที่ ${sim.day - war.day0}\n${live ? war.sea ? 'ศึกเรือ' : sim.day - war.day0 <= WAR.far ? 'ยิงไกล' : 'ประชิด' : 'จบศึก'}`; if (live) war.fast.textContent = running ? `เร็ว ${pace()}×` : '▶ รบต่อ';
+  war.nu.textContent = fmt(live ? u.on : u.all); war.nf.textContent = fmt(live ? f.on : f.all); const nt = nightAt((simDay * HOURS + DAWN) % HOURS); war.dim.style.opacity = live && !war.skip ? .5 * nt : 0; war.mid.textContent = `วันที่ ${Math.max(1, sim.day - war.day0)}${live ? nt > .5 ? ' 🌙' : ' ☀' : ''}\n${live ? war.sea ? 'ศึกเรือ' : sim.day - war.day0 <= WAR.far ? 'ยิงไกล' : 'ประชิด' : 'จบศึก'}`; if (live) war.fast.textContent = running ? `เร็ว ${pace()}×` : '▶ รบต่อ';
   war.scene.frame(dt, running || !live, live ? pace() : 1); }
 function drawCounters() {
   counterHits = [];

@@ -568,8 +568,10 @@ const powers = (st, side) => { const out = { foot: 0, shock: 0, anti: 0, guns: 0
 export const rolesOf = (st, side) => { const out = { foot: 0, shock: 0, anti: 0, guns: 0 }; for (const a of side) for (const [u, v] of Object.entries(a.units)) out[roleOf(unitOf(st, u))] += v; return out; };
 const blows = (st, side, foe) => strike(powers(st, side), rolesOf(st, foe)); // how hard side hits each kind of the foe
 // night (the user's order, 27 Dec): half of a battle day is dark. The side that attacks loses nightAtt of its force then, the side that holds nightDef; lamps and night sights (tech nightTech) halve the loss,
-// and what the hero carries or can do counts too (co.me.night). The rules run once a day, so it is the day's average, set so that attacker and holder without lamps together hit as hard as before this rule
-export const nightK = (st, side, attacks) => { const co = st.countries[side[0].owner], loss = q => q / 2, l = loss((attacks ? RULES.nightAtt : RULES.nightDef) * (co?.tech.land >= RULES.nightTech ? .5 : 1) * meOf(co, 'night')); return (1 - l) / (1 - loss((RULES.nightAtt + RULES.nightDef) / 2)); };
+// and what the hero carries or can do counts too (co.me.night). A battle day is fought in two halves (dusk, step): dark = the share of the time looked at that is night, 0 for the daylight half, 1 for the night half,
+// .5 for the day's average. Set so that over a whole day attacker and holder without lamps together hit as hard as before there was a night
+export const nightK = (st, side, attacks, dark = .5) => { const co = st.countries[side[0].owner]; return (1 - dark * (attacks ? RULES.nightAtt : RULES.nightDef) * (nightEyes(co) ? .5 : 1) * meOf(co, 'night')) / (1 - (RULES.nightAtt + RULES.nightDef) / 4); };
+export const nightEyes = co => co?.tech.land >= RULES.nightTech;
 export const strength = (st, side, foe) => sumOf(foe ? blows(st, side, foe) : powers(st, side));
 // ---------- diplomacy: opinion −100…100 per pair, alliances (both ways), vassals (co.overlord), peace offers waiting for the player ----------
 const pairKey = (a, b) => a < b ? a + '|' + b : b + '|' + a;
@@ -983,21 +985,25 @@ function townFolk(st, geo) { const co = st.countries[st.player]; if (!co || peop
   co.from = all; if (co.nat) return; co.cul = mainOf(all); co.culw = co.cul === 'new' ? 1 : CULT.half;
   if (co.cul === 'new' && !co.odd) { co.odd = true; for (const id in st.countries) if (id !== st.player) like(st, st.player, id, CULT.odd); } }
 // ---------- one day ----------
-export function step(st, geo) {
-  enculture(st);
+// A day of the rules runs from 06:00 to 06:00 in two halves. dusk (18:00) ends the daylight half: armies on foot have walked their day's road and camp, and the night half of the battles is fought. step (06:00) turns the date:
+// those who also travel by night (vehicles, ships, a retreat) cover their other half, the daylight half of the battles is fought, and everything else of the day happens. The app calls nightfall at 18:00 so the player sees it at that hour;
+// a world run by step alone gets its evening inside step, so both ways give the same world
+export const byNight = (geo, a) => !!a.retreat || motor(a) || !byLand(geo, a.prov, a.path[0]);
+export const nightfall = (st, geo) => { const ev = []; if (st.noon !== st.day) { dusk(st, geo, ev); record(st, ev.filter(e => LOGGED.has(e.t))); } return ev; };
+function dusk(st, geo, ev) { st.noon = st.day; enculture(st);
   for (const a of st.armies) { const co = st.countries[a.owner], k = meOf(co, 'walk') * (['forest', 'valley'].includes(geo.seats[a.prov]?.terrain) ? 1 + bonus(co, 'trail') : 1); if (k !== 1) a.gait = k; else delete a.gait; } // bicycles, maps and a helicopter that carries supplies speed up our own marches
-  const ev = []; st.day++;
   for (const id in st.countries) { const co = st.countries[id], mine = f => st.armies.reduce((n, a) => n + (a.owner === id ? f(st, a) : 0), 0); if ((co.stock ??= {}).fuel == null) co.stock.fuel = Math.ceil(mine(fuelUse) * RULES.fuelKit); }
-  muster(st);
+  travel(st, geo, ev, true); battles(st, geo, ev, 1); }
+function travel(st, geo, ev, evening) { const go = a => paceOf(geo, a) * (byNight(geo, a) ? .5 : evening ? 1 : 0);
   for (const a of st.armies) { // enemies marching at each other on the same road meet on it instead of swapping provinces (a retreat slips past)
     if (!a.path || a.retreat) continue;
     const b = st.armies.find(o => o !== a && o.path && !o.retreat && o.prov === a.path[0] && o.path[0] === a.prov && atWar(st, a.owner, o.owner)), leg = b && edge(geo, a.prov, b.prov);
-    if (!leg || a.km + b.km + paceOf(geo, a) + paceOf(geo, b) < leg[1]) continue;
+    if (!leg || a.km + b.km + go(a) + go(b) < leg[1]) continue;
     const at = a.km >= b.km ? b.prov : a.prov; for (const x of [a, b]) { if (x.prov !== at) ferry(st, geo, x, x.prov, at); x.prov = at; x.path = null; x.km = 0; } ev.push({ t: 'engage', army: a.id, prov: at });
   }
   for (const a of st.armies) { // movement along the planned route
-    if (!a.path) continue;
-    burn(st, a, ev); a.km += paceOf(geo, a) * (fuelUse(st, a) && fuelOf(st, a.owner) <= 0 ? RULES.stall : 1); if (a.goal == null && byLand(geo, a.prov, a.path[0])) a.road = (a.road || 0) + 1;
+    if (!a.path) continue; const km = go(a); if (!km) continue;
+    if (evening) burn(st, a, ev); a.km += km * (fuelUse(st, a) && fuelOf(st, a.owner) <= 0 ? RULES.stall : 1); if (evening && a.goal == null && byLand(geo, a.prov, a.path[0])) a.road = (a.road || 0) + 1;
     for (;;) {
       const leg = edge(geo, a.prov, a.path[0]); if (!leg || a.km < leg[1]) break; a.km -= leg[1]; const from = a.prov; a.prov = a.path.shift(); ferry(st, geo, a, from, a.prov);
       if (!geo.adj[from].some(e => e[0] === a.prov)) intercept(st, geo, a, ev, from);
@@ -1006,6 +1012,11 @@ export function step(st, geo) {
       if (!a.retreat && engaged(st, a)) { a.path = null; a.km = 0; ev.push({ t: 'engage', army: a.id, prov: a.prov }); break; }
     }
   }
+}
+export function step(st, geo) {
+  const ev = []; if (st.noon !== st.day) dusk(st, geo, ev); enculture(st); st.day++;
+  muster(st);
+  travel(st, geo, ev, false);
   for (let i = st.queue.length - 1; i >= 0; i--) { // finished orders
     const q = st.queue[i]; if (q.due > st.day) continue; st.queue.splice(i, 1);
     if (q.kind === 'recruit') { let a = st.armies.find(x => x.owner === q.by && x.prov === q.prov && !x.path); if (!a) st.armies.push(a = { id: st.nextId++, owner: q.by, prov: q.prov, units: {}, morale: 1, path: null, km: 0 }); a.units[q.unit] = (a.units[q.unit] || 0) + q.men; ev.push({ t: 'recruited', by: q.by, prov: q.prov, men: q.men }); }
@@ -1036,7 +1047,7 @@ export function step(st, geo) {
     if (q.kind === 'ships') { const co = st.countries[q.by]; co.ships += q.n; if (q.by === st.player) { co.kinds = mixOf({ n: co.ships - q.n, k: co.kinds }, hullTech(co)); const c = q.hull || 'fast' + hullTech(co); co.kinds[c] = (co.kinds[c] || 0) + q.n; } ev.push({ t: 'ships', by: q.by, n: q.n, hull: q.hull }); }
     if (q.kind === 'build') { const s = st.settlements.find(x => x.id === q.settlement); if (q.men && st.countries[q.by]) st.countries[q.by].manpower += q.men; if (s && st.provinces[s.prov].controller === q.by) { s.b[q.building] = (s.b[q.building] || 0) + 1; if (q.building === 'fort') st.provinces[s.prov].fort++; ev.push({ t: 'built', by: q.by, settlement: s.id, building: q.building }); } }
   }
-  const fought = battles(st, geo, ev); sieges(st, geo, ev, fought);
+  const fought = battles(st, geo, ev, 0); sieges(st, geo, ev, fought);
   for (const a of st.armies) if (!fought.has(a.id)) a.morale = Math.min(1, a.morale + RULES.moraleRegen * RULES.lowRest[a.low || 0]);
   if (st.day % RULES.monthDays === 0) { // monthly economy
     const men = {}, home = (id, i) => { const c = st.provinces[i].controller; return c === id || allies(st, id).includes(c); }, net = {}, fed = a => (net[a.owner] ??= netOf(st, geo, a.owner))(a.prov);
@@ -1136,8 +1147,9 @@ function drill(st, id, co) {
 // how a people's way of war fits this fight (culture.js): the ground, being far from home, their own kin, a second front; whoever holds his own walls loses fewer. A share on the hits side l lands on foe
 function manner(st, geo, prov, l, foe) { const id = l[0].owner, co = st.countries[id], f = st.countries[foe[0].owner], p = st.provinces[prov], g = geo.seats[prov].terrain;
   return (1 + (['forest', 'valley'].includes(g) ? bonus(co, 'wild') : ['plain', 'grass'].includes(g) ? bonus(co, 'plain') : 0)) * (p.owner !== id ? 1 + bonus(co, 'away') : 1) * (co?.cul && co.cul === f?.cul ? 1 + bonus(co, 'kin') : 1) * (st.wars.filter(w => w.includes(id)).length > 1 ? 1 + bonus(co, 'fronts') : 1) / (foe[0].owner === p.controller ? 1 + bonus(f, 'hold') : 1); }
-function battles(st, geo, ev) {
-  const fought = new Set(), at = new Map();
+// dark: 1 = the night half, 0 = the daylight half; each does half a day's harm. By night a battle already begun goes on, but a new one waits for the morning unless the side that came has eyes for the dark (nightEyes)
+function battles(st, geo, ev, dark) {
+  const fought = new Set(), at = new Map(), was = st.fray || []; st.fray = [];
   for (const a of st.armies) if (!a.retreat) { if (!at.has(a.prov)) at.set(a.prov, []); at.get(a.prov).push(a); }
   const luck = r => 1 + (r - 4.5) / 15;
   for (const [prov, here] of at) {
@@ -1145,19 +1157,20 @@ function battles(st, geo, ev) {
     const p = st.provinces[prov], owners = [...new Set(here.map(a => a.owner))].sort((x, y) => (y === p.controller) - (x === p.controller));
     const d = owners.find(o => here.some(a => atWar(st, o, a.owner))); if (!d) continue;
     const def = here.filter(a => a.owner === d), att = here.filter(a => atWar(st, d, a.owner));
+    if (dark && !was.includes(prov) && !att.some(a => nightEyes(st.countries[a.owner]))) continue; st.fray.push(prov);
     const fortMul = d === p.controller ? 1 / (1 + RULES.fortDefense * p.fort) / (landOf(geo, prov).def ?? 1) : 1, ra = Math.floor(rnd(st) * 10), rd = Math.floor(rnd(st) * 10);
     // the other side has never seen such a thing: morale breaks and some run, once per army (awe.js); whoever lives there tells of it
     const we = [att, def].findIndex(l => l.some(a => a.owner === st.player)), thing = we >= 0 && st.hero && terror(st, [att, def][we]); if (thing) { const foe = [def, att][we], n = foe.filter(a => !a.awed), ran = n.reduce((s, a) => s + panic(st.hero, a), 0); if (n.length) { witness(st.hero, geo, st.day, prov, thing, p.owner === st.player ? 'defend' : 'battle', { foe: st.countries[foe[0].owner]?.name }); st.hero.fright = { day: st.day, prov, n: ran }; } }
     // a day never takes more than landDay of a side; both sides are slowed by the same factor (as at sea), so who beats whom still shows when both have modern guns
-    const raw = [[att, def, luck(rd) * shoreGuns(st, def, prov) * nightK(st, def, d !== p.controller) * manner(st, geo, prov, def, att)], [def, att, luck(ra) * manner(st, geo, prov, att, def) * fortMul * shoreGuns(st, att, prov) * nightK(st, att, true)]].map(([l, foe, k]) => { const at = blows(st, foe, l); return { l, at, hit: sumOf(at) * k * RULES.killRate * takeOf(l) * armour(st, l) * meOf(st.countries[l[0].owner], 'take') }; }), slow = Math.min(1, RULES.landDay / Math.max(...raw.map(x => x.hit / (x.l.reduce((n, a) => n + armyMen(a), 0) || 1))));
+    const raw = [[att, def, luck(rd) * shoreGuns(st, def, prov) * nightK(st, def, d !== p.controller, dark) * manner(st, geo, prov, def, att)], [def, att, luck(ra) * manner(st, geo, prov, att, def) * fortMul * shoreGuns(st, att, prov) * nightK(st, att, true, dark)]].map(([l, foe, k]) => { const at = blows(st, foe, l); return { l, at, hit: sumOf(at) * k * RULES.killRate / 2 * takeOf(l) * armour(st, l) * meOf(st.countries[l[0].owner], 'take') }; }), slow = Math.min(1, RULES.landDay / 2 / Math.max(...raw.map(x => x.hit / (x.l.reduce((n, a) => n + armyMen(a), 0) || 1))));
     // the suit or the drones the hero brought fight beside the player's own army, on battery (persona.js fight)
-    const ours = [att, def].findIndex(l => l.some(a => a.owner === st.player)), air = ours >= 0 && airborne(st.hero), sky = i => air && i === 1 - ours ? air[0] : 0; let ammo = 0;
-    const lost = raw.map((x, i) => wound(st, x.l, Math.round(x.hit * slow) + sky(i), x.at)); if (air) { st.hero.charge -= air[1]; st.hero.kills = (st.hero.kills || 0) + Math.min(air[0], lost[1 - ours]); st.hero.sky = { day: st.day, prov, n: Math.min(air[0], lost[1 - ours]) }; }
+    const ours = [att, def].findIndex(l => l.some(a => a.owner === st.player)), air = !dark && ours >= 0 && airborne(st.hero), sky = i => air && i === 1 - ours ? air[0] : 0; let ammo = 0;
+    const lost = raw.map((x, i) => wound(st, x.l, Math.round(x.hit * slow) + sky(i), x.at, .5)); if (air) { st.hero.charge -= air[1]; st.hero.kills = (st.hero.kills || 0) + Math.min(air[0], lost[1 - ours]); st.hero.sky = { day: st.day, prov, n: Math.min(air[0], lost[1 - ours]) }; }
     // ทัพปราบเป็นทัพเดียวที่ยกมาครั้งเดียว: คนที่ตายในศึกหักจากโควตา ไม่มีชุดใหม่มาแทนไม่รู้จบ (hero.js ตั้ง quota และเลิกศึกเมื่อเหลือน้อย)
     for (const [side, foe, n] of [[att, def, lost[0]], [def, att, lost[1]]]) { const q = st.countries[side[0].owner]?.quota, f = foe[0].owner; if (q?.[f]) q[f] = Math.max(1, q[f] - n); }
-    for (const a of [...att, ...def]) { burn(st, a, ev); const n = wearOut(st, a.owner, gunsBy(st, [a]), ev, prov); if (a.owner === st.player) ammo += n; }
-    for (const a of [...att, ...def]) { a.path = null; a.km = 0; fought.add(a.id); if (wet(st, a)) a.wet = st.day; const g = a.general; if (g && (g.xp = (g.xp || 0) + 1) % RULES.genXp === 0 && g.skill < RULES.genMax) { g.skill++; ev.push({ t: 'seasoned', by: a.owner, army: a.id, general: g.name, skill: g.skill }); } }
-    ev.push({ t: 'battle', prov, att: att.map(a => a.id), def: def.map(a => a.id), lost, rolls: [ra, rd], ...(ammo ? { ammo } : {}) });
+    if (!dark) for (const a of [...att, ...def]) { burn(st, a, ev); const n = wearOut(st, a.owner, gunsBy(st, [a]), ev, prov); if (a.owner === st.player) ammo += n; }
+    for (const a of [...att, ...def]) { a.path = null; a.km = 0; fought.add(a.id); if (wet(st, a)) a.wet = st.day; const g = !dark && a.general; if (g && (g.xp = (g.xp || 0) + 1) % RULES.genXp === 0 && g.skill < RULES.genMax) { g.skill++; ev.push({ t: 'seasoned', by: a.owner, army: a.id, general: g.name, skill: g.skill }); } }
+    ev.push({ t: 'battle', prov, att: att.map(a => a.id), def: def.map(a => a.id), lost, rolls: [ra, rd], ...(dark ? { dark } : {}), ...(ammo ? { ammo } : {}) });
   }
   for (let i = st.armies.length - 1; i >= 0; i--) {
     const a = st.armies[i]; if (!fought.has(a.id)) continue;
@@ -1167,12 +1180,12 @@ function battles(st, geo, ev) {
   return fought;
 }
 // spread casualties over a side by size and by how hard the foe hits each kind (at); morale drops with the share lost
-function wound(st, side, hit, at) {
+function wound(st, side, hit, at, days = 1) {
   const m = rolesOf(st, side), all = sumOf(at) || 1, rate = u => { const k = roleOf(unitOf(st, u)); return at[k] / all / (m[k] || 1); };
   const men = side.reduce((n, a) => n + armyMen(a), 0); if (!men) return 0; hit = Math.min(hit, men); let lost = 0;
   for (const a of side) {
     for (const u of Object.keys(a.units)) { const k = Math.min(a.units[u], Math.round(hit * a.units[u] * rate(u))); a.units[u] -= k; lost += k; if (!a.units[u]) delete a.units[u]; }
-    a.morale = Math.max(0, a.morale - (RULES.moraleHit * hit / men + RULES.moraleDaily) / meOf(st.countries[a.owner], 'morale'));
+    a.morale = Math.max(0, a.morale - (RULES.moraleHit * hit / men + RULES.moraleDaily * days) / meOf(st.countries[a.owner], 'morale'));
   }
   return lost;
 }

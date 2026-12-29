@@ -7,7 +7,7 @@ import { DEN, EVENTS, ACTIONS, KIT, TOWN, kitNeed, kitChoice, gearUp, lostKit, n
 import { mul, airborne, SORTIE, fighters, flyerName } from './persona.js'; import { aweDay, witness, panic, feelAt } from './awe.js';
 import { dist, landWay, seaWay, inRegion, RULES, armyMen, atWar, blast, walkAt, load, TERRAIN, ORE, GOODS } from './sim.js';
 import { terrainAt, wallAt } from './terrain.js';
-export const TREK = { speed: 30, free: 10, hear: 1200, food: .3, steps: 6, sail: 110, fare: 5, farePer: 100, // กม. ต่อวัน · เกิน free คนเริ่มช้า (สูตร load ใน sim.js ใช้ร่วมกับกองทัพ) · hear = ได้ยินข่าวศึกในรัศมีนี้ · food = ค่าเสบียงคนคุ้มกันต่อคนต่อเดือนที่อยู่บนทาง · ค่าเรือ 5 + 1 ต่อ 100 กม.
+export const TREK = { dark: 1.25, speed: 30, free: 10, hear: 1200, food: .3, steps: 6, sail: 110, fare: 5, farePer: 100, // กม. ต่อวัน · เกิน free คนเริ่มช้า (สูตร load ใน sim.js ใช้ร่วมกับกองทัพ) · hear = ได้ยินข่าวศึกในรัศมีนี้ · food = ค่าเสบียงคนคุ้มกันต่อคนต่อเดือนที่อยู่บนทาง · ค่าเรือ 5 + 1 ต่อ 100 กม.
   town: 14, sight: 80, drone: 160, chase: 45, touch: 6, max: 16, local: 32, foes: 4, spawn: .22, near: 40, far: 110, wild: 22, life: 60, lost: 300,
   range: 200, prey: 35, fight: 4, news: 90, calm: 40, peace: 5, // town = ระยะที่นับว่าอยู่ในเมือง · calm = วันที่กองเดิมไม่กลับมายุ่ง · peace = วันพักหลังปะทะที่ยังไม่มีกองใหม่ไล่ · local = คนท้องถิ่น (นอกโควตา max) อยู่ในรัศมีนี้รอบตัวเรา ให้เห็นคนเดินตอนซูมใกล้ · wild = โจรไม่ตั้งซุ่มใกล้เมืองกว่านี้
   npc: true, fly: 400, regrow: 720, den: [8, 20], load: 20, loadFar: 300, loadMax: 2.5, hire: 5, hirePay: 10, wage: .2, guard0: 10, guardFame: 5, guardMax: 200, find: .3 };
@@ -136,22 +136,22 @@ export function trekDay(st, geo, h) {
   h.bands = h.bands.filter(b => b.n > 0);
   if (h.seek) { const t = target(st, geo, h, h.seek); if (!t || km(t.pos, h.pos) > TREK.lost) { h.seek = h.way = null; say.push('👀 คลาดกันแล้ว ไม่เห็นกองนั้น'); } else h.way = landWay(geo, P(h.pos), P(t.pos))?.slice(1) || null; }
   for (const b of h.bands) { b.dir += (rnd(h) - .5) * 1.2; if (BANDS[b.k].local) { if (!b.way && day >= (b.rest || 0)) { const p = spot(geo, h, b.den || h.pos, 2, 14); if (p) b.way = [p]; } } else if (!BANDS[b.k].foe && !b.way && day >= (b.rest || 0)) arrive(st, geo, h, b, day); }
-  for (let s = 0; s < S && !h.event; s++) {
+  for (let s = 0; s < S && !h.event; s++) { const late = s >= S / 2; h.hour = (s + .5) / S; // ครึ่งหลังของวันกติกา (18:00-06:00) คือกลางคืน: โจรเดินไกลและไล่ไกลกว่าตอนกลางวัน. h.hour = เรื่องเกิดตอนไหนของวัน หน้าจอเดินนาฬิกาไปถึงชั่วโมงนั้น
     if (h.seek && !h.sail) { const t = target(st, geo, h, h.seek); if (!t) { h.seek = h.way = null; } else if (km(t.pos, h.pos) > 25 || !toward(geo, h, t.pos, mine)) walk(h, mine); if (t && km(t.pos, h.pos) < TREK.touch) { meet(h, t, true); break; } }
     else if (h.way) walk(h, mine);
     if (h.sail) continue; const safe = townAt(st, geo, h.pos) != null, guarded = h.ride && (typeof h.ride.id === 'string' || h.bands.find(b => b.id === h.ride.id)?.k === 'patrol');
     for (const b of h.bands) {
-      if (b.fight) continue; const B = BANDS[b.k], v = bandSpeed(b) * pace(b.pos) / S * (B.local && dread0 ? 3 : 1), d = km(b.pos, h.pos); b.hunt = false;
+      if (b.fight) continue; const B = BANDS[b.k], v = bandSpeed(b) * pace(b.pos) / S * (B.local && dread0 ? 3 : 1) * (B.foe ? late ? 4 / 3 : 2 / 3 : 1), d = km(b.pos, h.pos); b.hunt = false;
       if (!B.foe) { const foe = b.k === 'patrol' && nearest(h, b, TREK.chase, x => BANDS[x.k].foe && !x.fight); if (foe && !(h.ride?.id === b.id)) toward(geo, b, foe.pos, v); else if (b.way) { walk(b, v * .8); if (!b.way) b.rest = day + int(h, 1, 4); } if (foe && km(b.pos, foe.pos) < TREK.touch) clash(foe, b, day); continue; }
       const cop = nearest(h, b, TREK.prey, x => x.k === 'patrol'), scared = d < TREK.prey && power > 2 * b.n && !safe && h.seek !== b.id ? h : d < TREK.prey && h.seek === b.id && power > 1.3 * b.n ? h : null, run = cop || scared;
-      const prey = nearest(h, b, TREK.prey, x => (x.k === 'trader' || x.k === 'folk') && !x.fight && x.n < b.n * 3); b.hunt = !run && !safe && !guarded && d < TREK.chase && !peace && day >= (b.calm || 0);
+      const prey = nearest(h, b, TREK.prey, x => (x.k === 'trader' || x.k === 'folk') && !x.fight && x.n < b.n * 3); b.hunt = !run && !safe && !guarded && d < TREK.chase * (late ? 1.3 : .7) && !peace && day >= (b.calm || 0);
       if (run) { if (!away(geo, b, run.pos, v)) b.dir += 2; } else if (b.hunt) toward(geo, b, h.pos, v); else if (prey) { toward(geo, b, prey.pos, v); if (km(b.pos, prey.pos) < TREK.touch) clash(b, prey, day); }
       else if (b.den && (b.back || km(b.pos, b.den) > TREK.far)) { if (!toward(geo, b, b.den, v * .6)) b.dir += 2; if (b.back && km(b.pos, b.den) < TREK.touch) b.n = 0; } // หมดรอบออกหากิน: กลับซ่อง (ทหารหนีทัพ: กลับเข้าเมืองไปเป็นชาวบ้าน)
       else { const to = [b.pos[0] + Math.cos(b.dir), b.pos[1] + Math.sin(b.dir)]; if (!toward(geo, b, to, v * .4)) b.dir += 2; }
       if (b.hunt && km(b.pos, h.pos) < TREK.touch) { meet(h, b, false); break; }
     }
   }
-  if (h.event) { h.peace = day + TREK.peace; h.inTown = townAt(st, geo, h.pos); return say.length ? say : undefined; }
+  h.night = !!h.event && h.hour > .5; if (h.event) { h.peace = day + TREK.peace; h.inTown = townAt(st, geo, h.pos); return say.length ? say : undefined; }
   // เดินไปด้วยกัน: ตามเขาไปจนถึงเมือง แล้วรับค่าจ้าง
   if (h.ride) { const t = target(st, geo, h, h.ride.id); if (!t) { h.ride = null; say.push('กองที่เดินไปด้วยหายไปแล้ว'); } else { h.pos = t.pos; if (!t.way) { const pay = h.ride.pay || 0; h.money += pay; h.ride = null; say.push(note(h, day, `🤝 ถึงปลายทางพร้อม${t.army ? 'กองทัพ' : BANDS[t.k].name}แล้ว${pay ? ` ได้ค่าคุ้มกัน ${pay} บาท` : ''}`)); } } }
   h.inTown = h.sail ? null : townAt(st, geo, h.pos);
@@ -174,7 +174,9 @@ const foe = h => h.bands?.find(b => b.id === h.foe), gone = h => { h.bands = (h.
 const ally = h => { const b = h.ride && h.bands?.find(b => b.id === h.ride.id); return b ? b.n * (b.k === 'trader' ? .3 : 1) : 0; };
 export const might = h => 1 + ally(h) + (h.guards || 0) + (h.hp ?? 100) / 100 + (kitNeed(gearUp(h), 'drone') ? 0 : 1.5) + h.kit.length / 4 + (airborne(h)?.[0] || 0);
 const cl = (v, a, b) => Math.max(a, Math.min(b, v));
-export const fightOdds = h => { const n = foe(h)?.n || 1, m = might(h); return cl(m ** 1.5 / (m ** 1.5 + n ** 1.5) + (h.edge || 0), .05, .95); };
+// กลางคืนโจรได้เปรียบ TREK.dark เท่า กลางวันเราได้เปรียบเท่ากัน มีโดรนหรือกล้องมองกลางคืนก็ไม่เสียเปรียบ
+const darkK = h => !BANDS[foe(h)?.k]?.foe || foe(h).camp || h.event !== 'ambush' ? 1 : h.night ? h.kit?.some(k => k === 'drone' || k === 'nvg') ? 1 : TREK.dark : 1 / TREK.dark;
+export const fightOdds = h => { const n = (foe(h)?.n || 1) * darkK(h), m = might(h); return cl(m ** 1.5 / (m ** 1.5 + n ** 1.5) + (h.edge || 0), .05, .95); };
 export const fleeOdds = h => { const b = foe(h); return b ? cl(.5 + (heroSpeed(h) - bandSpeed(b)) / 30 - (h.guards || 0) / 200 + (h.edge || 0), .1, .9) : 1; };
 const nearFoe = h => h.bands ? nearest(h, { pos: h.pos }, 150, b => BANDS[b.k].foe && !b.fight) : null;
 const duel = h => { const a = foe(h), b = a?.fight && h.bands.find(x => x.id === a.fight.with); return a && b ? BANDS[a.k].foe ? [a, b] : [b, a] : []; };
@@ -205,7 +207,7 @@ function beaten(st, geo, h) {
   return e;
 }
 Object.assign(EVENTS, {
-  ambush: { auto: true, title: 'ปะทะโจร', text: h => { const b = foe(h); return b ? `${h.sought ? `คุณตาม${BANDS[b.k].name} ${b.n} คนทันแล้ว พวกมันหันมาจับดาบ` : `${BANDS[b.k].name} ${b.n} คนตามมาทัน หัวหน้าชี้ดาบมาที่ห่อของบนหลังคุณ`} ฝ่ายเรามี${h.guards ? `คนคุ้มกัน ${h.guards} คนกับ` : ''}ตัวคุณ` : 'เงาคนวูบผ่านพุ่มไม้แล้วหายไป'; },
+  ambush: { auto: true, title: 'ปะทะโจร', text: h => { const b = foe(h); return b ? `${h.night ? 'กลางดึก ' : ''}${h.sought ? `คุณตาม${BANDS[b.k].name} ${b.n} คนทันแล้ว พวกมันหันมาจับดาบ` : `${BANDS[b.k].name} ${b.n} คนตามมาทัน หัวหน้าชี้ดาบมาที่ห่อของบนหลังคุณ`} ฝ่ายเรามี${h.guards ? `คนคุ้มกัน ${h.guards} คนกับ` : ''}ตัวคุณ` : 'เงาคนวูบผ่านพุ่มไม้แล้วหายไป'; },
     choices: [
       { label: '⚔ สู้', tip: h => fightOdds(h), e: (st, geo, h) => { const b = foe(h), n = b?.n || 1, win = rnd(h) < fightOdds(h);
         if (!win) { calm(h, st); return ['สู้ไม่ไหว คุณล้มลงกลางวงดาบ ฟื้นขึ้นมาในเมืองที่ใกล้ที่สุด ของหายไปครึ่งหนึ่ง', beaten(st, geo, h)]; }
