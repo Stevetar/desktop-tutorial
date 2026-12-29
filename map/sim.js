@@ -150,8 +150,8 @@ const FAR = 'ที่นั่นอยู่นอกโลกที่เร�
 // ---------- game state ----------
 const rnd = st => { let t = st.rng = st.rng + 0x6D2B79F5 | 0; t = Math.imul(t ^ t >>> 15, 1 | t); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 // resources (Civilization-style): every province has one; food raises that town's tax, trade goods pay gold monthly, war goods help the army
-export const GOODS = { rice: ['ข้าว', '🌾', 'food'], fish: ['ปลา', '🐟', 'food'], wheat: ['ข้าวสาลี', '🌾', 'food'], teak: ['ไม้สัก', '🪵', 'trade'], hides: ['หนังกวาง', '🦌', 'trade'],
-  sappan: ['ไม้ฝาง', '🪵', 'trade'], tin: ['ดีบุก', '⛏', 'trade'], gold: ['ทองคำ', '🥇', 'trade'], spice: ['เครื่องเทศ', '🌶', 'trade'], silk: ['ไหม', '🧵', 'trade'], porcelain: ['เครื่องเคลือบ', '🏺', 'trade'],
+export const GOODS = { rice: ['ข้าว', '🌾', 'food'], fish: ['ปลา', '🐟', 'food'], wheat: ['ข้าวสาลี', '🌾', 'food'], teak: ['ไม้สัก', '🌲', 'trade'], hides: ['หนังกวาง', '🦌', 'trade'],
+  sappan: ['ไม้ฝาง', '🌲', 'trade'], tin: ['ดีบุก', '⛏', 'trade'], gold: ['ทองคำ', '🥇', 'trade'], spice: ['เครื่องเทศ', '🌶', 'trade'], silk: ['ไหม', '🧵', 'trade'], porcelain: ['เครื่องเคลือบ', '🏺', 'trade'],
   tea: ['ชา', '🍵', 'trade'], cotton: ['ฝ้าย', '🧶', 'trade'], ivory: ['งาช้าง', '🦷', 'trade'], iron: ['เหล็ก', '⚙', 'war'], horses: ['ม้า', '🐎', 'war'], elephants: ['ช้าง', '🐘', 'war'],
   // hidden under the ground from the start (seat.deep); a realm sees and uses one once its tech reaches the 4th field
   sugar: ['น้ำตาล', '🍬', 'trade'], silver: ['แร่เงิน', '🥈', 'trade'], furs: ['ขนสัตว์', '🦫', 'trade'], tobacco: ['ยาสูบ', '🍂', 'trade'], coffee: ['กาแฟ', '☕', 'trade'],
