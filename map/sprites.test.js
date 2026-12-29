@@ -19,3 +19,8 @@ console.log('sprites ok: ' + names.size + ' รูป ' + Object.keys(KITS).leng
   const ids = new Set(Object.keys(ASIA_REALMS)); for (const y of [1764, 1657]) for (const id of Object.keys(eraWorld(W.SEED, y).factions)) ids.add(id); ids.delete('neutral'); const bare = [...ids].filter(id => !clothOf(id, '#7a5a9a')); assert.deepEqual(bare, []);
   for (const id of ids) { const D = clothOf(id, '#7a5a9a'); for (const age of [-1, 0, 1, 2, 3]) for (const rank of [0, 1, 2]) assert.ok(looks(D.cut, D.cl, { age, rank, own: id, kind: 'gun' })?.c || age < 0 && 'sb'.includes(D.cut), `${id} ${age}`); }
   assert.deepEqual([2, 5, 7, 9, 10].map(ageOf), [-1, 0, 1, 2, 3]); console.log('ชุดตามชาติ ok ' + ids.size + ' แคว้น'); }
+{ // คนบนแผนที่ไม่ซ้ำกัน: 12 คนต่างกันหมด และเมืองทุกแบบรู้ว่าคนแต่งตัวทรงไหน
+  const { MEN, wearOf, FOLK_CUTS, holdOf } = await import('./people.js'), { TOWNS } = await import('./folk.js'); assert.equal(new Set(MEN.map(q => JSON.stringify(q))).size, 12);
+  const thai = Object.keys(TOWNS).filter(k => !wearOf(k)); assert.deepEqual(thai.sort(), ['ahom', 'khmer', 'lanna', 'lao', 'siam']);
+  for (const k of [...Object.keys(TOWNS), 'west', 'america', 'china', 'japan', 'korea', 'india', 'islam', 'steppe', 'africa']) assert.ok(!wearOf(k) || FOLK_CUTS.includes(wearOf(k)), k);
+  assert.ok(new Set(MEN.map((_, v) => holdOf(v))).size >= 6); console.log('คนบนแผนที่ ok ' + MEN.length + ' คน ' + FOLK_CUTS.length + ' ทรง'); }

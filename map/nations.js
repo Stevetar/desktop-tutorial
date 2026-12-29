@@ -1,7 +1,7 @@
 // ชุดทหารทุกชาติทุกยุค (ผู้ใช้เลือก "แบบ 2 คงกลิ่นชาติ" 28 ธ.ค.) หุ่นเดียวกับ dress.js. looks() คืนค่าชุด R, figure() วาดทุกท่าทั้งหน้าและหลัง
 // ไฟล์นี้โหลดก่อน battle.js และ dress.js เสมอ (เรียกกันเป็นวง) ค่าคงที่ระดับไฟล์จึงห้ามอ่านจากสองไฟล์นั้น ใช้ได้เฉพาะในฟังก์ชัน
 import { part as _part, limb, line, oval, hand, INK, TAU } from './battle.js';
-import { flame as _flame, finial, lotus as _lotus, st, face } from './dress.js';
+import { flame as _flame, finial, lotus as _lotus, st, face } from './dress.js'; import { person, gear } from './people.js';
 export const GOLD = '#e9b23c', SKIN = ['#e2a872', '#c98850', '#d99a63', '#edbb8a', '#8a5636'];
 const HAIR = '#24161d', WHITE = '#f3ead8', STEEL = '#aab4c6', IRON = '#5a6378', BLACK = '#2c2733', hex = v => '#' + v.map(x => Math.round(x).toString(16).padStart(2, '0')).join(''), rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
 export const dark = (c, k = .7) => hex(rgb(c).map(v => Math.min(255, v * k)));
@@ -32,20 +32,21 @@ const ach = (g, c, f) => { part(g, 'M-22 3 Q-25 -31 0 -32 Q25 -31 22 3 L17 3 Q18
 const kepi = (g, c, b, bill = BLACK) => { part(g, 'M-19 -8 L-17 -28 Q0 -34 17 -28 L19 -8 Q0 -15 -19 -8 Z', c, { sx: 7, w: 2.8, in(g) { if (b) st(g, b, 5, 'M-20 -12 Q0 -19 20 -12'); } }); BK || part(g, 'M-17 -10 Q0 -17 17 -10 Q14 -2 0 -5 Q-14 -2 -17 -10 Z', bill, { sx: 3, w: 2.2 }); };
 const pith = (g, c, b) => { part(g, 'M-30 -3 Q-19 -11 -19 -14 Q-17 -33 0 -34 Q17 -33 19 -14 Q19 -11 30 -3 Q0 -13 -30 -3 Z', c, { sx: 8, w: 2.8, in(g) { st(g, b, 4, 'M-20 -14 Q0 -21 20 -14'); } }); part(g, oval(0, -36, 3, 3), GOLD, { w: 1.8 }); };
 // ---------- คนหนึ่งคน ----------
+export { cap, cone, band, hair, wrap, feather, plaid, dots, fill };
 // R: c เสื้อ, hem [สี,ลาย], sash/knot, long ชายยาว, leg/gaiter/boot/high, sleeve/cuff/glove/bare/fat, chest(g) ลายอก, cb ลายที่เห็นจากหลังด้วย (1 = เหมือนด้านหน้า), over(g) บ่าและปก, back(g) ของสะพายหลัง, hat/hatB/chin/mask, face, sk
 export function figure(g, s, R, W, lift = -12) {
-  const B = s.back ? 1 : 0, P = s.pose, sk = SKIN[R.sk ?? 0], run = P === 'runA' ? 1 : P === 'runB' ? -1 : 0, bob = run ? -3 : 0, hem = R.long ? 15 : 3; BK = B;
+  const q = person(s), B = s.back ? 1 : 0, P = s.pose, sk = dark(SKIN[R.sk ?? 0], q.sk || 1), hw = R.wide ? 25 : 20, run = P === 'runA' ? 1 : P === 'runB' ? -1 : 0, bob = run ? -3 : 0, hem = R.long ? 15 : 3; BK = B;
   const fl = run ? [-9.5, run > 0 ? -13 : 0] : P === 'thrust' ? [-14, 1] : [-9.5, 0], fr = run ? [9.5, run > 0 ? 0 : -13] : P === 'thrust' ? [13, -3] : [9.5, 0];
   for (const [[x, y], h] of [[fl, -7], [fr, 7]]) { limb(g, [[h, -24 + bob], [x * 1.05, (y - 26) / 2], [x, y - 5]], R.leg ? 8.6 : 7.5, R.leg || sk); if (R.gaiter) limb(g, [[x * 1.03, y - 14], [x, y - 6]], 8.8, R.gaiter); part(g, `M${x - 6} ${y - (R.high ? 14 : 5)} q6 -3 11 0 L${x + 6} ${y - 4} q2 5 -2 6 h-10 q-3 -2 0 -7 Z`, R.boot || sk, { sx: 2, sy: 2, w: 2.2 }); }
   g.save(); g.translate(0, bob); if (run) g.rotate(run * .035); if (P === 'hit') g.rotate(-.22); if (P === 'thrust') g.translate(2, 3);
   const low = f => { g.save(); g.translate(0, -25); f?.(g); g.restore(); }, arm = (x, e, h) => limb(g, [[x, -46 + lift], [e[0], e[1] + lift], [h[0], h[1] + lift]], R.fat || 6.8, R.sleeve || (R.bare ? sk : R.c)), fist = ([x, y]) => { y += lift; if (R.cuff) part(g, oval(x, y, 7.2, 6.6), R.cuff, { sx: 2, w: 2 }); hand(g, x, y, R.glove || sk); }, wield = () => { g.save(); g.translate(0, W.low ? 0 : lift); W.draw(g); g.restore(); };
   if (B) { arm(13, W.e2, W.h2); wield(); fist(W.h2); } else low(R.back);
-  low(g => { part(g, `M-13 -39 Q0 -44 13 -39 Q19 -20 ${R.long ? 20 : 17.5} ${hem} Q0 ${hem + 7} ${R.long ? -20 : -17.5} ${hem} Q-19 -20 -13 -39 Z`, R.c, { sx: 7, sy: 3, in(g) { if (R.hem) { fill(g, R.hem[0], 'M-24 -8 Q0 -3 24 -8 V30 H-24 Z'); R.hem[1]?.(g); } if (!B || R.cb === 1) R.chest?.(g); else R.cb?.(g); } });
+  low(g => { part(g, `M-13 -39 Q0 -44 13 -39 Q19 -20 ${R.long ? hw : 17.5} ${hem} Q0 ${hem + 7} ${R.long ? -hw : -17.5} ${hem} Q-19 -20 -13 -39 Z`, R.c, { sx: 7, sy: 3, in(g) { if (R.hem) { fill(g, R.hem[0], 'M-24 -8 Q0 -3 24 -8 V30 H-24 Z'); R.hem[1]?.(g); } if (!B || R.cb === 1) R.chest?.(g); else R.cb?.(g); } });
     if (R.sash) part(g, 'M-18 -11 Q0 -5 18 -11 L18.4 -4 Q0 2 -18.4 -4 Z', R.sash, { sy: 2, sx: 3, w: 2.2 }); if (R.knot && !B) part(g, 'M5 -5 Q11 4 7 15 L13 16 Q17 4 11 -6 Z', R.sash, { sx: 2, sy: 1, w: 2.2 }); if (!B) R.front?.(g); });
-  arm(-13, W.e1, W.h1); if (B) fist(W.h1); else arm(13, W.e2, W.h2); low(R.over); if (B) low(R.back);
+  arm(-13, W.e1, W.h1); if (B) fist(W.h1); else arm(13, W.e2, W.h2); low(R.over); if (!R.mask) low(g => gear(g, q.gear, B)); if (B) low(R.back);
   g.save(); g.translate(0, -84); g.rotate([0, .05, -.05][s.v % 3]); if (!B) R.hatB?.(g); for (const k of [-1, 1]) part(g, oval(k * 19, 2, 3.4, 5), sk, { sx: 1, sy: 1, w: 2.2 });
   part(g, 'M-19 -3 Q-20 -22 0 -23 Q20 -22 19 -3 Q19 13 9 18 Q0 22 -9 18 Q-19 13 -19 -3 Z', sk, { sx: 7, sy: 4, shade: 'rgba(120,40,50,.24)', in(g) { if (B) fill(g, HAIR, 'M-22 -26 H22 L20 -2 Q0 12 -20 -2 Z'); } });
-  if (B) R.hatB?.(g); else { R.chin?.(g); if (!R.mask) face(g, R.face || 'calm', P === 'dead' || P === 'hit'); } R.hat?.(g); g.restore();
+  if (B) R.hatB?.(g); else { R.chin?.(g); if (!R.mask) { if (R.cheek) for (const k of [-1, 1]) fill(g, R.cheek, `M${k * 11 - 4} 6 h8 v6 h-8 Z`); face(g, R.face || 'calm', P === 'dead' || P === 'hit', s.soft ? { sk: q.sk, soft: 1 } : q); if (R.bindi) disc(g, oval(0, -8, 1.8, 1.8), '#c8203a', { sh: 0, w: .8 }); } } R.hat?.(g); g.restore();
   if (!B) { wield(); fist(W.h1); fist(W.h2); } g.restore(); BK = 0;
 }
 const pauld = (c, e = GOLD, w = 25) => g => { for (const k of [-1, 1]) part(g, `M${k * 6} -42 Q${k * 20} -45 ${k * w} -28 Q${k * 18} -23 ${k * 11} -26 Z`, c, { sx: 3, w: 2.4, in(g) { st(g, e, 2.4, `M${k * w} -29 Q${k * 18} -24 ${k * 10} -27`); } }); };
