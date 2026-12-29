@@ -1421,7 +1421,7 @@ const dryNear = (lon, lat, a0 = 0) => { if (dryAt(lon, lat)) return [lon, lat]; 
 // ---------- organic towns: the town grows along winding roads from a central square, the way an old town did ----------
 // step: spacing of road points and of houses along a road; side: how far a house stands from the road; gap: least room between two houses; rings: ring roads at these shares of the largest town's radius;
 // sq: half-width and half-height of the square per building that stands on it. Starting values, in degrees
-const BURG = { step: .0052, side: .0042, gap: .0047, clear: .003, rings: [.4, .78], sq: [.0062, .0056], built: 16 }; // the first four lots lie among the houses, the rest further out
+const BURG = { step: .0052, side: .0042, gap: .0047, clear: .003, rings: [.4, .78], sq: [.0062, .0056], built: 16, room: [.0112, .0076] }; // the first four lots lie among the houses, the rest further out
 // once per town position. Roads: three winding main roads leave the square, a ring road crosses them, and more roads branch outward from each ring, so a village is a few lanes and a city a web.
 // Houses line both sides of every road (a second row behind where there is room), never on water except some raft houses on the bank, sorted from the site outward so the town grows from its heart.
 // a.blots: lots kept for what the player builds; a.far[i]: how far out the first i+1 houses reach (the wall goes around them)
@@ -1442,7 +1442,8 @@ function settleTown(a, s) {
     for (const sd of [-1, 1]) { const d = BURG.side * (row * 1.15 - .15) + (rnd() - .5) * .0012, x = p[0] - ty / tl * d * sd + (rnd() - .5) * .0014, y = p[1] + tx / tl * d * sd * .9 + (rnd() - .5) * .001; let wet = !dryAt(x, y);
       if (wet && (row > 1 || !p[2] || rnd() > .4)) continue; if (((x - cx) / (pw * 1.12)) ** 2 + ((y - cy) / (ph * 1.25)) ** 2 < 1) continue;
       if (all.some(q => m(x, y, q[0], q[1]) < BURG.clear) || lots.some(l => m(x, y, l[1], l[2]) < BURG.gap)) continue; lots.push([Math.hypot(x - a.lon, (y - a.lat) / .8) + (row - 1) * .006 + rnd() * .004, x, y, wet]); } }
-  lots.sort((p, q) => p[0] - q[0]); a.blots = []; for (let k = 4; a.blots.length < BURG.built && k < lots.length; k += a.blots.length < 4 ? 6 : 2) if (!lots[k][3]) a.blots.push(lots.splice(k, 1)[0].slice(1, 3));
+  lots.sort((p, q) => p[0] - q[0]); a.blots = []; for (let k = 4; a.blots.length < BURG.built && k < lots.length; k += a.blots.length < 4 ? 3 : 2) { const [, x, y, wet] = lots[k]; if (wet || Math.abs(x - cx) < pw * 1.5 && Math.abs(y - cy) < ph * 1.5 || a.blots.some(b => Math.abs(b[0] - x) < BURG.room[0] * 1.3 && Math.abs(b[1] - y) < BURG.room[1] * 1.3)) continue; // a workshop is wider than a house: the lots it would cover stay empty
+    a.blots.push([x, y]); for (let j = lots.length; j--;) if (Math.abs(lots[j][1] - x) < BURG.room[0] && Math.abs(lots[j][2] - y) < BURG.room[1]) lots.splice(j, 1); k = Math.min(k, lots.length); }
   let far = 0; a.far = a.houses.map((h, i) => { const l = lots[i]; if (l) { h.dx = l[1] - a.lon; h.dy = l[2] - a.lat; h.raft = l[3]; } else h.raft = !dryAt(a.lon + h.dx, a.lat + h.dy); // out of lots (a tiny island): the old scattered spot
     h.mid = Math.hypot(h.dx, h.dy / .8) < R1 * .45; return far = Math.max(far, Math.hypot(h.dx, h.dy / .8) + BURG.side); });
 }
@@ -1501,7 +1502,7 @@ function drawCity(s, a, alpha) {
     ctx.fillStyle = k % 4 ? '#d8c9a3' : '#a33'; ctx.beginPath(); ctx.moveTo(x - hs * .6, y + hs * .4); ctx.lineTo(x, y - hs * .5); ctx.lineTo(x + hs * .6, y + hs * .4); ctx.fill();
   }
   if (s.pop >= 500 && s.status !== 'ruined' && !(sc >= SPR_MIN && isIsle(s))) for (let k = 0; k < 9; k++) { // farmland ring, only where there is land
-    const an = k * .7 + (hashStr(s.id) % 7), rr = cityR(a.n) * (1.5 + (k % 3) * .28), fl = lon + Math.cos(an) * rr, fa2 = lat + Math.sin(an) * rr * .8; if (landAt(fl, fa2) !== 1) continue;
+    const an = k * .7 + (hashStr(s.id) % 7), rr = Math.max(cityR(a.n), (a.far?.[a.n - 1] || 0) / 1.1) * (1.5 + (k % 3) * .28), fl = lon + Math.cos(an) * rr, fa2 = lat + Math.sin(an) * rr * .8; if (landAt(fl, fa2) !== 1) continue;
     const fx = X(fl), fy = Y(fa2), fw = hs * 3.2, fh = hs * 2;
     if (sc >= SPR_MIN && s.status === 'ok') { if (k < 5 + 2 * (s.blv?.farm || 0) && dryAt(fl, fa2)) spr(kitOf(yearNow(), lon, lat, s.owner).b.farm, fx, fy + hs, hs * .65); continue; }
     ctx.fillStyle = k % 2 ? 'rgba(190,196,110,.75)' : 'rgba(132,168,84,.75)'; ctx.fillRect(fx - fw / 2, fy - fh / 2, fw, fh);
@@ -1605,8 +1606,8 @@ function drawCity(s, a, alpha) {
     if (e.t[0] === '@') { drawBuilding(e.t.slice(1), x0, y0 + hs, hs * 1.4, k, lon, lat); continue; }
     const an = bi++ * 2.2 + .6, rr = R * .72;
     if (SP && e.t === 'farm') continue; // the paddies outside the wall stand for it
-    if (SP && kit.b[e.t]) { const q = (e.t === 'site' ? s.siteAt : s.spots?.[e.t]) || a.blots[(bi - 1) % a.blots.length] || [lon, lat]; // the spot the player picked in his camp, else a lot kept for it: // what the player built stands on a lot kept for it, one sprite per level (3 at most)
-      for (let j = 0, L = Math.min(3, s.blv?.[e.t] || 1); j < L; j++) spr(kit.b[e.t], X(q[0]) + (j - (L - 1) / 2) * u * 12, Y(q[1]) + u * 4 + j * u * 2, u * k * (isle ? .7 : 1)); continue; }
+    if (SP && kit.b[e.t]) { const q = a.blots[(bi - 1) % a.blots.length] || [lon, lat]; // each stands on the lot the town kept for it (spots picked by hand in old saves are no longer used, the user's order 29 Dec); a higher level is a bigger building
+      spr(kit.b[e.t], X(q[0]), Y(q[1]) + u * 4, u * k * (isle ? .7 : 1) * (.9 + .1 * Math.min(3, s.blv?.[e.t] || 1))); continue; }
     drawBuilding(e.t, x0 + Math.cos(an) * rr, y0 + Math.sin(an) * rr * .8, hs, k, lon + Math.cos(an) * rr / sc, lat - Math.sin(an) * rr * .8 / sc);
   }
   if (s.kind === 'fort' && s.owner === 'fort' && s.pop > 1000) drawShip(x0 + R * .3, y0 + R + hs * 4, 0, 'destroyer', clamp(.035 * sc, 16, 140), 1);
