@@ -98,6 +98,8 @@
   #memText { height: 26vh; font-size: 15px; } #archText { font-size: 14px; }
   #dock.mem #chatLog, #dock.mem .send { display: none; }
 
+  button.warn { border-color: #e0574a; background: rgba(224,87,74,.18); } button.warn b, button.warn small { display: block; }
+
   /* sheets */
   .sheet { position: fixed; left: 50%; transform: translateX(-50%); width: min(calc(100% - 16px), 480px); z-index: 7; padding: 10px; }
   #patch, #logSheet { bottom: calc(var(--gut) + var(--sb) + var(--kb)); }
@@ -125,7 +127,7 @@
   #hero { position: fixed; left: var(--gut); right: var(--gut); bottom: calc(var(--gut) + var(--sb)); z-index: 5; padding: 8px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; max-width: 480px; }
   #hero .wrap { flex-wrap: wrap; } #hero button { min-height: 40px; } #hero b { font-size: 16px; } #hero small { color: var(--dim); } #hero details > small { display: block; margin: 4px 0; }
   #hero .hrel { min-height: 32px; font-size: 13px; } #hero .hrel.far, #hero button.far { opacity: .5; }
-  #hero.town { bottom: calc(var(--gut) + var(--sb) + var(--kb) + 64px); } #dock.open ~ #hero { display: none; } @media (max-width: 700px) { #info:not([hidden]) ~ #hero { display: none; } } #hero .hrel.on { background: var(--gold); color: #2a1e05; font-weight: 700; }
+  #hero.town { bottom: calc(var(--gut) + var(--sb) + var(--kb)); } #dock.open ~ #hero { display: none; } @media (max-width: 700px) { #info:not([hidden]) ~ #hero { display: none; } } #hero .hrel.on { background: var(--gold); color: #2a1e05; font-weight: 700; }
   #hero > .row:first-child { cursor: pointer; position: sticky; top: -8px; z-index: 1; margin: -8px -8px 0; padding: 8px; background: #171c22; } #hero .last { flex: 1; min-width: 0; display: -webkit-box; line-height: 1.4; max-height: 2.8em; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } #hero > .row:first-child button { flex: none; } #hero summary { cursor: pointer; font-weight: 600; } #hero details { display: grid; gap: 6px; } #hero details > .row { margin-top: 6px; } #hero { max-height: 55vh; overflow-y: auto; }
   #heroEv:not([hidden]) ~ #war { display: none; }
   #war { position: fixed; left: 8px; right: 8px; top: 50%; transform: translateY(-50%); max-height: calc(100% - 16px); max-width: 520px; margin: 0 auto; z-index: 8; background: #11141a; display: flex; flex-direction: column; gap: 8px; padding: 12px; overflow-y: auto; } #war[hidden] { display: none; } #war.full { inset: 0; max-width: none; max-height: none; transform: none; padding: 0; border: 0; border-radius: 0; overflow: hidden; background: #9fb04a; }
@@ -185,7 +187,7 @@
   #treaties { display: flex; gap: 4px; flex-wrap: wrap; }
   #treaties span { font-size: 12px; border-radius: 999px; padding: 2px 9px; border: 1px solid rgba(108,199,106,.45); }
   /* a long card scrolls inside itself and stops above the folded chat */
-  #info { background: #14161e; top: calc(164px + var(--st)); width: min(calc(100% - 16px), 380px); left: var(--gut); transform: none; z-index: 6; max-height: calc(100% - 164px - var(--st) - var(--sb) - var(--kb) - 140px); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+  #info { background: #14161e; top: calc(164px + var(--st)); width: min(calc(100% - 16px), 380px); left: var(--gut); transform: none; z-index: 6; max-height: calc(100% - 164px - var(--st) - var(--sb) - var(--kb) - 76px); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
   #info .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; } #info .acts button { min-height: 36px; font-size: 13px; } #info h3 { margin: 0 0 4px; font: 700 16px Trirong, serif; } #info p { margin: 2px 0; font-size: 13px; } #info .dim { color: var(--dim); }
   [hidden] { display: none !important; }
 

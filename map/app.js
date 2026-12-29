@@ -7,7 +7,7 @@ import { newHero, act as heroAct, monthEnd, choose, actPrompt, actRead, scenePro
 import { STOCK as STK, BUILDINGS as BLD, gunMen, armed, armedAll, needOf, spareArms, gearDays, factories, lineUnit, lineMakes, recruitCost, fuelUse, fuelOf, NATURE, squadPos, lineShares, worksOf, studyDays, meOf, motor, banditOdds, armour } from './sim.js';
 // building works take labour (👷 men from the town's manpower), only buying costs money
 const CARE_BTN = { census: '📜 สักเลก', patrol: '🗡 ปราบโจร', temple: `🏯 บูรณะวัด 👷${CARE.temple.work}`, grain: `🌾 ซื้อข้าว ${CARE.grain.cost}฿`, canal: `🚣 ขุดคลอง 👷${CARE.canal.work}`, office: `🏛 ตั้งกรมการ 👷${CARE.office.work}` };
-import { nightfall, nightEyes, byNight, nightK, command, strength, rolesOf, refitPlan, shoreGuns, wet, PRICE, TREE, studyBlock, studyMats, maxLv, seaWay, landWay, harbour, homePort, seaFights, seaOdds, lacks, hullTech, hullCost, freeMix, crewOf, tradeGain, pirateOdds, campOf, UNIT_TYPES, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, faceOf, small, addRealm, orderGuide, applyOrders, invariants, armyMen, armyCost, marchSpeed, pathDays, unitOf, might, opinion, allies, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, goodsBook, envoyScore, ENVOY, REGION, inRegion, missionScore, ASKS, PLEDGE, TRAITS, MAIL, factionBook, teacher, pactWith, matsFor, honor as simHonor, migrate, TERRAIN, oreOdds, freeShips, lairOdds } from './sim.js';
+import { nightfall, nightEyes, byNight, nightK, command, strength, rolesOf, refitPlan, shoreGuns, wet, PRICE, TREE, studyBlock, studyMats, maxLv, seaWay, landWay, harbour, homePort, seaFights, seaOdds, lacks, hullTech, hullCost, freeMix, crewOf, tradeGain, pirateOdds, campOf, UNIT_TYPES, campsDue, moveCamp, landRaster, buildGeo, newGame, step, edge, atWar, mapColor, faceOf, small, addRealm, orderGuide, applyOrders, invariants, armyMen, armyCost, marchSpeed, pathDays, unitOf, might, opinion, allies, truce, blocMight, kind as simKind, RULES as SR, BUILDINGS as SB, GOODS, goodEffect, seesDeep, goodsBook, envoyScore, ENVOY, REGION, inRegion, missionScore, ASKS, PLEDGE, TRAITS, MAIL, factionBook, teacher, pactWith, matsFor, honor as simHonor, migrate, TERRAIN, oreOdds, freeShips, lairOdds } from './sim.js';
 import { creator, face, SEASONS } from './create.js'; import { CULTURES, natName, effects } from './culture.js'; import { embody, askPersona, PAST, TRAITS as MY_TRAITS, ITEMS, itemGood, itemBad, fighters, flyerName, airborne, SORTIE } from './persona.js';
 import { eyeOf, TREK, BANDS, bandSpeed, seek, target, fightOdds, place, goTo, halt, trekDay, goHome, heroSpeed, wages, claimOre, dens, raid, sortie, sortieNo, might as trekMight } from './trek.js';
 import { sprite, kitOf, cultureOf, landmarks, ERA, KITS, REALM, UNIT } from './sprites.js'; import * as BG from './burg.js'; import { draw as drawBld } from './bldg.js';
@@ -293,7 +293,7 @@ function campDay() {
     if (sim.hero?.town?.live && id === TOWN.id) sim.hero.prov = sim.countries[id].capital;
     if (id === sim.player) { const c = geo.seats[sim.countries[id].capital]; toast(['⛺ ค่ายมาถึงที่ตั้งใหม่แล้ว']); focus(c.lon, c.lat, 300); } }
 }
-// direct orders from buttons (the same sim commands the chat host sends): mapPick waits for a tap on the map, then runs with that spot
+// direct orders from buttons (the same sim commands every realm uses): mapPick waits for a tap on the map, then runs with that spot
 let mapPick = null;
 function order(c) { const r = command(sim, geo, { by: sim.player, ...c }); toast([r.ok ? `✓ สั่งแล้ว${r.days ? ` เสร็จใน ${r.days} วัน` : ''}${r.cost ? ` (คลัง -${r.cost})` : ''}${r.ferry ? ` · ต้องลงเรือข้ามแม่น้ำ ${r.ferry} ครั้ง (ช้าลงครั้งละ ${SR.ferryKm / SR.armySpeed} วัน และขึ้นฝั่งแล้วแรงเหลือ ${SR.wetHit * 100}% จนได้พัก ${SR.wetDays} วัน)` : ''}` : '✗ ' + r.reason, ...(r.note ? [r.note] : [])]); if (r.ok) { saveSim(); commitSim(false); } return r; }
 // the drawn coast is finer than the rule map: a tap the rule map calls sea, on the drawn beach or just off it, moves to the nearest land of the rule map (within 0.24°), so towns can stand on the shore
@@ -304,11 +304,21 @@ function pickTap(x, y) {
   const fn = mapPick, lon = cam.lon + (x - W / 2) / cam.s, lat = cam.lat - (y - H / 2) / cam.s; mapPick = null;
   if (!fn.free && fogged(lon, lat)) return toast(['✗ ตรงนั้นยังอยู่ในหมอก']); fn(+lon.toFixed(3), +lat.toFixed(3));
 }
-// diplomacy on another realm's town card (war stays a chat order: it asks for confirmation when we are weaker)
+// คำสั่งที่เดิมสั่งได้ทางแชทเท่านั้น (เอาช่องแชทออกแล้ว 29 ธ.ค.): ประกาศสงคราม เลิกสัญญา สงบศึกแบบเก็บเมือง. ข้อที่ย้อนไม่ได้ต้องแตะสองครั้ง ครั้งแรกบอกกำลังเทียบกัน
+function warActs(id, done = () => {}) {
+  const me = sim.player, co = sim.countries[me], t = sim.countries[id], out = [], nm = t.name.replace(/\s*\(.*\)/, ''), go = c => { if (order({ target: id, ...c }).ok) done(); };
+  const sure = (text, ask, c) => { const b = el('button', text, 'hrel'); let on; b.onclick = e => { e.stopPropagation(); if (on) return go(c); on = true; b.className = 'hrel warn'; b.replaceChildren(el('b', `แตะอีกครั้งเพื่อยืนยัน: ${text}`), el('small', ask)); }; out.push(b); };
+  if (atWar(sim, me, id)) { const n = sim.provinces.filter(p => p.owner === id && p.controller === me).length; if (n) sure(`🕊 สงบศึกและเก็บ ${n} เขตที่ยึดได้`, 'ถ้าเขายอม เขตที่ยึดได้จะเป็นของเราถาวร แล้วสงบศึก 5 ปี', { type: 'peace', annex: true }); return out; }
+  if (t.overlord === me) sure('ปล่อยเป็นอิสระ', `${nm}จะไม่ขึ้นกับเราและไม่ส่งส่วยอีก`, { type: 'break' }); else if (co.allies?.includes(id)) sure('เลิกเป็นพันธมิตร', 'เขาจะไม่พอใจ', { type: 'break' }); else if (co.access?.includes(id) || t.access?.includes(me)) sure('ยกเลิกการผ่านแดน', 'ทั้งสองฝ่ายจะผ่านแดนกันไม่ได้', { type: 'break' });
+  if (!co.access?.includes(id)) { const b = el('button', '🚪 ให้เขาผ่านแดนเรา', 'hrel'); b.onclick = () => go({ type: 'access', give: true }); if (!small(co)) out.push(b); }
+  const free = co.overlord === id, tr = truce(sim, me, id); if (free || !small(co) && !allies(sim, me).includes(id)) sure(free ? '⚔ แข็งเมือง ประกาศอิสรภาพ' : '⚔ ประกาศสงคราม', `กำลังเราและพวก ${fmt(Math.round(blocMight(sim, me)))} ต่อฝ่ายเขา ${fmt(Math.round(blocMight(sim, id)))}${tr ? ` · ยังสงบศึกกันอยู่อีก ${Math.ceil((tr[2] - sim.day) / 30)} เดือน ฉีกสัญญาแล้วทุกแคว้นไม่ไว้ใจเรา` : ''}`, { type: 'declare' });
+  return out;
+}
+// diplomacy on another realm's town card
 function talkActs(id) {
-  if (small(sim.countries[sim.player])) return el('small', 'แคว้นอื่นยังไม่รับทูตจากค่ายหรือหมู่บ้าน ต้องเป็นเมืองก่อน', 'dim');
+  if (small(sim.countries[sim.player])) { const r = el('div', null, 'acts'); r.append(...warActs(id), el('small', 'แคว้นอื่นยังไม่รับทูตจากค่ายหรือหมู่บ้าน ต้องเป็นเมืองก่อน', 'dim')); return r; }
   const r = el('div', null, 'acts'), b = (text, c) => { const e = el('button', text, 'hrel'); e.onclick = () => order({ target: id, ...c }); return e; }, war = atWar(sim, sim.player, id);
-  r.append(...(war ? [b('🕊 ขอสงบศึก', { type: 'peace' })] : [b('🚪 ขอผ่านแดน', { type: 'access' }), b('🤝 ขอเป็นพันธมิตร', { type: 'alliance' })]), b('💰 ส่งของขวัญ 50฿', { type: 'gift', gold: 50 })); if (!war) { const m = el('button', '✉ ส่งคณะทูต', 'hrel'); m.onclick = () => openMission(id); r.append(m); } return r;
+  r.append(...(war ? [b('🕊 ขอสงบศึก', { type: 'peace' })] : [b('🚪 ขอผ่านแดน', { type: 'access' }), b('🤝 ขอเป็นพันธมิตร', { type: 'alliance' })]), b('💰 ส่งของขวัญ 50฿', { type: 'gift', gold: 50 })); if (!war) { const m = el('button', '✉ ส่งคณะทูต', 'hrel'); m.onclick = () => openMission(id); r.append(m); } r.append(...warActs(id)); return r;
 }
 // buttons on our own town's card: recruit, build, ships, a new village, strike camp
 // the port a tap means: the nearest coastal seat within 60 px or 150 km of the finger (a port's dot often sits on the waterline, so the tapped cell may be sea or the next province)
@@ -344,6 +354,7 @@ function townActs(o) {
     row(b(`🐪 ส่งคาราวาน (${SR.caravanCost}฿ ต่อกอง)`, () => pickMap('🐪 แตะเมืองปลายทางของคาราวาน (ต้องมีสัญญาการค้า)', (lon, lat) => { let to = -1, bd = Math.max(60 / cam.s, 1.4); geo.seats.forEach((p, i) => { const d = Math.hypot((p.lon - lon) * Math.cos(lat * Math.PI / 180), p.lat - lat); if (!p.filler && i !== t.prov && d < bd) { bd = d; to = i; } }); if (to < 0) return toast(['✗ แถวนั้นไม่มีเมือง ลองแตะใกล้จุดเมือง']); order({ type: 'trade', prov: t.prov, to, land: true, n: 3 }); })),
       ...(co.routes || []).filter(r => r.from === t.prov && r.land).map(r => b(`✕ เลิกคาราวาน ${geo.seats[r.to].name} (${r.n} กอง +${(tradeGain(geo, r) * SR.caravanRate).toFixed(1)}฿ ☠${Math.round(banditOdds(sim, sim.player, r) * 100)}%)`, () => order({ type: 'trade', prov: t.prov, to: r.to, n: 0 })))),
     sim.provinces[t.prov].mine ? el('p', `⛏ เหมือง${GOODS[sim.provinces[t.prov].mine][0]}`) : !sim.provinces[t.prov].dug && row(b(`⛏ สำรวจหาแร่ (${SR.prospectCost}฿ · โอกาส ${Math.round(oreOdds(geo, t.prov) * 100)}%)`, () => order({ type: 'prospect', prov: t.prov }))),
+    row(b(sim.provinces[t.prov].closed ? '🚪 เปิดประตูเมือง' : `🚪 ปิดประตูเมืองกันโรค (ไม่มีการค้า ภาษีลด ${Math.round((1 - SR.closedTax) * 100)}%)`, () => order({ type: 'quarantine', prov: t.prov, open: !!sim.provinces[t.prov].closed }))),
     row(b('🏘 ตั้งหมู่บ้านใหม่', () => pickMap('🏘 แตะแผนที่ตรงที่จะตั้งหมู่บ้าน (ติดกับแดนเรา)', (lon, lat) => { [lon, lat] = shore(lon, lat); order({ type: 'found', lon, lat }); })),
       !sim.hero && t.prov === co.capital && campOf(sim, geo, sim.player) && b('⛺ ย้ายค่าย', () => $('bCamp').onclick()))].filter(Boolean);
 }
@@ -412,7 +423,7 @@ function heroSettle() {
   const h = sim.hero, og = geo; sim.extraSites = [...(sim.extraSites || []), townSite(h)]; geo = makeGeo(sim.extraSites, sim.era); polProv = seenR = null; polSig = '';
   const r = settle(sim, og, geo, worldOf(sim.era).factions, h); h.bv = 0; h.seek = h.ride = null; /* provinces were renumbered: the parties on the road start afresh */ PLAYER = sim.player || P0;
   const bad = invariants(sim, geo); if (bad.length) console.warn('settle', bad);
-  setRunning(false); toast([r.ok ? '🏘 ' + r.text : '✗ ' + r.reason, 'แชทกับโฮสต์และคำสั่งทัพของระบบเดิมใช้ได้แล้วในฐานะเจ้าเมือง', r.ok && claimOre(sim, geo, h)].filter(Boolean)); focus(h.town.lon, h.town.lat, 300);
+  setRunning(false); toast([r.ok ? '🏘 ' + r.text : '✗ ' + r.reason, 'คำสั่งทัพ การค้า และการทูตใช้ได้แล้วในฐานะเจ้าเมือง', r.ok && claimOre(sim, geo, h)].filter(Boolean)); focus(h.town.lon, h.town.lat, 300);
 }
 let telling = null, heroTalk = null, talkBusy = false, talkDraft = '', heroSpot = null, heroPick = null, heroAsk = false, heroJump = null, heroMin = matchMedia('(max-width: 700px)').matches, heroArm = 0, heroSvc = null, heroPpl = false, heroTree = false, heroDone = null, courtEl = null, hqTab = null, hqTown = null;
 function heroSay(r, id) {
@@ -463,10 +474,8 @@ function heroTap(x, y) { // the player is choosing where the town goes
 }
 // the unread outcome lives in the save (h.res): it survives a reload and is shown before the next event in line
 function renderHero() {
-  const h = SIM && sim?.hero, box = $('hero'), ev = $('heroEv'); if (h) purse(sim, h); heroDone = h?.res || null; ev.hidden = !h?.event && !h?.aud?.open && !heroAsk && !heroJump && !heroTree && !heroDone; box.hidden = !h || !ev.hidden; $('dock').hidden = !!h && (!sim.player || !ev.hidden); $('tabs').hidden = !(SIM && sim?.player); if (!h) return; // one thing at a time: while a decision is open the panel and the chat step aside
+  const h = SIM && sim?.hero, box = $('hero'), ev = $('heroEv'); if (h) purse(sim, h); heroDone = h?.res || null; ev.hidden = !h?.event && !h?.aud?.open && !heroAsk && !heroJump && !heroTree && !heroDone; box.hidden = !h || !ev.hidden; $('dock').hidden = SIM; $('tabs').hidden = !(SIM && sim?.player); if (!h) return; // one thing at a time: while a decision is open the panel and the chat step aside
   const T = h.town, co = T?.live && sim.countries[TOWN.id]; box.classList.toggle('town', !!sim.player);
-  // sit right above the chat dock whatever its height (a chat line above the input made the two overlap on phones)
-  box.style.bottom = sim.player && !$('dock').hidden ? `calc(var(--gut) + var(--sb) + var(--kb) + ${$('dock').offsetHeight + 8}px)` : '';
   const btn = (text, fn, cls, no) => { const b = el('button', text, cls); if (no) { b.disabled = true; b.title = no; } b.onclick = fn; return b; };
   const row = (...kids) => { const r = el('div', null, 'row wrap'); r.append(...kids.filter(Boolean)); return r; };
   const doAct = (id, arg) => () => heroSay(heroAct(h, id, arg, sim.day, sim), id);
@@ -1108,9 +1117,8 @@ function openEnvoy(show) {
     ...Object.entries(M[1]).map(([k, t]) => { const b = el('button', m.kind === 'side' ? `อยู่กับ${short(k === 'a' ? m.by : m.b)}` : t); b.onclick = () => { order({ type: 'reply', id: m.id, pick: k }); openEnvoy(); }; return b; })); }
   if (L) { const pick = k => { const sc = envoyScore(sim, geo, L, k), b = el('button', ENVOY[k] + (k === 'rent' || k === 'free' ? ` · ${sc.score}/${sc.need} คะแนน ${sc.ok ? '✓' : '✗'}` : ''), sc.ok ? 'gold' : ''); b.append(el('small', (k === 'rent' || k === 'free' ? sc.parts.map(([n, v]) => `${n} ${v > 0 ? '+' : ''}${v}`).join(' · ') + ' · ' : '') + ENVOY_NOTE[k])); b.onclick = () => { order({ type: 'answer', pick: k }); openEnvoy(); }; return b; };
     const gift = el('button', `🎁 ส่งของกำนัล 30฿ (ความสัมพันธ์ +10 · ตอนนี้ ${opinion(sim, L, sim.player)})`); gift.onclick = () => { order({ type: 'gift', target: L, gold: 30 }); openEnvoy(); };
-    const type = el('button', '✍ พิมพ์ตอบด้วยคำของเราเองในแชท'); type.onclick = () => { box.hidden = true; $('chatIn').focus(); };
     out.push(el('p', sim.envoy ? `"ท่านเป็นใคร ขึ้นกับเจ้านายองค์ใด และมาตั้งอยู่ใกล้แผ่นดินของ${short(L)}ด้วยสิทธิ์อันใด"` : `${short(L)}: ${TIE[co.tie.k]}${co.tie.due ? ` (เหลือ ${Math.max(0, co.tie.due - sim.day)} วัน)` : ''}${co.lord2 ? ` · ขึ้นกับ${short(co.lord2)}ด้วย (สองฝ่ายฟ้า)` : ''}${co.trib?.[L] ? ` · ส่วยค้าง ${Math.round(co.trib[L].owed)}฿ ครบรอบอีก ${Math.max(0, Math.ceil((co.trib[L].due - sim.day) / 30))} เดือน` : ''}`),
-      el('small', sim.envoy ? `ตอบภายใน ${Math.max(0, SR.envoyWait - (sim.day - sim.envoy.day))} วัน ไม่ตอบถือว่าแข็งเมือง · ผลตัดสินด้วยคะแนนข้างล่าง ไม่ได้สุ่ม` : 'เจรจาใหม่ได้ทุกเมื่อ ผลตัดสินด้วยคะแนนข้างล่าง'), ...(co.tie?.k === 'vassal' ? [] : ['submit', 'rent', 'free', 'leave'].filter(k => !co.tie || ({ rent: 'tenant', free: 'free', leave: 'leaving' })[k] !== co.tie.k).map(pick)), ...(co.tie?.k === 'vassal' ? [] : [gift, type])); }
+      el('small', sim.envoy ? `ตอบภายใน ${Math.max(0, SR.envoyWait - (sim.day - sim.envoy.day))} วัน ไม่ตอบถือว่าแข็งเมือง · ผลตัดสินด้วยคะแนนข้างล่าง ไม่ได้สุ่ม` : 'เจรจาใหม่ได้ทุกเมื่อ ผลตัดสินด้วยคะแนนข้างล่าง'), ...(co.tie?.k === 'vassal' ? [] : ['submit', 'rent', 'free', 'leave'].filter(k => !co.tie || ({ rent: 'tenant', free: 'free', leave: 'leaving' })[k] !== co.tie.k).map(pick)), ...(co.tie?.k === 'vassal' ? [] : [gift])); }
   $('envoyBody').replaceChildren(...out);
 }
 // the mission window: what we may ask of a realm, each ask with its points and where they come from, before the embassy leaves; gift and pledge are chosen on top
@@ -1123,7 +1131,7 @@ function openMission(id) {
     ...(CULTURES[t.cul] ? [el('small', `ธรรมเนียม: ${CULTURES[t.cul].r}`), el('small', `เทคประจำชาติ: ${natName(t.cul, t.tech.land)} · ${effects(t.cul).pros.join(' · ')}`, 'adv'), el('small', effects(t.cul).cons.join(' · '), 'dis'), CULTURES[t.cul].c && el('small', `ล่าอาณานิคม (ตั้งแต่ ค.ศ. ${SR.colonyYear}): ${CULTURES[t.cul].c}`)].filter(Boolean) : []),
     el('small', 'ของกำนัล'), tog([[0, 'ไม่มี'], [10, '10฿'], [30, '30฿'], [60, '60฿'], [120, '120฿']], misGift, v => { misGift = v; }), el('small', 'หลักประกัน (ผิดคำแล้วเสียชื่อ)'), tog([['', 'ไม่มี'], ...Object.entries(PLEDGE).map(([k, P]) => [k, `${P[0]} +${P[1]}${P[2] ? ` (${P[2]}฿)` : ''}`])], misPledge, v => { misPledge = v; }),
     ...Object.entries(ASKS).filter(([k]) => k !== 'china' || sim.provinces[geo.seats.findIndex(x => x.id === 'guangzhou')]?.controller === id).map(([k, A]) => { const sc = missionScore(sim, geo, sim.player, id, k, { gift: misGift, pledge: misPledge || undefined }), b = el('button', k === 'china' ? `${A[0]} · เรือ ${SR.chinaShips} ลำ ไปกลับ ${SR.chinaDays} วัน` : `${A[0]} · ${sc.score}/${sc.need} คะแนน ${sc.ok ? '✓' : '✗'}`, sc.ok || k === 'china' ? 'gold' : '');
-      b.append(el('small', k === 'china' ? `กำไรการค้าราว ${SR.chinaProfit}฿ ขึ้นไป และตราตั้งที่ทำให้ทุกราชสำนักนับถือ · เสี่ยงเรืออับปาง ${Math.round(SR.chinaWreck * 100)}%` : sc.parts.map(([n, v]) => `${n} ${v > 0 ? '+' : ''}${v}`).join(' · ') || 'ไม่มีปัจจัยบวกหรือลบ')); b.onclick = () => { const r = order({ type: 'mission', target: id, ask: k, gift: misGift, pledge: misPledge || undefined }); if (r.ok) { if (back) openDip(); else box.hidden = true; } }; return b; }));
+      b.append(el('small', k === 'china' ? `กำไรการค้าราว ${SR.chinaProfit}฿ ขึ้นไป และตราตั้งที่ทำให้ทุกราชสำนักนับถือ · เสี่ยงเรืออับปาง ${Math.round(SR.chinaWreck * 100)}%` : sc.parts.map(([n, v]) => `${n} ${v > 0 ? '+' : ''}${v}`).join(' · ') || 'ไม่มีปัจจัยบวกหรือลบ')); b.onclick = () => { const r = order({ type: 'mission', target: id, ask: k, gift: misGift, pledge: misPledge || undefined }); if (r.ok) { if (back) openDip(); else box.hidden = true; } }; return b; }), el('h4', 'สงครามและสัญญา'), ...warActs(id, () => back ? openDip() : (box.hidden = true)));
 }
 // the faction sheet: what our own story makes us good and bad at, with the numbers the rules use
 // the tech tree: every study with what it gives, what it needs, and a button when it can start now
@@ -1233,7 +1241,7 @@ function openArmy() { const co = sim.countries[sim.player], [t, sel] = townPick(
 function openDip() { const me = sim.player, co = sim.countries[me], cap = geo.seats[co.capital], friends = allies(sim, me), out = [], short = id => cname(id).replace(/\s*\(.*\)/, ''), has = new Set(sim.provinces.map(p => p.controller));
   if (sim.envoy || sim.mail?.length || co.tie) out.push(hb(sim.mail?.length ? `✉ สาส์นรอคำตอบ ${sim.mail.length} ฉบับ` : sim.envoy ? '✉ ข้าหลวงรอคำตอบ' : `เจ้าแผ่นดิน: ${short(co.tie.to)}`, () => { hqTab = 'dip'; $('envoySheet').hidden = false; openEnvoy(); }, sim.mail?.length || sim.envoy ? 'gold' : null)); if (small(co)) out.push(el('small', 'แคว้นอื่นยังไม่รับทูตจากค่ายหรือหมู่บ้าน ต้องเป็นเมืองก่อน', 'dis')); for (const q of queued(['mission'], q => `คณะทูตไป${short(q.target)}`)) out.push(q);
   const list = Object.keys(sim.countries).filter(id => id !== me && has.has(id) && geo.seats[sim.countries[id].capital]).map(id => { const c = sim.countries[id], war = atWar(sim, me, id), know = war || friends.includes(id) || co.known?.includes(id) || co.tie?.to === id || co.overlord === id || co.pacts?.includes(id); return { id, war, know, km: Math.round(km2(cap, geo.seats[c.capital])), op: opinion(sim, me, id), tag: war ? '⚔ กำลังรบกัน' : c.overlord === me ? 'เมืองขึ้นของเรา' : co.overlord === id ? 'เราขึ้นกับเขา' : friends.includes(id) ? 'พันธมิตร' : co.pacts?.includes(id) ? 'มีสัญญาการค้า' : know ? 'รู้จักกันแล้ว' : 'ยังไม่รู้จักกัน' }; }).sort((a, b) => b.war - a.war || b.know - a.know || a.km - b.km);
-  const card = r => { const b = hb(null, () => small(co) ? toast(['แคว้นอื่นยังไม่รับทูตจากค่ายหรือหมู่บ้าน']) : openMission(r.id), 'hrow'), dot = el('span', null, 'pdot'); dot.style.cssText = `display:inline-block;margin-right:6px;background:${sim.countries[r.id].color}`; const n = el('b', null); n.append(dot, short(r.id)); b.append(box_('div', 'hhead', n, el('b', `${r.op > 0 ? '+' : ''}${Math.round(r.op)}`, r.op < 0 ? 'dis' : null)), el('small', `${r.tag} · ห่าง ${fmt(r.km)} กม.`, r.war ? 'dis' : null)); if (!r.war) return b; return box_('div', null, b, hb('🕊 ขอสงบศึก', () => { order({ type: 'peace', target: r.id }); openDip(); })); };
+  const card = r => { const b = hb(null, () => small(co) ? toast(['แคว้นอื่นยังไม่รับทูตจากค่ายหรือหมู่บ้าน']) : openMission(r.id), 'hrow'), dot = el('span', null, 'pdot'); dot.style.cssText = `display:inline-block;margin-right:6px;background:${sim.countries[r.id].color}`; const n = el('b', null); n.append(dot, short(r.id)); b.append(box_('div', 'hhead', n, el('b', `${r.op > 0 ? '+' : ''}${Math.round(r.op)}`, r.op < 0 ? 'dis' : null)), el('small', `${r.tag} · ห่าง ${fmt(r.km)} กม.`, r.war ? 'dis' : null)); if (!r.war) return b; return box_('div', null, b, hb('🕊 ขอสงบศึก', () => { order({ type: 'peace', target: r.id }); openDip(); }), ...warActs(r.id, openDip)); };
   const near = list.filter(r => r.know), far = list.filter(r => !r.know); out.push(el('h4', 'แคว้นที่เรารู้จัก'), ...(near.length ? near.map(card) : [el('small', 'ยังไม่รู้จักใคร ส่งสาส์นทำความรู้จักกับแคว้นใกล้ ๆ ก่อน')])); if (far.length) { const d = el('details', null, 'era'); d.append(el('summary', `แคว้นที่ยังไม่รู้จัก ${far.length} แห่ง (ใกล้สุดก่อน)`), ...far.map(card)); d.open = !near.length; out.push(d); } page('dip', 'การทูต · ตัวเลขคือความเห็นต่อเรา', out); }
 const km2 = (a, b) => Math.hypot((a.lon - b.lon) * Math.cos((a.lat + b.lat) / 2 * Math.PI / 180), a.lat - b.lat) * 111;
 // the court: who the ruler is, when the next audience is, and (town and realm) the officers, taxes and steps up that renderHero builds as courtEl
@@ -1379,7 +1387,7 @@ function armyInfo(a) {
     ...(a.units || []).map(u => el('p', `· ${u.label} ${fmt(u.count)} (เทค ${u.tech}) = ${fmt(u.power)}`, 'dim')),
     ...(SIM && a.owner !== PLAYER ? realmLines(a.owner) : []),
     ...mods.map(m => el('p', `${m.pct > 0 ? '▲ +' : '▼ '}${m.pct}% ${m.label}`, m.pct > 0 ? 'adv' : 'dis')),
-    ...(WALK && SIM && sim.hero && !sim.hero.dead ? [(() => { const b = el('button', '🚶 เข้าไปหากองทัพ', 'gold'); b.onclick = () => heroSeek('a' + a.id); return b; })()] : []), ...(SIM && a.owner === sim.player ? [armyActs(a)] : []), ...(SIM && sim.player && atWar(sim, sim.player, a.owner) ? [flyBtn({ army: a.id }, [geo.seats[sim.armies.find(x => x.id === a.id).prov].lon, geo.seats[sim.armies.find(x => x.id === a.id).prov].lat])].filter(Boolean) : []), ...(a.owner === PLAYER || (sample && !SIM) ? [order] : []));
+    ...(WALK && SIM && sim.hero && !sim.hero.dead ? [(() => { const b = el('button', '🚶 เข้าไปหากองทัพ', 'gold'); b.onclick = () => heroSeek('a' + a.id); return b; })()] : []), ...(SIM && a.owner === sim.player ? [armyActs(a)] : []), ...(SIM && sim.player && atWar(sim, sim.player, a.owner) ? [flyBtn({ army: a.id }, [geo.seats[sim.armies.find(x => x.id === a.id).prov].lon, geo.seats[sim.armies.find(x => x.id === a.id).prov].lat])].filter(Boolean) : []), ...(!SIM && (a.owner === PLAYER || sample) ? [order] : []));
   info.hidden = false;
 }
 function tap(x, y) {
@@ -2093,7 +2101,7 @@ commit(null, state, false);
 if (SIM) {
   if (!sim.player && !sim.hero) simSetup();
   for (const id of ['bPower', 'bPatch', 'bReplay']) $(id).hidden = true;
-  $('chatIn').placeholder = 'สั่งการในฐานะผู้ปกครอง…';
+  $('dock').hidden = true; // ผู้ใช้สั่งเอาหน้าต่างโฮสต์ RP ออก 29 ธ.ค. (แชทและความจำเดิมยังอยู่กับโลก)
   $('bMode').hidden = true; // the remake has no way back to the old worldpatch story
   let armW = 0;
   $('crBack').onclick = () => others()[0] && backTo(others()[0]); $('bWorlds').onclick = () => { $('menu').hidden = true; openWorlds(); }; showKept();
